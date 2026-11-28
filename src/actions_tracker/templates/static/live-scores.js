@@ -11,6 +11,7 @@
   const nbaVisualCache = new Map();
   const LIVE_ODDS_POLL_MS = 60000;  // DraftKings live spread / total through ESPN, at most once a minute per game
   const liveOddsCache = new Map();
+  const lastLiveOdds = new Map();
   const SECOND_HALF_POLL_MS = 60000;  // the second-half line during halftime, at most once a minute per game
   const secondHalfCache = new Map();
   const ALIASES = {
@@ -407,10 +408,28 @@
     return cached.promise;
   }
   async function fetchLiveOdds(game, event, fetcher) {
+    const key = game.league + "/" + event.event_id;
     const items = await fetchOddsList(game, event, fetcher);
     const live = (Array.isArray(items) ? items : [])
       .find((item) => /live/i.test(String(item && item.provider && item.provider.name || "")));
-    return parseLiveOdds(live);
+    const parsed = parseLiveOdds(live);
+    if (parsed) {
+      lastLiveOdds.set(key, parsed);
+      try {
+        if (root.localStorage) root.localStorage.setItem("actions-live-odds/" + key,
+          JSON.stringify({ saved_at: new Date().toISOString(), value: parsed }));
+      } catch (error) { /* private browsing may reject storage */ }
+      return parsed;
+    }
+    if (lastLiveOdds.has(key)) return lastLiveOdds.get(key);
+    try {
+      const saved = root.localStorage && JSON.parse(root.localStorage.getItem("actions-live-odds/" + key));
+      if (saved && saved.value && Date.now() - Date.parse(saved.saved_at) < 12 * 3600000) {
+        lastLiveOdds.set(key, saved.value);
+        return saved.value;
+      }
+    } catch (error) { /* no persisted fallback */ }
+    return null;
   }
   // "2nd Half Spread" (one row per team) and "2nd Half Total" from ESPN's live prop bets (DraftKings - Live Odds)
   function parseSecondHalf(body, awayId, homeId) {
@@ -553,6 +572,8 @@
           if (e.state !== "live") {
             driveCache.delete(game.league + "/" + e.event_id);
             liveOddsCache.delete(game.league + "/" + e.event_id);
+            lastLiveOdds.delete(game.league + "/" + e.event_id);
+            try { if (root.localStorage) root.localStorage.removeItem("actions-live-odds/" + game.league + "/" + e.event_id); } catch (error) {}
             nbaVisualCache.delete("nba/" + e.event_id);
           }
           const [liveOdds, nbaVisual] = e.state === "live"

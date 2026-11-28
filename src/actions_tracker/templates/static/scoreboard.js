@@ -177,8 +177,29 @@
     }
     return svg;
   }
+  function situationDrive(game) {
+    const situation = game.situation && typeof game.situation === "object" ? game.situation : {};
+    const side = situation.possession, spot = text(situation.possession_text);
+    if (!['away', 'home'].includes(side) || !spot) return null;
+    const away = abbreviation(game, 'away'), home = abbreviation(game, 'home');
+    let ball = null;
+    if (/^50$/.test(spot)) ball = 50;
+    else {
+      const match = /^(\S+)\s+(\d{1,2})$/.exec(spot);
+      if (match && match[1] === away) ball = Number(match[2]);
+      else if (match && match[1] === home) ball = 100 - Number(match[2]);
+    }
+    if (!validYard(ball)) return null;
+    const downText = text(situation.down_distance), distanceMatch = /&\s*(\d{1,2})\b/.exec(downText || '');
+    const distance = distanceMatch ? Number(distanceMatch[1]) : null;
+    const first = distance === null ? null : Math.max(0, Math.min(100, ball + (side === 'away' ? distance : -distance)));
+    return { team_side: side, team_abbr: abbreviation(game, side), description: 'Live position',
+      down_distance: downText, spot, ball_x: ball, start_x: null, first_down_x: first, distance };
+  }
   function driveField(game) {
-    const drive = game.drive && typeof game.drive === "object" ? game.drive : null;
+    // The scoreboard feed already includes possession and field position. Use it as a visual fallback when
+    // ESPN's slower play-by-play summary is unavailable, so the field never disappears with live odds.
+    const drive = game.drive && typeof game.drive === "object" ? game.drive : situationDrive(game);
     if (!drive || !["NFL", "NCAAF"].includes(league(game)) || !["away", "home"].includes(drive.team_side)
       || typeof drive.ball_x !== "number" || !Number.isFinite(drive.ball_x) || drive.ball_x < 0 || drive.ball_x > 100) return null;
     const section = node("section", "asb-drive");

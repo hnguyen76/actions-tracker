@@ -141,6 +141,14 @@ test('live football renders an accessible drive field and hides it when drive da
   h.api.render(h.host, [game({ detail: '2:05 - 4th', situation: { period: 4, clock: '2:05' }, drive: null })]);
   assert.equal(h.nodes('asb-drive').length, 0);
 });
+
+test('scoreboard situation renders a fallback field when ESPN drive summary is unavailable', () => {
+  const h = harness();
+  h.api.render(h.host, [game({ detail: '5:47 - 3rd', situation: { period: 3, clock: '5:47',
+    possession: 'away', possession_text: 'NE 39', down_distance: '1st & 10' } })]);
+  assert.equal(h.nodes('asb-drive').length, 1);
+  assert.equal(h.nodes('asb-drive-facts')[0].textContent, '1st & 10 · NE 39');
+});
 test('drive bar is left out when the start of the drive is unknown', () => {
   const h = harness();
   h.api.render(h.host, [game({ detail: '2:12 - 4th', situation: { period: 4, clock: '2:12' },

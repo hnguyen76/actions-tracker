@@ -52,6 +52,7 @@ def test_live_score_assets_are_published_with_dashboard(tmp_path):
     for asset in ("live-scores.js", "second-half.js", "scoreboard.js", "scoreboard.css", "dashboard.css"):
         assert asset in html
         assert (out.parent / asset).is_file()
+    assert 'const next = before && s.state === "live" ? { ...before, ...s } : s' in html
 
 
 def test_second_half_tab_sits_after_upcoming_and_uses_espn_odds(tmp_path):
