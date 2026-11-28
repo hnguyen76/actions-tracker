@@ -4195,7 +4195,9 @@ const DATA = /*__DATA__*/null;
           const before = browserLive.scores.get(s.game_id);
           if (before && before.state === "final" && s.state !== "final") continue;
           if (before && Date.parse(before.updated_at) > Date.parse(s.updated_at)) continue;
-          const next = partial && before ? { ...before, ...s } : s;
+          // A fast score is intentionally sparse. A later ESPN enrichment can also be sparse during a
+          // transient odds/summary failure; merge every live update so the last valid odds/graphic survives.
+          const next = before && s.state === "live" ? { ...before, ...s } : s;
           if (!before || fingerprint(before) !== fingerprint(next)) localChange = true;
           browserLive.scores.set(s.game_id, next);
         }
