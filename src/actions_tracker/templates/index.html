@@ -4059,11 +4059,21 @@ const DATA = /*__DATA__*/null;
   const LIVE_POLL_MS = 5000;
   function liveInPlayRows() {
     const key = (r) => `${Number(r.game_id)}|${r.market || "spread"}`;
-    const plays = new Map(T("In_Play").filter((r) => r.source === "Cách của bạn").map((r) => [key(r), r]));
+    const plays = new Map();
+    // Every tracked live pick gets a score/graphic. Prefer the owner's method when two rules describe
+    // the same game + market, but never hide a live game merely because its source label is another rule.
+    for (const r of T("In_Play")) {
+      const k = key(r), old = plays.get(k);
+      if (!old || r.source === "Cách của bạn") plays.set(k, r);
+    }
     for (const r of T("Decision_Method")) {
       if (r.status === "graded") { plays.delete(key(r)); continue; }
       if (Date.parse(r.start_time) > Date.now()) continue;
       plays.set(key(r), { ...r, source: "Cách của bạn", crowd: `${r.crowd} ${r.votes}/${r.total_votes}` });
+    }
+    for (const r of T("Upcoming")) {
+      if (Date.parse(r.start_time) > Date.now() || plays.has(key(r))) continue;
+      plays.set(key(r), { ...r, source: "Expert live" });
     }
     return [...plays.values()].flatMap((r) => {
       const s = scoreOf(r);
@@ -4074,7 +4084,7 @@ const DATA = /*__DATA__*/null;
   function liveCandidateGames() {
     const allTracked = currentTab() === "second-half";
     const ids = new Set(T("Decision_Method").filter((r) => r.status !== "graded").map((r) => Number(r.game_id)));
-    for (const r of T("In_Play")) if (r.source === "Cách của bạn") ids.add(Number(r.game_id));
+    for (const table of ["In_Play", "Upcoming"]) for (const r of T(table)) ids.add(Number(r.game_id));
     return T("Live_Games").filter((g) => {
       const age = Date.now() - Date.parse(g.start_time), s = scoreOf(g);
       return (allTracked || ids.has(Number(g.game_id))) && age >= 0 && age < 72 * 3600000 && !(s && (s.graded || s.state === "final"));

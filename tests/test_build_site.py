@@ -309,6 +309,13 @@ def test_upcoming_has_prime_time_analysis_from_kickoff_window(tmp_path):
     assert "Lịch sử prime cùng tỷ lệ" in html and "Cùng giải · market · tỷ lệ picks" in html
 
 
+def test_live_scores_include_every_tracked_pick_source(tmp_path):
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    assert 'for (const r of T("In_Play"))' in html
+    assert 'if (!old || r.source === "Cách của bạn") plays.set(k, r)' in html
+    assert 'for (const table of ["In_Play", "Upcoming"])' in html
+
+
 def test_rules_tab_leads_with_plain_language_status_cards(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     assert "Quy tắc — nhìn nhanh" in html
