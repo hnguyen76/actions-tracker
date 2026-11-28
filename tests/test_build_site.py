@@ -53,7 +53,7 @@ def test_second_half_tab_sits_after_upcoming_and_uses_espn_odds(tmp_path):
     assert html.index('data-tab="upcoming"') < html.index('data-tab="second-half"') < html.index('data-tab="rules"')
     assert html.index('data-go="upcoming"') < html.index('data-go="second-half"') < html.index('data-go="past"')
     assert 'data-go="inplay"' not in html
-    assert 'id="second-half-list"' in html
+    assert 'id="second-half-list"' in html and "2H WagerHub ưu tiên" in html
     assert 'id="second-half-day-summary"' in html and 'id="second-half-all-summary"' in html
     assert 'id="second-half-chart"' in html and 'Win% cộng dồn' in html
     assert 'T("Second_Half_Plays")' in html and 'T("Second_Half_Summary")' in html
@@ -314,6 +314,7 @@ def test_live_scores_include_every_tracked_pick_source(tmp_path):
     assert 'for (const r of T("In_Play"))' in html
     assert 'if (!old || r.source === "Cách của bạn") plays.set(k, r)' in html
     assert 'for (const table of ["In_Play", "Upcoming"])' in html
+    assert "groupLiveRows(rows).map((group)" in html and "plays: group.plays.map" in html
 
 
 def test_rules_tab_leads_with_plain_language_status_cards(tmp_path):

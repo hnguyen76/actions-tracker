@@ -389,6 +389,22 @@
     return strip;
   }
 
+  function betStrips(game) {
+    const plays = Array.isArray(game.plays) && game.plays.length ? game.plays : [game];
+    const seen = new Set(), strips = [];
+    for (const play of plays) {
+      const merged = { ...game, ...play }, key = [merged.market, merged.bet_side, merged.line, merged.pick].join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const strip = betStrip(merged);
+      if (strip) strips.push(strip);
+    }
+    if (strips.length < 2) return strips[0] || null;
+    const list = node("div", "asb-bets");
+    list.append(...strips);
+    return list;
+  }
+
   // The one full-game live market that matches the user's play; never show spread on a total play or vice versa.
   function liveOddsLine(game) {
     const live = game.live_odds, market = text(game.market), side = text(game.bet_side);
@@ -507,7 +523,7 @@
     card.append(main);
     const nba = nbaVisual(game);
     if (nba) card.append(nba);
-    const bet = betStrip(game);
+    const bet = betStrips(game);
     if (bet) card.append(bet);
     const liveOdds = liveOddsLine(game);
     if (liveOdds) card.append(liveOdds);
@@ -578,13 +594,13 @@
     current.dataset.gameId = fresh.dataset.gameId;
     const label = typeof fresh.getAttribute === "function" ? fresh.getAttribute("aria-label") : fresh.attributes["aria-label"];
     if (label) current.setAttribute("aria-label", label);
-    const order = ["asb-meta", "asb-main", "asb-nba-visual", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
+    const order = ["asb-meta", "asb-main", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
     patchBlock(current, fresh, "asb-meta", order, "live-card-pregame");
     let main = directChild(current, "asb-main"), freshMain = directChild(fresh, "asb-main");
     if (!main || !freshMain) main = patchBlock(current, fresh, "asb-main", order, "live-card-pregame");
     else for (const name of ["asb-away", "asb-quarters", "asb-home"])
       patchBlock(main, freshMain, name, ["asb-away", "asb-quarters", "asb-home"]);
-    for (const name of ["asb-nba-visual", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"])
+    for (const name of ["asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"])
       patchBlock(current, fresh, name, order, "live-card-pregame");
     return current;
   }

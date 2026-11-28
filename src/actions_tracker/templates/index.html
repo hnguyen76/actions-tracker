@@ -2088,7 +2088,10 @@ const DATA = /*__DATA__*/null;
   // one card per live game: the play row + the stored live game (colours, ESPN id) + the freshest score/drive
   function liveCards(rows) {
     const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
-    return new Map(rows.map((r) => [Number(r.game_id), { ...r, ...games.get(Number(r.game_id)), ...scoreOf(r) }]));
+    return new Map(groupLiveRows(rows).map((group) => {
+      const score = scoreOf(group), base = { ...group, ...games.get(Number(group.game_id)), ...score };
+      return [Number(group.game_id), { ...base, plays: group.plays.map((play) => ({ ...base, ...play })) }];
+    }));
   }
   function groupLiveRows(rows) {
     const games = new Map();
@@ -3124,7 +3127,7 @@ const DATA = /*__DATA__*/null;
       return [{ game, decision, snapshot }];
     }).sort((a, b) => Date.parse(a.game.start_time) - Date.parse(b.game.start_time));
     const halftime = rows.filter((r) => r.decision).length;
-    note.textContent = rows.length ? `${rows.length} live · ${halftime} halftime · ESPN/BetMGM` : "Điểm ESPN · half odds ESPN/BetMGM · quyết định lúc halftime";
+    note.textContent = rows.length ? `${rows.length} live · ${halftime} halftime · 2H WagerHub ưu tiên` : "Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM fallback";
     host.replaceChildren();
     if (!rows.length) host.append(el("div", { class: "empty", text: "Chưa có trận live" }));
     const line = (value) => `${value > 0 ? "+" : ""}${num(value, Number.isInteger(Number(value)) ? 0 : 1)}`;

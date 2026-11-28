@@ -178,6 +178,8 @@
 .asb-bet-flash { animation: asb-bet-flash 2.4s ease-in-out infinite; }
 @keyframes asb-bet-flash { 0%, 100% { opacity: 1; text-shadow: 0 0 10px currentColor; } 50% { opacity: .35; text-shadow: none; } }
 @media (max-width: 600px) { .asb-bet { font-size: 12.5px; } }
+.asb-bets { display: grid; gap: 8px; margin-top: 12px; }
+.asb-bets .asb-bet { margin-top: 0; }
 
 /* big-play alert (big-play.js): full screen, tap anywhere to dismiss; green helps the bet side, red hurts it */
 .bp-overlay { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 24px; cursor: pointer;
