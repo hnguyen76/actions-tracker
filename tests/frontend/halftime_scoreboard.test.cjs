@@ -166,6 +166,16 @@ test('bet strip: pick and margin, no state pill and no ATS explanation line', ()
   assert.equal(h.nodes('asb-bet-margin')[0].textContent, '16.5');
   assert.equal(h.nodes('asb-bet-ats').length, 0);
 });
+
+test('one live game keeps every distinct spread and total bet strip', () => {
+  const h = harness();
+  h.api.render(h.host, [game({ plays: [
+    { market: 'spread', bet_side: 'away', line: 10, pick: 'MICH' },
+    { market: 'total', bet_side: 'over', line: 37.5, pick: 'Over' },
+  ] })]);
+  assert.deepEqual(h.nodes('asb-bet-pick').map((n) => n.textContent), ['NE +10', 'Over 37.5']);
+  assert.equal(h.nodes('asb-bets').length, 1);
+});
 test('at halftime the card shows the second-half line; it is gone once the 2nd half starts', () => {
   const h = harness();
   const g = { away_abbr: 'PIT', home_abbr: 'CIN', second_half: { away: -1.5, home: 1.5, total: 23.5 } };
