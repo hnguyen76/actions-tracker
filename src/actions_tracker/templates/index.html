@@ -2217,7 +2217,9 @@ const DATA = /*__DATA__*/null;
   function todayResultsCard() {
     const today = etDate(Date.now());
     const methodRows = T("Decision_Method");
-    const rows = rawFilter(methodRows).filter((r) => r.et_date === today && r.status === "graded"
+    // Daily results are a complete ledger, not a filtered analysis table. A global NBA/NFL/Total filter
+    // previously hid every graded NCAAF spread and made this card look broken even though the data existed.
+    const rows = methodRows.filter((r) => r.et_date === today && r.status === "graded"
       && ["win", "loss", "push"].includes(r.result));
     const games = new Map();
     for (const r of rows.slice().sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time)

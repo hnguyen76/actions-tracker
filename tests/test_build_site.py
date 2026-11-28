@@ -75,6 +75,8 @@ def test_today_date_is_iso_on_ios_safari(tmp_path):
     assert 'new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York"' in html
     assert 'return `${parts.year}-${parts.month}-${parts.day}`' in html
     assert 'toLocaleDateString("en-CA", { timeZone: "America/New_York" })' not in html
+    assert 'const rows = methodRows.filter((r) => r.et_date === today' in html
+    assert 'const rows = rawFilter(methodRows).filter((r) => r.et_date === today' not in html
 
 
 def test_playoff_tab_has_espn_standings_and_transparent_models(tmp_path):
