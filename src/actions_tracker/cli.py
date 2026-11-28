@@ -237,10 +237,14 @@ def _collect_odds(conn, api, league: str, now: str, budget: bool = False) -> lis
 
 def _ungraded_past_games(conn, league: str, now: str) -> int:
     """Played games still waiting for a score that a later run can fetch. Games older than The Odds API's
-    score window can never be graded, so they are not counted (they would keep the chip red forever)."""
+    score window can never be graded, so they are not counted (they would keep the chip red forever); nor are
+    games ESPN still shows in play (a long NCAAF game runs past SCORE_DELAY_H: it is late, not missing)."""
+    live = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_scores'").fetchone()
+    playing = (" AND NOT EXISTS (SELECT 1 FROM live_scores ls WHERE ls.game_id = games.id AND ls.state = 'in')"
+               if live else "")
     return conn.execute(
         f"SELECT count(*) FROM games WHERE league = ? AND start_time <= ? AND start_time >= ? "
-        f"AND (status IS NULL OR status != 'complete') AND {_PICKED}",
+        f"AND (status IS NULL OR status != 'complete') AND {_PICKED}{playing}",
         (league, _shift(now, hours=-SCORE_DELAY_H), _shift(now, days=-SCORE_WINDOW_D))).fetchone()[0]
 
 

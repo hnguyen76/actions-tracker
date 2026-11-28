@@ -50,6 +50,13 @@ echo "=== [$stamp] $MODE ==="
 
 # Existing S21 installs learn the new overnight job automatically after they have pulled this version once.
 # Restrict this self-heal to Termux; a normal Linux cron remains under its owner's control.
+# Append one line to the crontab. The whole crontab is read before it is written back: piping `crontab -l` straight
+# into `crontab -` can lose the existing lines if the writer truncates the file before the reader has finished.
+add_cron_line() {
+  current_cron="$(crontab -l 2>/dev/null || true)"
+  { if [ -n "$current_cron" ]; then printf '%s\n' "$current_cron"; fi; echo "$1"; } | crontab -
+}
+
 ensure_sync_cron() {
   case "${PREFIX:-}" in
     *com.termux*) ;;
@@ -59,8 +66,7 @@ ensure_sync_cron() {
   if crontab -l 2>/dev/null | grep -Fq "auto_update.sh sync"; then
     return
   fi
-  ( crontab -l 2>/dev/null || true
-    echo "2-59/5 * * * * bash $REPO/scripts/auto_update.sh sync >> $HOME/actions-auto.log 2>&1" ) | crontab -
+  add_cron_line "2-59/5 * * * * bash $REPO/scripts/auto_update.sh sync >> $HOME/actions-auto.log 2>&1"
   echo "Da them lich sync site 24/7 moi 5 phut."
 }
 
@@ -73,8 +79,7 @@ ensure_news_cron() {
   if crontab -l 2>/dev/null | grep -Fq "auto_update.sh news"; then
     return
   fi
-  ( crontab -l 2>/dev/null || true
-    echo "7-52/15 0-10,23 * * * bash $REPO/scripts/auto_update.sh news >> $HOME/actions-auto.log 2>&1" ) | crontab -
+  add_cron_line "7-52/15 0-10,23 * * * bash $REPO/scripts/auto_update.sh news >> $HOME/actions-auto.log 2>&1"
   echo "Da them lich tin ESPN/Yahoo xuyen dem moi 15 phut."
 }
 
@@ -87,8 +92,7 @@ ensure_traffic_cron() {
   if crontab -l 2>/dev/null | grep -Fq "auto_update.sh traffic"; then
     return
   fi
-  ( crontab -l 2>/dev/null || true
-    echo "12 * * * * bash $REPO/scripts/auto_update.sh traffic >> $HOME/actions-auto.log 2>&1" ) | crontab -
+  add_cron_line "12 * * * * bash $REPO/scripts/auto_update.sh traffic >> $HOME/actions-auto.log 2>&1"
   echo "Đã thêm báo cáo traffic Telegram mỗi giờ."
 }
 
@@ -130,8 +134,7 @@ ensure_bookscan_cron() {
   case "${PREFIX:-}" in *com.termux*) ;; *) return ;; esac
   command -v crontab >/dev/null 2>&1 || return
   if crontab -l 2>/dev/null | grep -Fq "auto_update.sh bookscan"; then return; fi
-  ( crontab -l 2>/dev/null || true
-    echo "4-59/5 * * * * bash $REPO/scripts/auto_update.sh bookscan >> $HOME/actions-auto.log 2>&1" ) | crontab -
+  add_cron_line "4-59/5 * * * * bash $REPO/scripts/auto_update.sh bookscan >> $HOME/actions-auto.log 2>&1"
   echo "Đã thêm bookscan chỉ-đọc mỗi 5 phút."
 }
 
