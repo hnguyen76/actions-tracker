@@ -30,8 +30,10 @@
   // with an exact 2H line from ESPN or BetMGM. A raw scoreboard deficit alone never decides the spread play. A 2H line implied from
   // the live full-game market is not a real 2H market (and is not recorded by the tracker), so it gives no pick.
   function decide(game) {
-    if (!isHalftime(game)) return null;
-    const awayScore = finite(game.away_score), homeScore = finite(game.home_score);
+    const halftime = isHalftime(game), savedHalf = halftime ? null : firstHalfScore(game, null);
+    if (!halftime && !savedHalf) return null;
+    const awayScore = finite(halftime ? game.away_score : savedHalf[0]);
+    const homeScore = finite(halftime ? game.home_score : savedHalf[1]);
     const odds = game.second_half && typeof game.second_half === "object" ? game.second_half : {};
     if (awayScore === null || homeScore === null) return null;
     const firstPoints = awayScore + homeScore;

@@ -40,6 +40,15 @@ test('a first-half spread push has no spread play and non-halftime games are ign
   assert.equal(api.decide(halftime({ detail: '8:00 - 3rd', situation: { period: 3 } })), null);
 });
 
+test('a locked halftime decision remains visible after the third quarter starts', () => {
+  const game = halftime({ away_score: 24, home_score: 28, detail: '8:00 - 3rd',
+    situation: { period: 3, clock: '8:00', away_period_scores: [7, 10, 7], home_period_scores: [14, 7, 7] } });
+  const result = api.decide(game);
+  assert.equal(result.spread.side, 'home');
+  assert.equal(result.total.side, 'over');
+  assert.equal(result.first_points, 38);
+});
+
 test('raw score leader is ignored when ESPN first-half spread says that team lost ATS', () => {
   const result = api.decide(halftime({ second_half: {
     away: 3.5, home: -3.5, total: 109.5, first_away: 10.5, first_home: -10.5, first_total: 101.5 } }));

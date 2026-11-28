@@ -442,9 +442,10 @@
     if (!parts.length) return null;
     const row = node("div", "asb-2h");
     const implied = h.implied === true;
-    row.setAttribute("title", implied ? "Line hiệp 2 suy ra từ live odds toàn trận của ESPN" : "Line hiệp 2 trực tiếp của DraftKings qua ESPN");
-    row.setAttribute("aria-label", (implied ? "Line hiệp 2 suy ra " : "Line hiệp 2 trực tiếp ") + parts.join(", ") + " qua ESPN");
-    row.append(node("span", "asb-2h-label", implied ? "⏱ ≈2H" : "⏱ 2H"));
+    const started = integer(game.situation && game.situation.period) >= 3;
+    row.setAttribute("title", started ? "Line hiệp 2 đã khóa lúc halftime" : implied ? "Line hiệp 2 suy ra từ live odds toàn trận của ESPN" : "Line hiệp 2 trực tiếp");
+    row.setAttribute("aria-label", (started ? "Line hiệp 2 đã khóa " : implied ? "Line hiệp 2 suy ra " : "Line hiệp 2 trực tiếp ") + parts.join(", "));
+    row.append(node("span", "asb-2h-label", started ? "🔒 2H" : implied ? "⏱ ≈2H" : "⏱ 2H"));
     for (const part of parts) row.append(node("span", "", " · "), node("span", "asb-2h-val", part));
     return row;
   }
@@ -527,7 +528,7 @@
     if (bet) card.append(bet);
     const liveOdds = liveOddsLine(game);
     if (liveOdds) card.append(liveOdds);
-    if (live && halftime) {
+    if (live && game.second_half) {
       const second = secondHalfLine(game);
       if (second) card.append(second);
     }
