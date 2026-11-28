@@ -1190,6 +1190,9 @@ const DATA = /*__DATA__*/null;
   const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + "%");
   const num = (v, d = 0) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("vi-VN", { maximumFractionDigits: d, minimumFractionDigits: d }));
   const signed = (v) => (v === null || v === undefined ? "–" : (v > 0 ? "+" : "") + pct(v));
+  // one KPI box (label, big value, hint): the overview and the prime games card share it
+  const kpiTile = (label, value, hint) => el("div", { class: "kpi" }, el("div", { class: "label", text: label }),
+    el("div", { class: "value", text: value }), el("div", { class: "hint", text: hint }));
   const leagueName = (l) => (l === "ALL" ? "Tất cả" : String(l || "").toUpperCase());
   const fmtTime = (iso) => {
     if (!iso) return "–";
@@ -1386,8 +1389,7 @@ const DATA = /*__DATA__*/null;
     const paper = rawFilter(T("Decisions")).filter((r) => r.action === "paper" && inRangeAhead(r)).length;
     const units = past.reduce((sum, r) => sum + betProfit(r.side_result, r.side_odds), 0);
     const roi = w + l ? units / (w + l) : null;
-    const tile = (label, value, hint) => el("div", { class: "kpi" }, el("div", { class: "label", text: label }),
-      el("div", { class: "value", text: value }), el("div", { class: "hint", text: hint }));
+    const tile = kpiTile;
     box.replaceChildren(
       tile("Kèo đa số sắp tới", num(up.length), `${num(rawFilter(T("Upcoming_Board")).filter(inRangeAhead).length)} kèo có picks`),
       tile("Consensus đã chấm (live)", w + l ? pct(w / (w + l)) : "–", `${w}-${l}-${pu} · ROI ${signed(roi)}`),
@@ -2332,8 +2334,8 @@ const DATA = /*__DATA__*/null;
     });
     const samples = rows.reduce((n, r) => n + r.prime_n, 0);
     document.getElementById("prime-games-overview").replaceChildren(
-      tile("Prime games sắp tới", num(new Set(rows.map((r) => r.game_id)).size), `${num(rows.length)} kèo expert`),
-      tile("Mẫu lịch sử cùng tỷ lệ", num(samples), "Cùng giải · market · tỷ lệ picks"));
+      kpiTile("Prime games sắp tới", num(new Set(rows.map((r) => r.game_id)).size), `${num(rows.length)} kèo expert`),
+      kpiTile("Mẫu lịch sử cùng tỷ lệ", num(samples), "Cùng giải · market · tỷ lệ picks"));
     renderTable("prime-games-table", rows, [
       { label: "Giờ ET", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
       { label: "Khung prime", value: (r) => r.prime_slot },

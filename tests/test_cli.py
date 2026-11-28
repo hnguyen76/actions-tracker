@@ -205,6 +205,20 @@ def test_dashboard_gets_ungraded_count_and_credits(tmp_path):
     assert '"ungraded_past_games":1' in html and '"odds_api_remaining":321' in html
 
 
+def test_a_game_still_in_play_is_not_counted_as_ungraded(tmp_path):
+    from actions_tracker import cli, live
+    conn = db.connect(tmp_path / "a.db")
+    conn.execute(live.SCHEMA)
+    conn.execute("INSERT INTO games(id, league, start_time) VALUES (1, 'ncaaf', '2026-11-28T20:00:00.000Z')")
+    conn.execute("INSERT INTO rule_plays(rule_id, game_id) VALUES ('r', 1)")      # a tracked game
+    now = "2026-11-28T23:30:00.000Z"                                       # 3,5 h after kickoff
+    assert cli._ungraded_past_games(conn, "ncaaf", now) == 1
+    conn.execute("INSERT INTO live_scores(game_id, away_score, home_score, state) VALUES (1, 24, 24, 'in')")
+    assert cli._ungraded_past_games(conn, "ncaaf", now) == 0               # long game, still on: not missing
+    conn.execute("UPDATE live_scores SET state = 'post' WHERE game_id = 1")
+    assert cli._ungraded_past_games(conn, "ncaaf", now) == 1
+
+
 def test_games_past_the_score_window_are_not_counted_as_ungraded(tmp_path):
     _seed_past_pick(tmp_path)  # kickoff 2026-11-09T00:30Z
     late = "2026-11-20T00:00:00.000Z"  # every fixture game is now more than 3 days old: no score can come back

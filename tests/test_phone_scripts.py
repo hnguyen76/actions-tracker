@@ -135,3 +135,5 @@ exit 0
     assert "3-59/5 9-23 * * *" not in installed
     assert installed.count("auto_update.sh live") == 2
     assert "3-59/5 6-8 * * 0,6" in installed
+    # lines added one at a time keep every line already there (the crontab is read before it is written)
+    assert all(installed.count(f"auto_update.sh {mode}") == 1 for mode in ("sync", "news", "traffic", "bookscan"))
