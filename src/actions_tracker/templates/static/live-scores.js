@@ -470,6 +470,13 @@
     if (!Object.keys(PATHS).includes(game.league) || !canFetchMatchedEvent(game, event)) return null;
     const key = game.league + "/" + event.event_id;
     let cached = secondHalfCache.get(key);
+    if (!cached) {
+      try {
+        const saved = root.localStorage && JSON.parse(root.localStorage.getItem("actions-2h/" + key));
+        if (saved && saved.value && Date.now() - Date.parse(saved.saved_at) < 12 * 3600000)
+          cached = { value: saved.value, nextTry: 0, promise: null };
+      } catch (error) { /* storage is optional (private browsing can reject it) */ }
+    }
     if (cached && (cached.promise || Date.now() < cached.nextTry)) return cached.promise || cached.value;
     if (!cached) cached = { value: null, nextTry: 0, promise: null };
     cached.nextTry = Date.now() + SECOND_HALF_POLL_MS;
@@ -497,8 +504,14 @@
         const situation = event.situation || {};
         const second = parseSecondHalf(liveProps, situation.away_espn_id, situation.home_espn_id);
         const first = parseFirstHalf(pregameProps, situation.away_espn_id, situation.home_espn_id);
-        if (second || first) cached.value = { ...(cached.value || {}), ...(second || {}),
-          ...(first ? { first_away: first.away, first_home: first.home, first_total: first.total } : {}) };
+        if (second || first) {
+          cached.value = { ...(cached.value || {}), ...(second || {}),
+            ...(first ? { first_away: first.away, first_home: first.home, first_total: first.total } : {}) };
+          try {
+            if (root.localStorage) root.localStorage.setItem("actions-2h/" + key,
+              JSON.stringify({ saved_at: new Date().toISOString(), value: cached.value }));
+          } catch (error) { /* the live score must work even when storage is unavailable */ }
+        }
       } catch (error) { /* keep the last line through a transient ESPN failure */ }
       finally { clearTimeout(timeout); }
       return cached.value;
@@ -544,15 +557,31 @@
           }
           const [liveOdds, nbaVisual] = e.state === "live"
             ? await Promise.all([fetchLiveOdds(game, e, fetcher), fetchNbaVisual(game, e, fetcher)]) : [null, null];
-          // the second-half line is only shown during halftime; it is dropped as soon as the 2nd half starts
+          // Lock the halftime board through the rest of the game. Dropping this when Q3 starts made the 2H
+          // pick disappear exactly when the user needed to track it.
           let secondHalf = null;
           if (e.state === "live" && e.is_halftime) {
             const direct = await fetchSecondHalf(game, e, fetcher);
             const hasDirectLine = direct && (finite(direct.away) !== null || finite(direct.home) !== null || finite(direct.total) !== null);
             const implied = hasDirectLine ? null : impliedSecondHalf(liveOdds, e);
             secondHalf = direct || implied ? { ...(implied || {}), ...(direct || {}) } : null;
+          } else if (e.state === "live") {
+            const key = game.league + "/" + e.event_id;
+            let locked = secondHalfCache.get(key);
+            if (!locked) {
+              try {
+                const saved = root.localStorage && JSON.parse(root.localStorage.getItem("actions-2h/" + key));
+                if (saved && saved.value && Date.now() - Date.parse(saved.saved_at) < 12 * 3600000)
+                  locked = { value: saved.value, nextTry: 0, promise: null };
+              } catch (error) { /* optional persistence */ }
+              if (locked) secondHalfCache.set(key, locked);
+            }
+            secondHalf = locked && locked.value || null;
+          } else {
+            const key = game.league + "/" + e.event_id;
+            secondHalfCache.delete(key);
+            try { if (root.localStorage) root.localStorage.removeItem("actions-2h/" + key); } catch (error) {}
           }
-          else secondHalfCache.delete(game.league + "/" + e.event_id);
           return { ...base, situation, drive,
             ...(liveOdds ? { live_odds: liveOdds } : {}),
             ...(nbaVisual ? { nba_visual: nbaVisual } : {}),

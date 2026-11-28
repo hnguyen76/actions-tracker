@@ -176,13 +176,14 @@ test('one live game keeps every distinct spread and total bet strip', () => {
   assert.deepEqual(h.nodes('asb-bet-pick').map((n) => n.textContent), ['NE +10', 'Over 37.5']);
   assert.equal(h.nodes('asb-bets').length, 1);
 });
-test('at halftime the card shows the second-half line; it is gone once the 2nd half starts', () => {
+test('the halftime line stays visibly locked once the 2nd half starts', () => {
   const h = harness();
   const g = { away_abbr: 'PIT', home_abbr: 'CIN', second_half: { away: -1.5, home: 1.5, total: 23.5 } };
   h.api.render(h.host, [game(g)]);
   assert.equal(h.nodes('asb-2h')[0].textContent, '⏱ 2H · PIT -1.5 · CIN +1.5 · Total 23.5');
   h.api.render(h.host, [game({ ...g, detail: '15:00 - 3rd', situation: { period: 3, clock: '15:00' } })]);
-  assert.equal(h.nodes('asb-2h').length, 0);
+  assert.equal(h.nodes('asb-2h').length, 1);
+  assert.match(h.nodes('asb-2h-label')[0].textContent, /🔒 2H/);
 });
 test('an inferred second-half line is visibly marked as approximate', () => {
   const h = harness();

@@ -38,6 +38,11 @@ def _event(row: dict, captured_at: str) -> dict | None:
     if not score:
         return None
     status = " ".join(str(x) for x in (_field(row, ("status", "state", "period", "clock")), row.get("_source"))).lower()
+    if re.search(r"\b(scheduled|pregame|not started|upcoming)\b", status):
+        return None
+    if score.group(1) == "0" and score.group(2) == "0" and not re.search(
+            r"\b(live|in play|1st|2nd|3rd|4th|q[1-4]|half|ot|final|finished|complete|ended)\b", status):
+        return None
     state = "post" if re.search(r"\b(final|finished|complete|ended)\b", status) else "in"
     return {"away_name": parts[0].strip(), "home_name": parts[1].strip(),
             "away_score": int(score.group(1)), "home_score": int(score.group(2)),
@@ -70,9 +75,11 @@ def apply_scores(conn: sqlite3.Connection, root: Path, now: str) -> dict:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(live_scores)")}
     if "source" not in columns:
         conn.execute("ALTER TABLE live_scores ADD COLUMN source TEXT")
+    start = (pd.Timestamp(now) - pd.Timedelta(hours=16)).isoformat().replace("+00:00", "Z")
+    end = (pd.Timestamp(now) + pd.Timedelta(hours=2)).isoformat().replace("+00:00", "Z")
     games = [dict(row) for row in conn.execute(
-        "SELECT id, away_name, home_name, away_abbr, home_abbr, status FROM games "
-        "WHERE status IS NULL OR status != 'complete'")]
+        "SELECT id, away_name, home_name, away_abbr, home_abbr, status, start_time FROM games "
+        "WHERE (status IS NULL OR status != 'complete') AND start_time >= ? AND start_time <= ?", (start, end))]
     by_pair = {}
     for game in games:
         for away, home in ((game.get("away_name"), game.get("home_name")),
@@ -82,22 +89,36 @@ def apply_scores(conn: sqlite3.Connection, root: Path, now: str) -> dict:
                 by_pair.setdefault(pair, []).append(game)
     matched = []
     for event in events:
-        candidates = by_pair.get((normalize(event["away_name"]), normalize(event["home_name"])), [])
+        candidates = list({int(game["id"]): game for game in
+                           by_pair.get((normalize(event["away_name"]), normalize(event["home_name"])), [])}.values())
         if len(candidates) == 1:
             matched.append((candidates[0], event))
+    safe = []
+    for game, event in matched:
+        old = conn.execute("SELECT away_score,home_score,state,updated_at FROM live_scores WHERE game_id=?",
+                           (game["id"],)).fetchone()
+        # Never let a delayed/private snapshot move a live game backwards or reopen a final. ESPN remains
+        # visible until WagerHub catches up; this is the main protection against a stale book screen.
+        if old:
+            if old[2] == "post" and event["state"] != "post":
+                continue
+            if old[0] is not None and old[1] is not None:
+                if event["away_score"] < old[0] or event["home_score"] < old[1]:
+                    continue
+        safe.append((game, event))
     rows = [(game["id"], event["away_score"], event["home_score"], event["state"],
-             event["detail"], event["captured_at"], "WagerHub") for game, event in matched]
+             event["detail"], event["captured_at"], "WagerHub") for game, event in safe]
     conn.executemany(
         "INSERT INTO live_scores(game_id, away_score, home_score, state, detail, updated_at, source) "
         "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO UPDATE SET "
         "away_score=excluded.away_score, home_score=excluded.home_score, state=excluded.state, "
         "detail=excluded.detail, updated_at=excluded.updated_at, source='WagerHub'", rows)
-    finals = [(event["home_score"], event["away_score"], game["id"]) for game, event in matched
+    finals = [(event["home_score"], event["away_score"], game["id"]) for game, event in safe
               if event["state"] == "post"]
     conn.executemany("UPDATE games SET status='complete', home_score=?, away_score=? WHERE id=?", finals)
     conn.commit()
-    return {"available": len(events), "matched": len(matched),
-            "live": sum(event["state"] == "in" for _, event in matched), "final": len(finals)}
+    return {"available": len(events), "matched": len(safe),
+            "live": sum(event["state"] == "in" for _, event in safe), "final": len(finals)}
 
 
 def _number(value) -> float | None:
@@ -115,8 +136,8 @@ def _period_records(root: Path, now: str) -> list[dict]:
         age = pd.Timestamp(now) - pd.Timestamp(payload["updated_at"])
         if age < pd.Timedelta(0) or age > pd.Timedelta(minutes=MAX_AGE_MINUTES):
             return []
-        return [row for row in payload.get("records", []) if isinstance(row, dict)
-                and str(row.get("period", "")).upper() == "2H"]
+        return [{**row, "_captured_at": str(payload["updated_at"])} for row in payload.get("records", [])
+                if isinstance(row, dict) and str(row.get("period", "")).upper() == "2H"]
     except (OSError, ValueError, KeyError, TypeError):
         return []
 
@@ -142,8 +163,10 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
     live._ensure_half_schemas(conn)
     conn.execute(live.LINE_HISTORY_SCHEMA)
     games = [dict(row) for row in conn.execute(
-        "SELECT s.game_id,s.second_source,g.away_name,g.home_name,g.away_abbr,g.home_abbr "
-        "FROM second_half_snapshots s JOIN games g ON g.id=s.game_id")]
+        "SELECT s.game_id,s.captured_at,s.second_spread_away,s.second_spread_home,s.second_total,s.second_source,"
+        "g.away_name,g.home_name,g.away_abbr,g.home_abbr FROM second_half_snapshots s "
+        "JOIN games g ON g.id=s.game_id WHERE s.captured_at >= ?",
+        ((pd.Timestamp(now) - pd.Timedelta(hours=12)).isoformat().replace("+00:00", "Z"),))]
     aliases: dict[tuple[str, str], list[dict]] = {}
     for game in games:
         for away, home in ((game.get("away_name"), game.get("home_name")),
@@ -173,14 +196,17 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
             away = -home
         if home is None and away is not None:
             home = -away
+        if away is not None and home is not None and abs(away + home) > 0.001:
+            away = home = None
         total_rows = [row for row in rows if row.get("market") == "total" and _number(row.get("line")) is not None]
         total = _number((_best(total_rows) or {}).get("line"))
         if away is None and total is None:
             continue
         for market, line in (("spread", away), ("total", total)):
             if line is not None:
+                seen = str(rows[0].get("_captured_at") or now)
                 conn.execute("INSERT OR IGNORE INTO second_half_line_history(game_id,market,line,seen_at) VALUES (?,?,?,?)",
-                             (game_id, market, line, now))
+                             (game_id, market, line, seen))
         # The first direct WagerHub sighting replaces a fallback source. Later moves are retained in history,
         # while the originally announced WagerHub line remains locked for grading.
         if game.get("second_source") != "WagerHub":
@@ -188,5 +214,18 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
                          "second_spread_home=COALESCE(?,second_spread_home),second_total=COALESCE(?,second_total),"
                          "second_source='WagerHub' WHERE game_id=?", (now, away, home, total, game_id))
             updated += 1
+        else:
+            # WagerHub may publish spread and total a few seconds apart. Fill a market that was missing on the
+            # first sighting, but never replace the already-announced line (moves stay in line history).
+            fill_away = away if game.get("second_spread_away") is None else None
+            fill_home = home if game.get("second_spread_home") is None else None
+            fill_total = total if game.get("second_total") is None else None
+            if any(value is not None for value in (fill_away, fill_home, fill_total)):
+                conn.execute("UPDATE second_half_snapshots SET captured_at=?,"
+                             "second_spread_away=COALESCE(second_spread_away,?),"
+                             "second_spread_home=COALESCE(second_spread_home,?),"
+                             "second_total=COALESCE(second_total,?) WHERE game_id=?",
+                             (now, fill_away, fill_home, fill_total, game_id))
+                updated += 1
     conn.commit()
     return {"available": len(records), "matched": len(grouped), "updated": updated}

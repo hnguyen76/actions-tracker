@@ -363,6 +363,10 @@ test('live full-game odds stay attached; second-half props are fetched only at h
   assert.deepEqual(JSON.parse(JSON.stringify(first.scores[0].live_odds)),api.parseLiveOdds(live));
   assert.deepEqual(JSON.parse(JSON.stringify(first.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
   assert.deepEqual(JSON.parse(JSON.stringify(second.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
+  raw.status.type={state:'in',name:'STATUS_IN_PROGRESS',shortDetail:'14:04 - 3rd'};
+  raw.status.period=3;raw.status.displayClock='14:04';
+  const resumed=await api.fetchGames([target],mock);
+  assert.deepEqual(JSON.parse(JSON.stringify(resumed.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
   const props=calls.filter(x=>x.includes('/propBets'));
   assert.equal(props.length,1);
   assert.match(props[0],/^https:\/\/sports\.core\.api\.espn\.com\/.*\/odds\/200\/propBets\?.*limit=1000/);
