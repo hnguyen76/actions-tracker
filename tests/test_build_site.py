@@ -64,6 +64,13 @@ def test_second_half_tab_sits_after_upcoming_and_uses_espn_odds(tmp_path):
     assert 'const allTracked = currentTab() === "second-half"' in html
 
 
+def test_today_date_is_iso_on_ios_safari(tmp_path):
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    assert 'new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York"' in html
+    assert 'return `${parts.year}-${parts.month}-${parts.day}`' in html
+    assert 'toLocaleDateString("en-CA", { timeZone: "America/New_York" })' not in html
+
+
 def test_playoff_tab_has_espn_standings_and_transparent_models(tmp_path):
     out = build_site({}, [], tmp_path / "site", None, "t")
     html = out.read_text("utf-8")
