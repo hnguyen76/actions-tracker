@@ -267,6 +267,8 @@ def test_browser_targets_are_bounded_picked_unique_and_read_only(tmp_path):
     assert list(targets.columns) == live.LIVE_GAME_COLS
     assert set(targets.game_id) == {1, 2, 5, 6} and len(targets) == 4
     assert targets.espn_event_id.isna().all()
+    owner_targets = live.live_games_table(c, NOW, {8, 8})
+    assert set(owner_targets.game_id) == {1, 2, 5, 6, 8}
     assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='live_game_ids'").fetchone()
 
 

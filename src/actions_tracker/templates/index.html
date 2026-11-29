@@ -254,6 +254,15 @@ section.panel.active { display: block; }
 .today-result-scoreboard .asb-list { margin: 14px 0; }
 .today-result-market { padding: 14px 0 4px; border-top: 1px solid var(--border); }
 .today-result-market h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0 0 12px; font-size: 15px; }
+.owner-ticket-result { border-left: 3px solid var(--accent); }
+.owner-ticket-result > summary { cursor: pointer; }
+.owner-ticket-money { display: flex; flex-wrap: wrap; gap: 8px; color: var(--ink-2); font-size: 13px; }
+.owner-ticket-money b { color: var(--ink); }
+.owner-ticket-legs { display: grid; gap: 8px; margin-top: 12px; }
+.owner-ticket-leg { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
+  padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.owner-ticket-leg b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owner-ticket-leg small { grid-column: 1 / -1; color: var(--muted); }
 .chart-box { position: relative; height: 340px; }
 .ratio-cluster-scroll { overflow-x: auto; margin: 14px 0 18px; }
 .ratio-cluster-chart { position: relative; height: 290px; min-width: 680px; }
@@ -779,6 +788,11 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <h3 class="decide-sub" id="decide-h-ml" hidden>Moneyline</h3>
       <div class="table-scroll" id="decide-table-ml" hidden></div>
       <details class="board-details" id="decide-skips"><summary>Kèo consensus khác — bỏ qua</summary><div class="table-scroll" id="decide-skip-table"></div></details>
+    </div>
+    <div class="card" id="owner-tickets-card" hidden>
+      <h2>Vé của bạn</h2>
+      <p class="note" id="owner-tickets-note"></p>
+      <div class="today-results-list" id="owner-tickets-list"></div>
     </div>
     <div class="card" id="inplay-card" hidden>
       <h2 class="live-title" aria-label="Đang đá &amp; chờ kết quả" title="Đang đá &amp; chờ kết quả"><svg class="live-tv" viewBox="0 0 32 28" aria-hidden="true" focusable="false"><path class="live-tv-line" d="M11 3.5l5 5 5-5"/><rect class="live-tv-line" x="2.5" y="8.5" width="27" height="17" rx="4"/><circle class="live-tv-dot" cx="16" cy="17" r="3"/></svg></h2>
@@ -2002,6 +2016,24 @@ const DATA = /*__DATA__*/null;
     detailBlock("Comment của expert", expertCommentsCell(r)), detailBlock("Chuyên gia chọn spread", atsPicksCell(r)),
     detailBlock("Thời tiết (giờ đá)", weatherCell(r)));
   const isOwnerBet = (r) => r && r.source === "Bet của bạn";
+  const OWNER_TICKET_TYPE = { parlay: "Parlay", straight: "Straight", reverse: "Reverse" };
+  const ownerTicketType = (r) => r && r.ticket_label
+    || OWNER_TICKET_TYPE[String(r && r.ticket_type || "").toLowerCase()] || "Straight";
+  const ownerTicketMeta = (r) => ({
+    ticket_id: r.ticket_id || `legacy-${r.game_id}-${r.market}`,
+    ticket_type: r.ticket_type || "straight", ticket_label: r.ticket_label || ownerTicketType(r),
+    amount_usd: r.amount_usd, risk_usd: r.risk_usd, to_win_usd: r.to_win_usd,
+    leg_no: r.leg_no, leg_count: r.leg_count,
+  });
+  const ownerTicketMetas = (r) => r && Array.isArray(r.owner_tickets) && r.owner_tickets.length
+    ? r.owner_tickets : r ? [ownerTicketMeta(r)] : [];
+  const ownerTicketNames = (r) => [...new Set(ownerTicketMetas(r).map((x) =>
+    x.ticket_label || OWNER_TICKET_TYPE[String(x.ticket_type || "").toLowerCase()] || "Straight"))];
+  const moneyUsd = (value) => {
+    const amount = Number(value);
+    return value === null || value === undefined || !Number.isFinite(amount)
+      ? "–" : `${amount < 0 ? "−" : ""}$${num(Math.abs(amount), 2)}`;
+  };
   const ownerBetLineLabel = (r) => {
     const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
       : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
@@ -2009,8 +2041,13 @@ const DATA = /*__DATA__*/null;
   };
   const liveDecisionDetail = (r) => {
     const detail = decisionDetail(r);
-    const owner = (r.plays || [r]).find(isOwnerBet);
-    if (owner) detail.prepend(detailBlock("Bet của bạn", `${ownerBetLineLabel(owner)} · Line pregame cố định`));
+    const owners = (r.plays || [r]).filter(isOwnerBet);
+    if (owners.length) {
+      const list = el("ul", { class: "signals" }, ...owners.map((owner) => el("li", {
+        text: `${ownerTicketNames(owner).join(" + ")} · ${ownerBetLineLabel(owner)} · Line pregame cố định`,
+      })));
+      detail.prepend(detailBlock("Bet của bạn", list));
+    }
     detail.append(detailBlock("Chuyên gia chọn winner", mediaPicksCell(Object.assign({}, r, { market: "spread", total_votes: 99 }))));
     return detail;
   };
@@ -2100,6 +2137,90 @@ const DATA = /*__DATA__*/null;
       detailBlock("Thời tiết giờ đá", archivedWeather(d.weather)),
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
     return el("div", { class: "detail-grid" }, ...blocks);
+  }
+  const ownerTicketOpen = new Set();
+  function ownerTicketGroups(day = null) {
+    const groups = new Map(T("Owner_Tickets").map((ticket) => [String(ticket.ticket_id), { ...ticket, rows: [] }]));
+    for (const row of T("Owner_Bets")) {
+      if (day && row.et_date !== day) continue;
+      const id = String(row.ticket_id || `legacy-${row.game_id}-${row.market}`);
+      if (!groups.has(id)) groups.set(id, { ...ownerTicketMeta(row), ticket_id: id, rows: [] });
+      groups.get(id).rows.push(row);
+    }
+    return [...groups.values()].filter((ticket) => ticket.rows.length && (!day || ticket.rows.some((r) => r.et_date === day)))
+      .sort((a, b) => String(a.ticket_id).localeCompare(String(b.ticket_id)));
+  }
+  function ownerTicketResult(ticket) {
+    const explicit = ticket.result || ticket.ticket_result
+      || ticket.rows.find((r) => r.ticket_result)?.ticket_result;
+    if (["win", "loss", "push", "mixed", "review"].includes(explicit)) return explicit;
+    if (!ticket.rows.length || ticket.rows.some((r) => r.status !== "graded")) return null;
+    const results = ticket.rows.map((r) => r.result);
+    if (String(ticket.ticket_type).toLowerCase() === "reverse") {
+      if (results.every((x) => x === "win")) return "win";
+      if (results.every((x) => x === "loss")) return "loss";
+      return "mixed";
+    }
+    if (results.some((x) => x === "loss")) return "loss";
+    return results.some((x) => x === "win") ? "win" : "push";
+  }
+  const ownerTicketPill = (ticket) => {
+    const result = ownerTicketResult(ticket);
+    if (["win", "loss", "push"].includes(result)) return resultPill(result);
+    const review = result === "mixed" || result === "review";
+    return el("span", { class: `pill ${review ? "info" : "dim"}`,
+      text: review ? "Cần xem lại" : "Đang theo dõi" });
+  };
+  function ownerLegPill(row) {
+    if (row.status === "graded" && ["win", "loss", "push"].includes(row.result)) return resultPill(row.result);
+    const score = scoreOf(row), state = score && coverNow(row, score);
+    return state ? nowPill(state, score.state === "final") : el("span", { class: "pill dim", text: "Chờ" });
+  }
+  function ownerTicketCard(ticket, expanded = false) {
+    const first = ticket.rows[0], type = ticket.ticket_label || first.ticket_label
+      || OWNER_TICKET_TYPE[String(ticket.ticket_type || first.ticket_type || "").toLowerCase()] || "Straight";
+    const risk = ticket.risk_usd ?? first.risk_usd, toWin = ticket.to_win_usd ?? first.to_win_usd;
+    const net = ticket.net_usd ?? first.ticket_net_usd;
+    const details = el("details", { class: "today-result owner-ticket-result", "data-ticket-id": String(ticket.ticket_id) });
+    details.open = expanded || ownerTicketOpen.has(String(ticket.ticket_id));
+    const legs = ticket.rows.slice().sort((a, b) => Number(a.leg_no || 0) - Number(b.leg_no || 0));
+    details.append(el("summary", {},
+      el("span", { class: "today-result-title", text: tr("Vé của bạn · {type}", { type: tr(type) }) }),
+      el("span", { class: "today-result-score" }, ownerTicketPill(ticket), el("span", { class: "today-result-chevron", text: "›" })),
+      el("span", { class: "today-result-picks" }, ...legs.map((row) => el("span", { class: "today-result-pick" },
+        `${vs(row.match)} · ${ownerBetLineLabel(row)}`, ownerLegPill(row))))));
+    const body = el("div", { class: "today-result-body" },
+      el("div", { class: "owner-ticket-money" },
+        el("span", {}, "Risk ", el("b", { text: moneyUsd(risk) })),
+        el("span", {}, "To win ", el("b", { text: moneyUsd(toWin) })),
+        net === null || net === undefined ? null : el("span", {}, "Lợi nhuận ",
+          el("b", { text: `${Number(net) > 0 ? "+" : ""}${moneyUsd(net)}` }))),
+      el("div", { class: "owner-ticket-legs" }, ...legs.map((row) => {
+        const score = scoreOf(row), clock = score && score.detail ? ` · ${score.detail}` : "";
+        return el("div", { class: "owner-ticket-leg" },
+          el("b", { text: `${num(row.leg_no || 1)}/${num(row.leg_count || legs.length)} · ${leagueName(row.league)} · ${vs(row.match)}` }),
+          ownerLegPill(row),
+          el("small", { text: `${ownerBetLineLabel(row)} · ${fmtTime(row.start_time)}${score ? ` · ${num(score.away_score)}–${num(score.home_score)}${clock}` : ""}` }));
+      })));
+    details.append(body);
+    details.addEventListener("toggle", () => details.open ? ownerTicketOpen.add(String(ticket.ticket_id)) : ownerTicketOpen.delete(String(ticket.ticket_id)));
+    return details;
+  }
+  function ownerTicketsCard() {
+    const card = document.getElementById("owner-tickets-card"), host = document.getElementById("owner-tickets-list");
+    if (!card || !host) return;
+    const oldHeight = card.offsetHeight, oldY = window.scrollY;
+    const preserveViewport = !card.hidden && oldY > card.offsetTop + oldHeight + 20;
+    const tickets = ownerTicketGroups().filter((ticket) =>
+      ownerTicketResult(ticket) === null || ticket.rows.some((row) => row.et_date === etDate(Date.now())));
+    card.hidden = !tickets.length;
+    const risk = tickets.reduce((sum, ticket) => sum + Number((ticket.risk_usd ?? ticket.rows[0]?.risk_usd) || 0), 0);
+    const toWin = tickets.reduce((sum, ticket) => sum + Number((ticket.to_win_usd ?? ticket.rows[0]?.to_win_usd) || 0), 0);
+    document.getElementById("owner-tickets-note").textContent = tickets.length
+      ? tr("{tickets} vé · Risk {risk} · To win {win}", { tickets: tickets.length, risk: moneyUsd(risk), win: moneyUsd(toWin) }) : "";
+    host.replaceChildren(...tickets.map((ticket) => ownerTicketCard(ticket)));
+    const delta = card.offsetHeight - oldHeight;
+    if (preserveViewport && Math.abs(delta) > 0.5) window.scrollTo({ top: oldY + delta, behavior: "instant" });
   }
   const ACTION = {
     bet: { label: "Đặt", cls: "win" }, mine: { label: "Cách của bạn", cls: "info" }, paper: { label: "Theo dõi — chưa đặt tiền", cls: "info" },
@@ -2220,7 +2341,8 @@ const DATA = /*__DATA__*/null;
   const livePlayLabel = (r) => {
     const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
       : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
-    return `${isOwnerBet(r) ? "Bet của bạn · " : ""}${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
+    const owner = isOwnerBet(r) ? `Bet của bạn · ${ownerTicketNames(r).join(" + ")} · ` : "";
+    return `${owner}${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
   };
   const livePlayBadges = (r) => el("span", { class: "live-summary-bets" },
     ...(r.plays || [r]).map((play) => el("span", {
@@ -2299,8 +2421,6 @@ const DATA = /*__DATA__*/null;
     const wins = live.filter((r) => r.now === "win").length, losses = live.filter((r) => r.now === "loss").length;
     const pushes = live.filter((r) => r.now === "push").length;
     document.getElementById("live-summary-record").textContent = `${games.size} trận · ${wins} thắng · ${losses} thua${pushes ? ` · ${pushes} hòa` : ""}`;
-    const fmtLine = (r) => r.line === null || r.line === undefined || r.market === "ml" ? ""
-      : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
     for (const plays of games.values()) {
       const r = plays[0], score = scoreOf(r), tone = liveSummaryTone(plays);
       const scoreText = score ? `${num(score.away_score)}–${num(score.home_score)}` : "–";
@@ -2310,7 +2430,7 @@ const DATA = /*__DATA__*/null;
         el("span", { class: "live-summary-score" }, scoreText, el("small", { text: clock })),
         el("span", { class: "live-summary-bets" }, ...plays.map((p) => el("span", {
           class: `live-summary-bet ${p.now || "push"}`,
-          text: `${isOwnerBet(p) ? "Bet của bạn · " : ""}${MARKET_LABEL[p.market] || p.market} · ${p.pick}${fmtLine(p)} · ${liveBetStatusText(p, score)}`,
+          text: `${livePlayLabel(p)} · ${liveBetStatusText(p, score)}`,
         })))));
     }
     const heightDelta = box.offsetHeight - oldHeight;
@@ -2320,11 +2440,13 @@ const DATA = /*__DATA__*/null;
   const todayResultOpen = new Set();
   function todayResultsCard() {
     const today = etDate(Date.now());
-    const methodRows = [...T("Decision_Method"), ...T("Owner_Bets")];
+    const methodRows = T("Decision_Method");
+    const tickets = ownerTicketGroups(today);
     // Daily results are a complete ledger, not a filtered analysis table. A global NBA/NFL/Total filter
     // previously hid every graded NCAAF spread and made this card look broken even though the data existed.
-    const rows = methodRows.filter((r) => r.et_date === today && r.status === "graded"
+    const gradedMethod = methodRows.filter((r) => r.et_date === today && r.status === "graded"
       && ["win", "loss", "push"].includes(r.result));
+    const rows = gradedMethod;
     const games = new Map();
     for (const r of rows.slice().sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time)
       || String(a.market).localeCompare(String(b.market)))) {
@@ -2332,15 +2454,18 @@ const DATA = /*__DATA__*/null;
       if (!games.has(key)) games.set(key, []);
       games.get(key).push(r);
     }
-    document.getElementById("today-results-title").textContent = `Kết quả hôm nay · ${games.size} trận`;
-    const wins = rows.filter((r) => r.result === "win").length;
-    const losses = rows.filter((r) => r.result === "loss").length;
-    const pushes = rows.filter((r) => r.result === "push").length;
-    document.getElementById("today-results-record").textContent = rows.length
-      ? `${rows.length} kèo đã chấm · ${wins} thắng – ${losses} thua – ${pushes} hòa`
+    document.getElementById("today-results-title").textContent = tr("Kết quả hôm nay · {games} trận · {tickets} vé",
+      { games: games.size, tickets: tickets.length });
+    const wins = gradedMethod.filter((r) => r.result === "win").length;
+    const losses = gradedMethod.filter((r) => r.result === "loss").length;
+    const pushes = gradedMethod.filter((r) => r.result === "push").length;
+    document.getElementById("today-results-record").textContent = gradedMethod.length || tickets.length
+      ? tr("{methods} kèo hệ thống: {wins} thắng – {losses} thua – {pushes} hòa · {tickets} vé của bạn",
+        { methods: gradedMethod.length, wins, losses, pushes, tickets: tickets.length })
       : "Chưa có game nào được chấm hôm nay.";
     const host = document.getElementById("today-results-list");
     host.replaceChildren();
+    host.append(...tickets.map((ticket) => ownerTicketCard(ticket)));
     for (const [key, plays] of games) {
       const r = plays[0], score = scoreOf(r);
       const [away, home] = String(r.match || "?@?").split("@");
@@ -2377,6 +2502,7 @@ const DATA = /*__DATA__*/null;
 
   function upcomingTab() {
     decideCard();
+    ownerTicketsCard();
     inPlayCard();
     spreadFlipCard();
     primeGamesCard();
@@ -4234,27 +4360,42 @@ const DATA = /*__DATA__*/null;
   const browserLive = { scores: new Map(), busy: false, timer: null, errors: 0 };
   const LIVE_POLL_MS = 5000;
   function liveInPlayRows() {
-    const key = (r) => `${Number(r.game_id)}|${r.market || "spread"}`;
+    const baseKey = (r) => `${Number(r.game_id)}|${r.market || "spread"}`;
+    const selectionKey = (r) => `${baseKey(r)}|${r.bet_side || r.pick}|${r.line ?? ""}`;
+    const key = (r) => isOwnerBet(r)
+      ? `${selectionKey(r)}|owner` : baseKey(r);
     const plays = new Map();
-    const priority = (r) => isOwnerBet(r) ? 3 : r.source === "Cách của bạn" ? 2 : 1;
-    const put = (r) => {
-      const k = key(r), old = plays.get(k);
-      if (!old || priority(r) > priority(old)) plays.set(k, r);
+    const input = T("In_Play"), ownerSelections = new Set(input.filter(isOwnerBet).map(selectionKey));
+    const priority = (r) => r.source === "Cách của bạn" ? 2 : 1;
+    const mergeOwner = (old, row) => {
+      const metas = [...ownerTicketMetas(old), ...ownerTicketMetas(row)];
+      const seen = new Set();
+      return { ...old, owner_tickets: metas.filter((meta) => {
+        const id = `${meta.ticket_id}|${meta.leg_no ?? ""}`;
+        if (seen.has(id)) return false;
+        seen.add(id); return true;
+      }) };
     };
-    // Every tracked live pick gets a score/graphic. A fixed owner ticket always wins a duplicate
-    // game + market key, followed by the dashboard method, then research rules.
-    for (const r of T("In_Play")) put(r);
+    const put = (r) => {
+      if (!isOwnerBet(r) && ownerSelections.has(selectionKey(r))) return;
+      const k = key(r), old = plays.get(k);
+      if (old && isOwnerBet(r) && isOwnerBet(old)) plays.set(k, mergeOwner(old, r));
+      else if (!old || priority(r) > priority(old)) plays.set(k, r);
+    };
+    // An exact owner selection appears once, with every Parlay/Straight/Reverse membership retained.
+    // It suppresses only a method/rule row with the same game + market + side + line.
+    for (const r of input) put(r);
     for (const r of T("Decision_Method")) {
       if (r.status === "graded") {
-        if (plays.get(key(r))?.source === "Cách của bạn") plays.delete(key(r));
+        if (plays.get(baseKey(r))?.source === "Cách của bạn") plays.delete(baseKey(r));
         continue;
       }
       if (Date.parse(r.start_time) > Date.now()) continue;
       put({ ...r, source: "Cách của bạn", crowd: `${r.crowd} ${r.votes}/${r.total_votes}` });
     }
     for (const r of T("Upcoming")) {
-      if (Date.parse(r.start_time) > Date.now() || plays.has(key(r))) continue;
-      plays.set(key(r), { ...r, source: "Expert live" });
+      if (Date.parse(r.start_time) > Date.now() || ownerSelections.has(selectionKey(r)) || plays.has(baseKey(r))) continue;
+      plays.set(baseKey(r), { ...r, source: "Expert live" });
     }
     return [...plays.values()].flatMap((r) => {
       const s = scoreOf(r);
@@ -4265,7 +4406,7 @@ const DATA = /*__DATA__*/null;
   function liveCandidateGames() {
     const allTracked = currentTab() === "second-half";
     const ids = new Set(T("Decision_Method").filter((r) => r.status !== "graded").map((r) => Number(r.game_id)));
-    for (const table of ["In_Play", "Upcoming"]) for (const r of T(table)) ids.add(Number(r.game_id));
+    for (const table of ["In_Play", "Upcoming", "Owner_Bets"]) for (const r of T(table)) ids.add(Number(r.game_id));
     return T("Live_Games").filter((g) => {
       const age = Date.now() - Date.parse(g.start_time), s = scoreOf(g);
       return (allTracked || ids.has(Number(g.game_id))) && age >= 0 && age < 72 * 3600000 && !(s && (s.graded || s.state === "final"));
@@ -4331,6 +4472,7 @@ const DATA = /*__DATA__*/null;
     renderLiveSummary(allRows);
     if (currentTab() === "second-half") { preserveLiveViewport(secondHalfTab); return; }
     if (currentTab() !== "upcoming") return;
+    ownerTicketsCard();
     const rows = rawFilter(allRows);
     const games = groupLiveRows(rows);
     document.getElementById("inplay-card").hidden = !rows.length;

@@ -3,8 +3,12 @@ and whether the pick is covering right now. Sources: the user's method and the r
 
 import pandas as pd
 
+TICKET_META_COLS = [
+    "ticket_id", "ticket_type", "ticket_label", "leg_no", "leg_count", "amount_usd", "risk_usd", "to_win_usd",
+    "ticket_status", "ticket_result", "ticket_net_usd",
+]
 IN_PLAY_COLS = ["game_id", "league", "start_time", "match", "away_score", "home_score", "state", "detail",
-                "source", "market", "pick", "line", "bet_side", "crowd", "now"]
+                "source", "market", "pick", "line", "bet_side", "crowd", "now"] + TICKET_META_COLS
 
 
 def _now(market: str, side: str, line, away: int, home: int) -> str | None:
@@ -40,7 +44,8 @@ def in_play(scores: pd.DataFrame, my_method: pd.DataFrame, rule_plays: pd.DataFr
         rows.append({"game_id": int(r.game_id), "league": r.league, "start_time": r.start_time, "match": r.match,
                      "away_score": a, "home_score": h, "state": s.state, "detail": s.detail, "source": source,
                      "market": market, "pick": pick, "line": None if line is None or pd.isna(line) else float(line),
-                     "bet_side": side, "crowd": crowd, "now": _now(market, side, line, a, h)})
+                     "bet_side": side, "crowd": crowd, "now": _now(market, side, line, a, h),
+                     **{name: getattr(r, name, None) for name in TICKET_META_COLS}})
 
     for r in my_method.itertuples() if len(my_method) else []:
         if r.status != "graded":

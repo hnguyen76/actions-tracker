@@ -25,7 +25,7 @@ def test_week_bucket_eastern():
 def test_build_tables_empty_db_without_public(tmp_path):
     t = build_tables(db.connect(tmp_path / "e.db"), "2026-11-09T00:00:00.000Z")
     assert set(t) == {"Picks", "Consensus", "Experts", "Expert_Habits", "Trend_Weekly", "Upcoming", "Leaderboard", "Past_Plays",
-                     "Expert_Form", "Expert_Form_Now", "Owner_Bets",
+                     "Expert_Form", "Expert_Form_Now", "Owner_Bets", "Owner_Tickets",
                       "History_Plays", "History_Summary", "History_Weekly",
                       "Upcoming_Board", "Match_News", "Sports_News", "Media_Picks", "Media_ATS", "Weather", "Signals", "Rule_Summary", "Rule_Plays", "Expert_CLV", "Decisions", "Data_Quality",
                          "My_Method", "My_Method_Summary", "Decision_Method",

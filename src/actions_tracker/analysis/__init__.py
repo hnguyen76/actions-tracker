@@ -27,7 +27,7 @@ from actions_tracker.soccer import second_half_table as soccer_second_half
 from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision_method_plays, my_method_plays,
                                                 my_method_summary, season_plays, season_sensitivity, season_summary)
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
-from actions_tracker.analysis.owner_bets import owner_bets
+from actions_tracker.analysis.owner_bets import owner_bets, owner_tickets
 from actions_tracker.analysis.form import expert_form, expert_form_now
 from actions_tracker.analysis.experts import expert_clv, expert_habits, expert_summary, leaderboard
 from actions_tracker.analysis.trend import weekly_trend
@@ -76,6 +76,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     hs = history_summary(hp)
     rp = rule_plays(conn)
     ob = owner_bets(conn, history_dir.parent / "owner_bets.json" if history_dir is not None else None)
+    ot = owner_tickets(ob)
     rs = rule_summary(rp)
     up = add_season(upcoming(cg, cs, now), hs)
     board = upcoming_board(picks, now)
@@ -122,9 +123,10 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Forecast_Cells": fc.cells(sp),
         "Rule_Plays": rp,
         "Owner_Bets": ob,
+        "Owner_Tickets": ot,
         "Scores": scores,
         "Weather": weather_table(conn, now),
-        "Live_Games": live_games_table(conn, now),
+        "Live_Games": live_games_table(conn, now, set(ob["game_id"].dropna().astype(int))),
         "Soccer_Board": soccer_board(conn, now),
         "Soccer_Half_Lines": soccer_half_lines(conn, now),
         "Soccer_Results": soccer_history,
