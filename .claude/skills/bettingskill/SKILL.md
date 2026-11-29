@@ -169,6 +169,13 @@ quy tắc đó; khi đó nói rõ kết quả forward test cũ không còn so s�
 
 ### Nhật ký cách bet
 
+- 29/11/2026: từ **00:00 ET**, kích hoạt duy nhất **NFL 2H spread**: chấm 1H bằng spread 1H đã lưu,
+  chọn lại đúng đội vừa thua ATS hiệp một tại line 2H thật được khóa ở lần thấy đầu tiên lúc halftime; mỗi kèo
+  **0,5u**. Total 2H và toàn bộ NBA/NCAAF 2H tiếp tục chỉ theo dõi, không đặt tiền. Dữ liệu 22–28/11 với
+  line thật đã lưu: NFL 2H spread 6–3 (66,7%, n=9), +1,23u khi đặt 0,5u/kèo, ROI giả định −110 +27,3%;
+  cỡ mẫu còn nhỏ. Toàn bộ phương pháp 2H cũ đi 48–52 (n=100), ROI −8,4%, nên không dùng để đặt tiền.
+  Forward record của chiến lược mới tính riêng từ thời điểm kích hoạt này và giữ nguyên quy tắc cho đến khi
+  owner yêu cầu đổi.
 - 25/11/2026: sửa nguồn half odds NCAAF, không đổi quy tắc 2H. ESPN tiếp tục là nguồn score/clock và là
   nguồn half odds ưu tiên cho NBA/NFL; do ESPN NCAAF không phát hành 1H/2H props, S21 lưu exact BetMGM 1H
   trước kickoff và khóa exact BetMGM 2H ở lần quét halftime đầu tiên. Giao diện, Telegram và history ghi rõ

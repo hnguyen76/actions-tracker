@@ -43,6 +43,34 @@ test('text translates source phrases, interpolates variables and safely falls ba
   }
 });
 
+test('2H strategy, states and interpolation are complete in all six locales', () => {
+  const i18n = createI18n({});
+  const keys = [
+    'Chiến lược đang dùng', 'NFL spread · đội thua ATS 1H bật lại 2H',
+    'Spread: đội thua ATS 1H', '→ chọn lại chính đội đó bằng line 2H',
+    'NBA, NCAAF và Total chỉ theo dõi, không tính là kèo đề xuất. Push hoặc thiếu line 1H/2H thật → không có kèo.',
+    'CHỜ HALFTIME', 'PUSH — KHÔNG KÈO', 'THIẾU LINE', 'BỎ QUA — THIẾU LINE',
+    'ĐANG THEO DÕI', 'THEO DÕI — KHÔNG ĐẶT', 'ĐỀ XUẤT 2H · ĐẶT {stake}u',
+    'Chưa có kèo đề xuất hôm nay.', 'Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng',
+  ];
+  for (const locale of i18n.LOCALES) for (const key of keys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(i18n.dictionaries[locale], key), `${locale}: ${key}`);
+    assert.ok(i18n.dictionaries[locale][key]);
+  }
+  const strategyNames = { vi: 'Chiến lược đang dùng', en: 'Active strategy', zh: '当前策略',
+    es: 'Estrategia activa', hi: 'सक्रिय रणनीति', ko: '현재 전략' };
+  for (const [locale, expected] of Object.entries(strategyNames)) {
+    i18n.setLocale(locale);
+    assert.equal(i18n.text('Chiến lược đang dùng'), expected);
+    assert.doesNotMatch(i18n.text('Áp dụng từ {date} · chỉ NFL Spread', { date: '29/11' }), /\{date\}/);
+    assert.doesNotMatch(i18n.text('{live} live · {halftime} halftime · {recommendations} kèo đề xuất',
+      { live: 3, halftime: 1, recommendations: 1 }), /\{(live|halftime|recommendations)\}/);
+  }
+  i18n.setLocale('en');
+  const english = keys.map((key) => i18n.text(key)).join(' ');
+  assert.doesNotMatch(english, /\b(đội|thua|chờ|kèo|ưu tiên|hiệp|không|theo dõi)\b/i);
+});
+
 test('translateDOM also localizes unmarked static and live text without touching skipped content', () => {
   const { root } = environment('en');
   const plainParent = { closest: () => null };
@@ -130,38 +158,52 @@ test('bindSelector creates options, sets accessible labels, saves and reloads', 
   dispose(); assert.equal(listeners.change, undefined);
 });
 
-test('observe translates newly inserted marked nodes and can disconnect', () => {
+test('observe batches mutation storms and disconnects while translating to prevent recursive loops', () => {
   const { root } = environment('en');
-  let callback, observed, disconnected = false;
+  let callback, observed, active = false, observeCalls = 0, disconnectCalls = 0;
+  const queued = [];
+  root.queueMicrotask = (fn) => queued.push(fn);
   root.MutationObserver = class {
     constructor(fn) { callback = fn; }
-    observe(target, options) { observed = { target, options }; }
-    disconnect() { disconnected = true; }
+    observe(target, options) { observed = { target, options }; active = true; observeCalls += 1; }
+    disconnect() { active = false; disconnectCalls += 1; }
+    takeRecords() { return []; }
   };
   const body = { querySelectorAll: () => [] };
   root.document.body = body;
+  let content = '';
   const node = {
-    nodeType: 1, textContent: '', attrs: { 'data-i18n': 'Thắng' },
+    nodeType: 1, attrs: { 'data-i18n': 'Thắng', 'data-i18n-aria': 'Mở bộ lọc', 'aria-label': 'Mở bộ lọc' },
     matches(selector) { return Object.prototype.hasOwnProperty.call(this.attrs, selector.slice(1, -1)); },
     querySelectorAll: () => [],
-    getAttribute(key) { return this.attrs[key]; }, setAttribute(key, value) { this.attrs[key] = value; },
+    get textContent() { return content; },
+    set textContent(value) {
+      content = value;
+      if (active) callback([{ type: 'characterData', target: { nodeType: 3, parentElement: this }, addedNodes: [] }]);
+    },
+    getAttribute(key) { return this.attrs[key]; },
+    setAttribute(key, value) {
+      this.attrs[key] = value;
+      if (active) callback([{ type: 'attributes', target: this, attributeName: key, addedNodes: [] }]);
+    },
   };
   const i18n = createI18n(root);
   const observer = i18n.observe();
   assert.equal(observed.target, body);
   assert.equal(observed.options.subtree, true);
   assert.equal(observed.options.characterData, true);
-  callback([{ type: 'childList', addedNodes: [node] }]);
+  assert.equal(observeCalls, 1);
+  callback([{ type: 'childList', target: node, addedNodes: [node] }]);
+  callback(Array.from({ length: 50 }, () => ({ type: 'attributes', target: node, attributeName: 'aria-label', addedNodes: [] })));
+  callback(Array.from({ length: 50 }, () => ({ type: 'characterData', target: { nodeType: 3, parentElement: node }, addedNodes: [] })));
+  assert.equal(queued.length, 1, 'all mutations in one tick share one translation flush');
+  assert.equal(node.textContent, '');
+  queued.shift()();
   assert.equal(node.textContent, 'Win');
-  node.textContent = 'Thắng';
-  const textNode = { nodeType: 3, parentElement: node };
-  callback([{ type: 'characterData', target: textNode, addedNodes: [] }]);
-  assert.equal(node.textContent, 'Win');
-  node.attrs['aria-label'] = 'Mở bộ lọc';
-  node.attrs['data-i18n-aria'] = 'Mở bộ lọc';
-  callback([{ type: 'attributes', target: node, attributeName: 'aria-label', addedNodes: [] }]);
   assert.equal(node.attrs['aria-label'], 'Open filters');
-  callback([{ type: 'childList', addedNodes: [node] }]);
-  assert.equal(node.textContent, 'Win');
-  observer.disconnect(); assert.equal(disconnected, true);
+  assert.equal(disconnectCalls, 1);
+  assert.equal(observeCalls, 2);
+  assert.equal(queued.length, 0, 'translation mutations do not recursively schedule another flush');
+  observer.disconnect();
+  assert.equal(disconnectCalls, 2);
 });

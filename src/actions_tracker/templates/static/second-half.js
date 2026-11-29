@@ -6,6 +6,67 @@
     return value !== null && value !== "" && Number.isFinite(number) ? number : null;
   };
 
+  const DEFAULT_STRATEGY = Object.freeze({
+    strategy_id: "nfl_spread_ats_rebound_v1",
+    effective_from: "2026-11-29T05:00:00.000Z",
+    leagues: Object.freeze(["nfl"]),
+    markets: Object.freeze(["spread"]),
+    stake_u: 0.5,
+    label: "NFL spread · đội thua ATS 1H bật lại 2H",
+  });
+  const list = (value, fallback) => {
+    if (Array.isArray(value)) return value.map((item) => String(item).trim().toLowerCase()).filter(Boolean);
+    if (typeof value === "string" && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        if (Array.isArray(parsed)) return list(parsed, fallback);
+      } catch (_) { /* CSV values are also accepted. */ }
+      return value.split(/[,|;\s]+/).map((item) => item.trim().toLowerCase()).filter(Boolean);
+    }
+    return [...fallback];
+  };
+  function activeStrategy(row) {
+    const source = row && typeof row === "object" ? row : {};
+    const stake = finite(source.stake_u);
+    return {
+      strategy_id: String(source.strategy_id || DEFAULT_STRATEGY.strategy_id),
+      effective_from: String(source.effective_from || DEFAULT_STRATEGY.effective_from),
+      leagues: list(source.leagues, DEFAULT_STRATEGY.leagues),
+      markets: list(source.markets, DEFAULT_STRATEGY.markets),
+      stake_u: stake === null ? DEFAULT_STRATEGY.stake_u : stake,
+      label: String(source.label || DEFAULT_STRATEGY.label),
+    };
+  }
+  function strategyAllows(strategy, league, market) {
+    const current = activeStrategy(strategy);
+    return current.leagues.includes(String(league || "").toLowerCase())
+      && current.markets.includes(String(market || "").toLowerCase());
+  }
+  const truthy = (value) => value === true || value === 1 || ["1", "true", "yes"].includes(String(value || "").toLowerCase());
+  function isRecommendation(play, strategy) {
+    const current = activeStrategy(strategy);
+    return !!play && String(play.strategy_id || "") === current.strategy_id
+      && String(play.action || "").toLowerCase() === "bet" && truthy(play.recommended)
+      && strategyAllows(current, play.league, play.market);
+  }
+  function signalState(game, decision, pending, strategy, market) {
+    const plays = Array.isArray(pending) ? pending : [];
+    if (plays.some((play) => play.market === market && isRecommendation(play, strategy))) return "live";
+    if (!isHalftime(game)) return "wait";
+    if (decision && decision[market]) return strategyAllows(strategy, game && game.league, market) ? "recommend" : "track";
+    const first = market === "spread" ? decision && decision.first_spread_result : decision && decision.first_result;
+    return first === "push" ? "push" : "missing";
+  }
+  function filterPlays(plays, options) {
+    const opts = options || {}, league = String(opts.league || "ALL"), market = String(opts.market || "ALL");
+    return (Array.isArray(plays) ? plays : []).filter((play) =>
+      (!opts.day || String(play.et_date || "") === String(opts.day))
+      && (league === "ALL" || play.league === league)
+      && (market === "ALL" || play.market === market)
+      && (!opts.strategyId || String(play.strategy_id || "") === String(opts.strategyId))
+      && (!opts.recommendedOnly || isRecommendation(play, opts.strategy)));
+  }
+
   function isHalftime(game) {
     const situation = game && game.situation || {};
     const period = finite(situation.period);
@@ -26,8 +87,8 @@
       ? [finite(away[0]) + finite(away[1]), finite(home[0]) + finite(home[1])] : null;
   }
 
-  // User rule: grade the first half against an exact saved 1H spread/total, then take the opposite result
-  // with an exact 2H line from ESPN or BetMGM. A raw scoreboard deficit alone never decides the spread play. A 2H line implied from
+  // Research rule: grade the first half against an exact saved 1H spread/total. The spread backs the same
+  // team that lost 1H ATS; the total takes the opposite 1H result, both with an exact 2H line. A raw scoreboard deficit alone never decides the spread play. A 2H line implied from
   // the live full-game market is not a real 2H market (and is not recorded by the tracker), so it gives no pick.
   function decide(game) {
     const halftime = isHalftime(game), savedHalf = halftime ? null : firstHalfScore(game, null);
@@ -129,5 +190,6 @@
     return { p, now, minutes: left, away_2h: away2, home_2h: home2 };
   }
 
-  root.ActionsSecondHalf = { isHalftime, firstHalfScore, decide, withLockedLines, minutesLeft, winChance };
+  root.ActionsSecondHalf = { DEFAULT_STRATEGY, activeStrategy, strategyAllows, isRecommendation, signalState, filterPlays,
+    isHalftime, firstHalfScore, decide, withLockedLines, minutesLeft, winChance };
 })(globalThis);

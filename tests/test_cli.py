@@ -66,6 +66,28 @@ def _seed_past_pick(tmp_path):
     return c
 
 
+def test_full_run_freezes_second_half_after_private_lines_before_build_and_alert(tmp_path, monkeypatch):
+    from actions_tracker import alerts, cli, pregame_archive
+    calls, empty = [], pd.DataFrame()
+    monkeypatch.setattr(cli, "sync_rule_plays", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_prepare_second_half_decisions",
+                        lambda *a, **k: calls.append("prepare") or 0)
+    monkeypatch.setattr(cli, "build_tables", lambda *a, **k: calls.append("build") or {
+        "Upcoming_Board": empty, "Spread_Flips": empty})
+    monkeypatch.setattr(pregame_archive, "refresh_snapshots", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "write_report", lambda *a, **k: True)
+    monkeypatch.setattr(cli, "build_site", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_alert_big_totals", lambda *a, **k: [])
+    monkeypatch.setattr(alerts, "notify_rising", lambda *a, **k: 0)
+    monkeypatch.setattr(alerts, "notify_spread_flips", lambda *a, **k: 0)
+    monkeypatch.setattr(cli, "_notify_second_half", lambda *a, **k: calls.append("alert"))
+
+    code = cli.run(tmp_path / "a.db", tmp_path / "r.xlsx", tmp_path / "site", [], FakeFetcher({}), NOW,
+                   odds_api=None, telegram=("token", "chat"))
+    assert code == 5
+    assert calls == ["prepare", "build", "alert"]
+
+
 PAST_SCORE = [{"id": "ev777", "commence_time": "2026-11-09T00:40:00Z", "completed": True,
                "home_team": "Boston Celtics", "away_team": "New York Knicks",
                "scores": [{"name": "Boston Celtics", "score": "110"}, {"name": "New York Knicks", "score": "99"}]}]

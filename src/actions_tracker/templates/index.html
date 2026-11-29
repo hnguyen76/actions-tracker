@@ -880,16 +880,26 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
   <section class="panel" id="tab-second-half">
     <div class="card second-half-card">
       <div class="second-half-head">
-        <h2>2H</h2><span class="pill dim">THEO DÕI</span>
+        <h2>2H</h2><span class="pill info">MẶC ĐỊNH</span>
       </div>
+      <section class="second-half-strategy" aria-label="Chiến lược đang dùng">
+        <div class="second-half-strategy-head">
+          <span>Chiến lược đang dùng</span>
+          <strong id="second-half-strategy-name">NFL spread · đội thua ATS 1H bật lại 2H</strong>
+          <span class="pill win" id="second-half-strategy-stake">ĐẶT 0,5u</span>
+        </div>
+        <p class="note" id="second-half-strategy-meta"></p>
+        <div class="second-half-strategy-summary" id="second-half-strategy-summary"></div>
+      </section>
       <div class="second-half-rules" aria-label="Quy tắc hiệp hai">
-        <span title="Spread: đội thua 1H spread ATS, chọn ngược bằng line 2H cùng nguồn">1H ATS thua <b>→ ngược 2H</b></span>
-        <span title="Total: kết quả 1H total Under hoặc Over, chọn phía ngược bằng line 2H cùng nguồn">1H U/O <b>→ ngược 2H</b></span>
+        <span>Spread: đội thua ATS 1H <b>→ chọn lại chính đội đó bằng line 2H</b></span>
+        <span>Total: 1H Under → 2H Over; 1H Over → 2H Under.</span>
       </div>
-      <p class="note" id="second-half-note">Điểm ESPN · half odds ESPN/BetMGM · quyết định lúc halftime</p>
-      <div class="second-half-list" id="second-half-list"></div>
+      <p class="note">NBA, NCAAF và Total chỉ theo dõi, không tính là kèo đề xuất. Push hoặc thiếu line 1H/2H thật → không có kèo.</p>
+      <p class="note" id="second-half-note">Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng</p>
+      <div class="second-half-list" id="second-half-list" aria-live="polite"></div>
       <section class="second-half-report" aria-label="Kết quả phương pháp hiệp hai">
-        <h3>📊 Cuối ngày</h3>
+        <h3>📊 Kèo đề xuất hôm nay</h3>
         <p class="note" id="second-half-day-label"></p>
         <div class="second-half-summary" id="second-half-day-summary"></div>
         <h3>∑ Cộng dồn</h3>
@@ -1179,7 +1189,7 @@ const DATA = /*__DATA__*/null;
   ];
   const TAB_HELP = {
     upcoming: ["◎", "Kèo hôm nay", "Xem game nào được chọn và nên đặt bên nào.", "Ưu tiên ô Quyết định. Mở từng game để xem tín hiệu hỗ trợ; mục Bỏ qua không phải kèo đề xuất."],
-    "second-half": ["◫", "Kèo hiệp hai", "Chỉ đưa lựa chọn khi có điểm 1H và line 2H thật.", "Spread chọn phía ngược với đội thua ATS hiệp một; Total chọn ngược kết quả Over/Under hiệp một."],
+    "second-half": ["◫", "Kèo hiệp hai", "Chỉ NFL Spread thuộc chiến lược mặc định mới là kèo đề xuất 0,5u.", "Spread chọn lại chính đội thua ATS hiệp một bằng line 2H thật. Total, NBA và NCAAF chỉ theo dõi nghiên cứu."],
     rules: ["★", "Quy tắc", "Theo dõi các cách đánh đã được ghi trước giờ đá.", "Xanh/đỏ là kết quả live. Chưa đủ mẫu vẫn chỉ dùng để nghiên cứu, không coi là bảo đảm."],
     past: ["↶", "Kèo đã qua", "Kiểm tra cách đánh gần đây thắng hay thua.", "Mon–Fri tính theo bên đông; Sat–Sun tính đánh ngược. Bộ lọc phía trên áp dụng cho toàn trang."],
     playoff: ["♛", "Bảng xếp hạng & Playoff", "Xem vị trí hiện tại và khả năng vào playoff.", "Seed là vị trí hiện tại; phần trăm là dự báo cuối mùa. NBA nằm cuối cho tới khi postseason bắt đầu."],
@@ -3164,66 +3174,113 @@ const DATA = /*__DATA__*/null;
     }
   }
 
+  const secondHalfStrategy = () => window.ActionsSecondHalf
+    ? ActionsSecondHalf.activeStrategy(T("Second_Half_Strategy")[0]) : null;
+  function renderSecondHalfStrategy(strategy) {
+    if (!strategy) return;
+    document.getElementById("second-half-strategy-name").textContent = tr(strategy.label);
+    document.getElementById("second-half-strategy-stake").textContent = tr("ĐẶT {stake}u", { stake: num(strategy.stake_u, 1) });
+    const effective = fmtTime(strategy.effective_from);
+    document.getElementById("second-half-strategy-meta").textContent = tr("Áp dụng từ {date} · chỉ NFL Spread", { date: effective });
+    const rows = T("Second_Half_Strategy_Summary").filter((r) => !r.strategy_id || r.strategy_id === strategy.strategy_id);
+    const host = document.getElementById("second-half-strategy-summary");
+    host.replaceChildren(...rows.filter((r) => ["backtest", "forward"].includes(r.scope)).map((r) => {
+      const scope = r.scope === "backtest" ? "Backtest" : "Theo dõi thực tế";
+      return el("div", { class: "second-half-strategy-result" }, el("span", { text: scope }),
+        el("b", { text: `${num(r.wins)}-${num(r.losses)}-${num(r.pushes)} · ${pct(r.win_pct)}` }),
+        el("small", { text: `ROI ${signed(r.roi)} · ${Number(r.units) >= 0 ? "+" : ""}${num(r.units, 2)}u` }));
+    }));
+  }
+
   function secondHalfTab() {
     const host = document.getElementById("second-half-list"), note = document.getElementById("second-half-note");
+    const A = window.ActionsSecondHalf, strategy = secondHalfStrategy();
+    renderSecondHalfStrategy(strategy);
     const games = T("Live_Games").filter((g) => state.league === "ALL" || g.league === state.league);
     const snapshots = new Map(T("Second_Half").map((r) => [Number(r.game_id), r]));
-    const pending2h = new Map();   // the tracker's 2H plays still being played, by game
-    for (const p of T("Second_Half_Plays").filter((r) => r.result === "pending")) {
-      const id = Number(p.game_id);
-      pending2h.set(id, [...(pending2h.get(id) || []), p]);
+    const pending2h = new Map();
+    for (const play of T("Second_Half_Plays").filter((r) => r.result === "pending")) {
+      const id = Number(play.game_id);
+      pending2h.set(id, [...(pending2h.get(id) || []), play]);
     }
     const rows = games.flatMap((g) => {
       const score = scoreOf(g), game = score ? { ...g, ...score } : null;
       if (!game || game.state !== "live") return [];
       const snapshot = snapshots.get(Number(g.game_id)) || null;
-      const decision = window.ActionsSecondHalf ? ActionsSecondHalf.decide(ActionsSecondHalf.withLockedLines(game, snapshot)) : null;
+      const decision = A ? A.decide(A.withLockedLines(game, snapshot)) : null;
       return [{ game, decision, snapshot }];
     }).sort((a, b) => Date.parse(a.game.start_time) - Date.parse(b.game.start_time));
-    const halftime = rows.filter((r) => r.decision).length;
-    note.textContent = rows.length ? `${rows.length} live · ${halftime} halftime · 2H WagerHub ưu tiên` : "Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM fallback";
+    const halftime = A ? rows.filter(({ game }) => A.isHalftime(game)).length : 0;
+    const recommendations = A && strategy ? rows.reduce((count, { game, decision }) => {
+      const pending = pending2h.get(Number(game.game_id)) || [];
+      if (pending.some((p) => A.isRecommendation(p, strategy) && ["ALL", p.market].includes(state.market))) return count + 1;
+      return count + Number(A.isHalftime(game) && decision && decision.spread
+        && A.strategyAllows(strategy, game.league, "spread") && ["ALL", "spread"].includes(state.market));
+    }, 0) : 0;
+    note.textContent = rows.length
+      ? tr("{live} live · {halftime} halftime · {recommendations} kèo đề xuất", { live: rows.length, halftime, recommendations })
+      : tr("Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng");
     host.replaceChildren();
     if (!rows.length) host.append(el("div", { class: "empty", text: "Chưa có trận live" }));
     const line = (value) => `${value > 0 ? "+" : ""}${num(value, Number.isInteger(Number(value)) ? 0 : 1)}`;
-    const firstHalfScore = (game, snapshot) => window.ActionsSecondHalf ? ActionsSecondHalf.firstHalfScore(game, snapshot) : null;
-    const clock = (minutes) => { const s = Math.round(minutes * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-    // during the 2H: each recorded play with its estimated chance to win from the 2H score and the time left
-    const livePicks = (game) => (pending2h.get(Number(game.game_id)) || []).map((p) => {
-      const w = window.ActionsSecondHalf
-        ? ActionsSecondHalf.winChance(p, String(p.score_1h || "").split("-").map(Number), game) : null;
-      if (!w) return null;
-      const pct = Math.max(1, Math.min(99, Math.round(w.p * 100))), tone = w.p >= 0.5 ? "win" : "loss";
-      const icon = p.market === "spread" ? "↩ " : p.pick_side === "over" ? "↑ " : "↓ ";
-      const label = p.market === "spread" ? `${p.pick} ${line(p.line)}` : `${p.pick} ${num(p.line, 1)}`;
-      return el("div", { class: `second-half-pick live ${tone}` },
-        el("span", {}, el("strong", { text: icon + label }),
-          el("small", { text: `2H ${num(w.away_2h)}–${num(w.home_2h)} · ⏱ ${clock(w.minutes)}` })),
-        el("b", { class: "second-half-chance", text: `${pct}%`, title: "Khả năng thắng ước tính", "aria-label": `${pct}% thắng` }));
-    }).filter(Boolean);
+    const clock = (minutes) => { const seconds = Math.round(minutes * 60); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; };
+    const statePill = (label, cls = "dim") => el("span", { class: `pill ${cls} second-half-pick-state`, text: label });
+    const statusRow = (label, detail) => el("div", { class: "second-half-game-status" },
+      el("strong", { text: label }), detail ? el("span", { text: detail }) : null);
+    const liveRows = (game) => (pending2h.get(Number(game.game_id)) || [])
+      .filter((p) => state.market === "ALL" || p.market === state.market).map((play) => {
+        const recommended = A && strategy && A.isRecommendation(play, strategy);
+        const chance = A ? A.winChance(play, String(play.score_1h || "").split("-").map(Number), game) : null;
+        const tone = chance ? (chance.p >= 0.5 ? "win" : "loss") : "";
+        const icon = play.market === "spread" ? "↩ " : play.pick_side === "over" ? "↑ " : "↓ ";
+        const label = play.market === "spread" ? `${play.pick} ${line(play.line)}` : `${play.pick} ${num(play.line, 1)}`;
+        const right = el("span", { class: "second-half-live-right" },
+          statePill(recommended ? tr("ĐANG THEO DÕI") : tr("THEO DÕI — KHÔNG ĐẶT"), recommended ? "win" : "dim"),
+          chance ? el("b", { class: "second-half-chance", text: `${Math.max(1, Math.min(99, Math.round(chance.p * 100)))}%`,
+            title: "Khả năng thắng ước tính", "aria-label": tr("{pct}% thắng", { pct: Math.max(1, Math.min(99, Math.round(chance.p * 100))) }) }) : null);
+        return el("div", { class: `second-half-pick live ${recommended ? "recommend" : "track"} ${tone}`.trim() },
+          el("span", {}, el("strong", { text: icon + label }), el("small", { text: chance
+            ? `2H ${num(chance.away_2h)}–${num(chance.home_2h)} · ⏱ ${clock(chance.minutes)}`
+            : tr("Đã khóa lúc halftime · {source}", { source: play.second_source || "ESPN" }) })), right);
+      });
     for (const { game, decision, snapshot } of rows) {
       const away = game.away_abbr || game.away_name || "AWAY", home = game.home_abbr || game.home_name || "HOME";
-      const half = firstHalfScore(game, snapshot), odds = game.live_odds || {};
+      const half = A ? A.firstHalfScore(game, snapshot) : null, odds = game.live_odds || {};
       const liveSpread = odds.spread && (odds.spread.away || odds.spread.home)
         ? `${away} ${line(odds.spread.away && odds.spread.away.line)} · ${home} ${line(odds.spread.home && odds.spread.home.line)}` : "Spread –";
-      const liveTotal = odds.total && odds.total.line !== null && odds.total.line !== undefined
-        ? `O/U ${num(odds.total.line, 1)}` : "O/U –";
+      const liveTotal = odds.total && odds.total.line !== null && odds.total.line !== undefined ? `O/U ${num(odds.total.line, 1)}` : "O/U –";
       const hasSecond = snapshot && [snapshot.second_spread_away, snapshot.second_spread_home, snapshot.second_total]
         .some((value) => value !== null && value !== undefined && value !== "");
       const halfSource = hasSecond ? (snapshot.second_source || "ESPN") : null;
-      const spread = decision && decision.spread
-        ? el("div", { class: "second-half-pick" }, el("span", {}, "↩ ", el("strong", { text:
-          `${decision.spread.side === "away" ? away : home} ${line(decision.spread.line)}` })),
-          el("small", { text: `1H ${decision.spread.side === "away" ? away : home} ${line(decision.spread.first_line)} thua ATS` }))
-        : decision ? el("div", { class: "second-half-pick off" }, el("span", {}, "↩ ", el("strong", { text: "–" })),
-          el("small", { text: decision.first_spread_result === "push" ? "1H spread push" : "chờ 1H/2H spread" })) : null;
-      let totalMeta = "chờ 1H odds";
-      if (decision && decision.first_total !== null) totalMeta = `1H ${num(decision.first_points)} ${decision.first_result === "under" ? "<" : decision.first_result === "over" ? ">" : "="} ${num(decision.first_total, 1)}`;
-      const total = decision && decision.total
-        ? el("div", { class: "second-half-pick" }, el("span", {}, decision.total.side === "over" ? "↑ " : "↓ ",
-          el("strong", { text: `${decision.total.side === "over" ? "Over" : "Under"} ${num(decision.total.line, 1)}` })),
-          el("small", { text: totalMeta }))
-        : decision ? el("div", { class: "second-half-pick off" }, el("span", {}, "∅ ", el("strong", { text: "Total" })),
-          el("small", { text: totalMeta })) : null;
+      const pending = liveRows(game); // A recorded active recommendation always wins over a recomputed static decision in Q3/Q4.
+      const picks = [];
+      if (pending.length) picks.push(...pending);
+      else if (A && A.isHalftime(game) && decision) {
+        if (["ALL", "spread"].includes(state.market)) {
+          const recommended = decision.spread && strategy && A.strategyAllows(strategy, game.league, "spread");
+          if (decision.spread) {
+            const team = decision.spread.side === "away" ? away : home;
+            picks.push(el("div", { class: `second-half-pick ${recommended ? "recommend" : "track"}` },
+              el("span", {}, "↩ ", el("strong", { text: `${team} ${line(decision.spread.line)}` }),
+                el("small", { text: tr("1H {team} {line} thua ATS · {source}",
+                  { team, line: line(decision.spread.first_line), source: halfSource || "ESPN" }) })),
+              statePill(recommended ? tr("ĐỀ XUẤT 2H · ĐẶT {stake}u", { stake: num(strategy.stake_u, 1) }) : tr("THEO DÕI — KHÔNG ĐẶT"), recommended ? "win" : "dim")));
+          } else picks.push(statusRow(decision.first_spread_result === "push" ? "PUSH — KHÔNG KÈO" : "BỎ QUA — THIẾU LINE",
+            decision.first_spread_result === "push" ? "1H spread push" : "chờ 1H/2H spread"));
+        }
+        if (["ALL", "total"].includes(state.market)) {
+          let totalMeta = "chờ 1H odds";
+          if (decision.first_total !== null) totalMeta = `1H ${num(decision.first_points)} ${decision.first_result === "under" ? "<" : decision.first_result === "over" ? ">" : "="} ${num(decision.first_total, 1)}`;
+          if (decision.total) picks.push(el("div", { class: "second-half-pick track" },
+            el("span", {}, decision.total.side === "over" ? "↑ " : "↓ ",
+              el("strong", { text: `${decision.total.side === "over" ? "Over" : "Under"} ${num(decision.total.line, 1)}` }),
+              el("small", { text: `${totalMeta} · ${halfSource || "ESPN"}` })), statePill("THEO DÕI — KHÔNG ĐẶT")));
+          else picks.push(statusRow(decision.first_result === "push" ? "PUSH — KHÔNG KÈO" : "BỎ QUA — THIẾU LINE", totalMeta));
+        }
+      }
+      const period = Number(game.situation && game.situation.period), pastHalftime = Number.isFinite(period) && period >= 3;
+      const waiting = !picks.length ? statusRow(A && (A.isHalftime(game) || pastHalftime) ? "BỎ QUA — THIẾU LINE" : "CHỜ HALFTIME",
+        A && (A.isHalftime(game) || pastHalftime) ? "Không có kèo đề xuất đã khóa" : "Chưa có tín hiệu 2H") : null;
       host.append(el("article", { class: "second-half-game", "data-game-id": String(game.game_id) },
         el("div", { class: "second-half-game-head" },
           el("span", { class: "second-half-match", text: `${leagueName(game.league)} · ${away} @ ${home}` }),
@@ -3232,73 +3289,67 @@ const DATA = /*__DATA__*/null;
           el("span", { text: half ? `1H ${num(half[0])}–${num(half[1])}` : "1H –" }),
           el("span", { text: `ESPN · ${liveSpread}` }), el("span", { text: liveTotal }),
           halfSource ? el("span", { text: `2H · ${halfSource}` }) : null),
-        decision ? el("div", { class: "second-half-picks" }, spread, total)
-          : (() => { const live = livePicks(game); return live.length ? el("div", { class: "second-half-picks" }, ...live) : null; })()));
+        picks.length ? el("div", { class: "second-half-picks" }, ...picks) : waiting));
     }
-    secondHalfReport();
+    secondHalfReport(strategy);
     if (!browserLive.busy) refreshLiveScores();
   }
 
-  function secondHalfReport() {
-    const summaries = T("Second_Half_Summary"), plays = T("Second_Half_Plays");
-    const dates = summaries.filter((r) => r.scope === "day").map((r) => String(r.et_date)).sort();
-    const today = etDate(Date.now()), selected = dates.includes(today) ? today : dates.at(-1);
-    const dayRows = summaries.filter((r) => r.scope === "day" && r.et_date === selected);
-    const allRows = summaries.filter((r) => r.scope === "all");
-    document.getElementById("second-half-day-label").textContent = selected ? dayLabel(selected) : "Chưa có trận đã lưu";
-    const summaryTiles = (hostId, rows) => {
-      const host = document.getElementById(hostId);
-      const visible = rows.filter((r) => (r.league === "ALL" && r.market === "ALL")
-        || (r.league !== "ALL" && r.market !== "ALL"));
-      host.replaceChildren(...visible.map((r) => {
-        const record = `${num(r.wins)}-${num(r.losses)}-${num(r.pushes)}`;
-        const label = r.league === "ALL" ? "Tất cả" : `${leagueName(r.league)} · ${MARKET_LABEL[r.market] || r.market}`;
-        const pending = Number(r.pending) ? ` · ⏳ ${num(r.pending)}` : "";
-        return el("div", { class: "second-half-stat" },
-          el("span", { text: label }), el("strong", { text: record }),
-          el("small", { text: `${pct(r.win_pct)} · ROI ${signed(r.roi)} · ${Number(r.units) >= 0 ? "+" : ""}${num(r.units, 2)}u${pending}` }));
-      }));
-      if (!visible.length) host.append(el("div", { class: "empty", text: "Chưa đủ dữ liệu" }));
+  function secondHalfReport(strategy = secondHalfStrategy()) {
+    const A = window.ActionsSecondHalf, today = etDate(Date.now());
+    const filtered = A ? A.filterPlays(T("Second_Half_Plays"), { league: state.league, market: state.market }) : [];
+    const recommended = A && strategy ? filtered.filter((play) => A.isRecommendation(play, strategy)) : [];
+    const summary = (rows) => {
+      const wins = rows.filter((r) => r.result === "win").length, losses = rows.filter((r) => r.result === "loss").length;
+      const pushes = rows.filter((r) => r.result === "push").length, pending = rows.filter((r) => r.result === "pending").length;
+      const decisions = wins + losses, units = rows.reduce((total, r) => total + Number(r.units || 0), 0);
+      const risk = rows.filter((r) => ["win", "loss"].includes(r.result)).reduce((total, r) => total + Number(r.stake_u || strategy && strategy.stake_u || 0), 0);
+      return { wins, losses, pushes, pending, win_pct: decisions ? wins / decisions : null, units, roi: risk ? units / risk : null };
     };
-    summaryTiles("second-half-day-summary", dayRows);
-    summaryTiles("second-half-all-summary", allRows);
-    const daily = summaries.filter((r) => r.scope === "day" && r.league === "ALL" && r.market === "ALL")
-      .sort((a, b) => String(a.et_date).localeCompare(String(b.et_date)));
+    const summaryTile = (hostId, rows, empty) => {
+      const host = document.getElementById(hostId), result = summary(rows);
+      host.replaceChildren();
+      if (!rows.length) { host.append(el("div", { class: "empty", text: empty })); return; }
+      const pending = result.pending ? ` · ⏳ ${num(result.pending)}` : "";
+      host.append(el("div", { class: "second-half-stat" }, el("span", { text: "Kèo đề xuất" }),
+        el("strong", { text: `${num(result.wins)}-${num(result.losses)}-${num(result.pushes)}` }),
+        el("small", { text: `${pct(result.win_pct)} · ROI ${signed(result.roi)} · ${result.units >= 0 ? "+" : ""}${num(result.units, 2)}u${pending}` })));
+    };
+    document.getElementById("second-half-day-label").textContent = dayLabel(today);
+    summaryTile("second-half-day-summary", recommended.filter((r) => r.et_date === today), "Chưa có kèo đề xuất hôm nay.");
+    summaryTile("second-half-all-summary", recommended, "Chưa có kèo đề xuất phù hợp bộ lọc.");
+    const byDay = new Map();
+    for (const play of recommended) byDay.set(play.et_date, [...(byDay.get(play.et_date) || []), play]);
+    const daily = [...byDay].sort(([a], [b]) => String(a).localeCompare(String(b))).map(([et_date, rows]) => ({ et_date, ...summary(rows) }));
     const canvas = document.getElementById("second-half-chart");
     if (charts.secondHalf) charts.secondHalf.destroy();
     canvas.parentElement.hidden = !daily.length;
     if (daily.length) {
       let wins = 0, losses = 0;
-      const cumulative = daily.map((r) => {
-        wins += Number(r.wins); losses += Number(r.losses);
-        return wins + losses ? wins / (wins + losses) * 100 : null;
-      });
+      const cumulative = daily.map((r) => { wins += r.wins; losses += r.losses; return wins + losses ? wins / (wins + losses) * 100 : null; });
       const opts = baseOptions();
       opts.interaction = { mode: "index", intersect: false };
       opts.plugins.legend = { display: true, labels: { color: css("--ink-2"), usePointStyle: true, boxWidth: 12,
         sort: (a, b) => a.datasetIndex - b.datasetIndex } };
       opts.scales.y = { beginAtZero: true, ticks: { color: css("--muted"), precision: 0 }, grid: { color: css("--grid") } };
-      opts.scales.pct = { position: "right", min: 0, max: 100, ticks: { color: css("--muted"), callback: (v) => `${v}%` },
-        grid: { drawOnChartArea: false } };
+      opts.scales.pct = { position: "right", min: 0, max: 100, ticks: { color: css("--muted"), callback: (v) => `${v}%` }, grid: { drawOnChartArea: false } };
       charts.secondHalf = new Chart(canvas, { type: "bar", data: { labels: daily.map((r) => String(r.et_date).slice(5)), datasets: [
         { label: tr("Thắng"), data: daily.map((r) => r.wins), backgroundColor: css("--win"), order: 1 },
         { label: tr("Thua"), data: daily.map((r) => r.losses), backgroundColor: css("--loss"), order: 1 },
         { label: tr("Push"), data: daily.map((r) => r.pushes), backgroundColor: css("--push"), order: 1 },
         { type: "line", label: tr("Win% cộng dồn"), data: cumulative, yAxisID: "pct", borderColor: css("--s2"),
-          backgroundColor: css("--s2"), tension: .25, pointRadius: 5, pointBorderWidth: 2,
-          pointBorderColor: css("--surface"), order: 0 },   // drawn over the bars, ringed so it shows on any bar
+          backgroundColor: css("--s2"), tension: .25, pointRadius: 5, pointBorderWidth: 2, pointBorderColor: css("--surface"), order: 0 },
       ] }, options: opts });
     }
-    renderTable("second-half-history", plays, [
-      { label: "Ngày", value: (r) => r.et_date },
-      { label: "Giải", value: (r) => leagueName(r.league) },
-      { label: "Trận", value: (r) => r.match },
-      { label: "Kèo", value: (r) => MARKET_LABEL[r.market] || r.market },
+    renderTable("second-half-history", filtered, [
+      { label: "Ngày", value: (r) => r.et_date }, { label: "Giải", value: (r) => leagueName(r.league) },
+      { label: "Trận", value: (r) => r.match }, { label: "Kèo", value: (r) => MARKET_LABEL[r.market] || r.market },
+      { label: "Hành động", value: (r) => A && strategy && A.isRecommendation(r, strategy)
+        ? tr("Đề xuất · {stake}u", { stake: num(r.stake_u || strategy.stake_u, 1) }) : tr("Theo dõi nghiên cứu") },
       { label: "2H", value: (r) => `${r.pick} ${Number(r.line) > 0 && r.market === "spread" ? "+" : ""}${num(r.line, 1)}` },
-      { label: "Nguồn", value: (r) => r.second_source || "ESPN" },
-      { label: "1H", value: (r) => `${r.score_1h} · ${r.first_result}` },
+      { label: "Nguồn", value: (r) => r.second_source || "ESPN" }, { label: "1H", value: (r) => `${r.score_1h} · ${r.first_result}` },
       { label: "2H điểm", value: (r) => r.score_2h || "–" },
-      { label: "KQ", value: (r) => r.result === "pending" ? "⏳" : resultPill(r.result), sort: (r) => r.result },
+      { label: "Kết quả", value: (r) => r.result === "pending" ? "⏳" : resultPill(r.result), sort: (r) => r.result },
     ]);
   }
 
@@ -4330,6 +4381,9 @@ const DATA = /*__DATA__*/null;
       if (document.body.dataset.go !== "inplay") saveNavigation(b.dataset.tab);
       // the time-range filter only applies to Upcoming and Trend; hide it elsewhere so all-time numbers are not misread
       document.getElementById("range-wrap").hidden = !["upcoming", "past", "trend"].includes(b.dataset.tab);
+      const market = document.getElementById("f-market"), moneyline = market.querySelector('option[value="ml"]');
+      if (moneyline) { moneyline.hidden = b.dataset.tab === "second-half"; moneyline.disabled = b.dataset.tab === "second-half"; }
+      if (b.dataset.tab === "second-half" && state.market === "ml") { state.market = "ALL"; market.value = "ALL"; }
       if (window.goatcounter && typeof window.goatcounter.count === "function") {
         window.goatcounter.count({ path: "tab-" + b.dataset.tab, title: b.textContent.trim(), event: true });
       }

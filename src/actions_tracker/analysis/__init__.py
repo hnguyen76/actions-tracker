@@ -12,7 +12,8 @@ from actions_tracker.analysis.decisions import decisions
 from actions_tracker.live import live_games_table, scores_table, second_half_table
 from actions_tracker.weather import weather_table
 from actions_tracker.analysis.in_play import in_play
-from actions_tracker.analysis.second_half import second_half_plays, second_half_summary
+from actions_tracker.analysis.second_half import (second_half_plays, second_half_strategy,
+                                                  second_half_strategy_summary, second_half_summary)
 from actions_tracker.analysis.line_movement import line_movement_tables
 from actions_tracker.analysis.intelligence import (method_equity, pick_ratio_matrix, spread_flip_results,
                                                    trend_radar)
@@ -130,6 +131,8 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Second_Half": second_half_table(conn),
         "Second_Half_Plays": half_plays,
         "Second_Half_Summary": second_half_summary(half_plays),
+        "Second_Half_Strategy": second_half_strategy(),
+        "Second_Half_Strategy_Summary": second_half_strategy_summary(half_plays),
         "In_Play": in_play(scores, dm, rp),
         "History_Plays": hp,
         "History_Summary": hs,

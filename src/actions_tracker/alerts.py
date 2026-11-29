@@ -492,7 +492,7 @@ def db_meta(conn: sqlite3.Connection, key: str):
     return row[0] if row else None
 
 
-# --- 2H: the user's halftime method (tracked, not a bet), sent once when a game is seen at halftime -----------
+# --- 2H: immutable active recommendations, sent once when a game is seen at halftime -------------------------
 _H2_SCHEMA = ("CREATE TABLE IF NOT EXISTS second_half_alerts(game_id INTEGER, market TEXT, sent_at TEXT, "
               "PRIMARY KEY(game_id, market))")
 
@@ -506,15 +506,17 @@ def _h2_signed(v) -> str:
 
 
 def due_second_half(conn: sqlite3.Connection, now: str) -> list[dict]:
-    """2H plays decided at the halftime seen in this run (snapshot saved now) that were not sent yet.
-    Snapshots from earlier runs are left alone, so old games are never announced late."""
+    """Unsent active decisions whose game is still being observed at halftime in this run."""
     from actions_tracker.analysis.second_half import second_half_plays
     conn.execute(_H2_SCHEMA)
     plays = second_half_plays(conn)
     if plays.empty:
         return []
     sent = {(int(g), m) for g, m in conn.execute("SELECT game_id, market FROM second_half_alerts")}
-    fresh = plays[(plays["captured_at"].astype(str) == now) & (plays["result"] == "pending")]
+    fresh_games = {int(row[0]) for row in conn.execute(
+        "SELECT game_id FROM second_half_snapshots WHERE captured_at=?", (now,))}
+    fresh = plays[(plays["game_id"].astype(int).isin(fresh_games)) & (plays["result"] == "pending")
+                  & (plays["action"] == "bet")]
     return [r for r in fresh.to_dict("records") if (int(r["game_id"]), r["market"]) not in sent]
 
 
@@ -523,16 +525,19 @@ def second_half_message(rows: list[dict]) -> str:
     first = rows[0]
     source = html.escape(str(first.get("second_source") or "ESPN"))
     away_1h, home_1h = (int(x) for x in str(first["score_1h"]).split("-"))
-    head = (f"⏸ <b>2H · {_LEAGUE.get(first['league'], str(first['league']).upper())} · "
-            f"{html.escape(str(first['match']))}</b>\n1H {away_1h}–{home_1h} · {source} · theo dõi")
+    head = (f"✅ <b>KÈO 2H ĐANG HOẠT ĐỘNG · {_LEAGUE.get(first['league'], str(first['league']).upper())} · "
+            f"{html.escape(str(first['match']))}</b>\n1H {away_1h}–{home_1h} · {source}")
     lines = []
     for r in sorted(rows, key=lambda x: 0 if x["market"] == "spread" else 1):
         pick = html.escape(str(r["pick"]))
+        stake = _h2_num(r.get("stake_u") or 0)
         if r["market"] == "spread":
-            lines.append(f"↩ <b>{pick} {_h2_signed(r['line'])}</b> · 1H {pick} {_h2_signed(r['first_line'])} thua ATS")
+            lines.append(f"↩ <b>ĐẶT {stake}u · {pick} {_h2_signed(r['line'])}</b> · "
+                         f"1H {pick} {_h2_signed(r['first_line'])} thua ATS")
         else:
             over = r["pick_side"] == "over"
-            lines.append(f"{'↑' if over else '↓'} <b>{pick} {_h2_num(r['line'])}</b> · 1H {away_1h + home_1h} "
+            lines.append(f"{'↑' if over else '↓'} <b>ĐẶT {stake}u · {pick} {_h2_num(r['line'])}</b> · "
+                         f"1H {away_1h + home_1h} "
                          f"{'&lt;' if over else '&gt;'} {_h2_num(r['first_line'])}")
     return "\n".join([head, *lines, DASHBOARD])
 
@@ -569,12 +574,20 @@ def due_line_changes(conn: sqlite3.Connection, now: str) -> list[tuple]:
     from actions_tracker import live
     for schema in (live.SECOND_HALF_SCHEMA, live.LINE_HISTORY_SCHEMA, _H2_SCHEMA, _MOVE_SCHEMA):
         conn.execute(schema)
+    from actions_tracker.analysis.second_half import DECISION_SCHEMA
+    conn.execute(DECISION_SCHEMA)
     return [tuple(r) for r in conn.execute(
         "SELECT h.game_id, h.market, h.seen_at FROM second_half_line_history h "
         "JOIN second_half_alerts a ON a.game_id = h.game_id AND a.market = h.market "
+        "JOIN second_half_decisions d ON d.game_id = h.game_id AND d.market = h.market AND d.action = 'bet' "
         "JOIN second_half_snapshots s ON s.game_id = h.game_id AND s.captured_at = ? "
-        "WHERE h.seen_at > (SELECT min(f.seen_at) FROM second_half_line_history f "
-        "                   WHERE f.game_id = h.game_id AND f.market = h.market) "
+        "WHERE julianday(h.seen_at) > julianday(d.decided_at) "
+        "AND abs(h.line - coalesce((SELECT f.line FROM second_half_line_history f "
+        "                           WHERE f.game_id=h.game_id AND f.market=h.market "
+        "                           AND julianday(f.seen_at) < julianday(h.seen_at) "
+        "                           ORDER BY julianday(f.seen_at) DESC LIMIT 1), "
+        "                          CASE WHEN d.market='spread' AND d.pick_side='home' "
+        "                               THEN -d.line ELSE d.line END)) > 0.000001 "
         "AND NOT EXISTS (SELECT 1 FROM second_half_line_alerts x WHERE x.game_id = h.game_id "
         "                AND x.market = h.market AND x.seen_at = h.seen_at) "
         "ORDER BY h.game_id, h.market, h.seen_at", (now,))]
@@ -589,7 +602,11 @@ def line_change_message(plays: list[dict], history: dict[str, list[tuple]]) -> s
     for p in sorted(plays, key=lambda x: 0 if x["market"] == "spread" else 1):
         spread = p["market"] == "spread"
         sign = -1 if spread and p["pick_side"] == "home" else 1      # the stored spread is the away team's line
-        seen = [(sign * float(line), at) for line, at in history[p["market"]]]
+        seen = [(float(p["line"]), str(p["decided_at"]))]
+        for line, at in history[p["market"]]:
+            own_line = sign * float(line)
+            if pd.Timestamp(at) > pd.Timestamp(p["decided_at"]) and own_line != seen[-1][0]:
+                seen.append((own_line, at))
         fmt = _h2_signed if spread else _h2_num
         icon = "↩" if spread else "↑" if p["pick_side"] == "over" else "↓"
         lines.append(f"{icon} {html.escape(str(p['pick']))} {fmt(seen[0][0])} → <b>{fmt(seen[-1][0])}</b>")
@@ -608,7 +625,7 @@ def notify_line_changes(conn: sqlite3.Connection, now: str, telegram: tuple[str 
     if not due:
         return 0
     from actions_tracker.analysis.second_half import second_half_plays
-    plays = second_half_plays(conn).to_dict("records")
+    plays = second_half_plays(conn).query("action == 'bet'").to_dict("records")
     games: dict[int, dict[str, list[str]]] = {}
     for game_id, market, seen_at in due:
         games.setdefault(int(game_id), {}).setdefault(market, []).append(seen_at)
@@ -617,9 +634,11 @@ def notify_line_changes(conn: sqlite3.Connection, now: str, telegram: tuple[str 
         rows = [p for p in plays if int(p["game_id"]) == game_id and p["market"] in markets]
         if not rows:
             continue
+        decisions = {p["market"]: p for p in rows}
         history = {m: [tuple(r) for r in conn.execute(
-            "SELECT line, seen_at FROM second_half_line_history WHERE game_id = ? AND market = ? ORDER BY seen_at",
-            (game_id, m))] for m in markets}
+            "SELECT line, seen_at FROM second_half_line_history WHERE game_id = ? AND market = ? "
+            "AND julianday(seen_at) > julianday(?) ORDER BY julianday(seen_at)",
+            (game_id, m, decisions[m]["decided_at"]))] for m in markets}
         send_telegram(token, chat, line_change_message(rows, history), post=post)
         conn.executemany("INSERT OR IGNORE INTO second_half_line_alerts(game_id, market, seen_at, sent_at) "
                          "VALUES (?, ?, ?, ?)", [(game_id, m, at, now) for m, seen in markets.items() for at in seen])
