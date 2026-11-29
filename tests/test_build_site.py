@@ -430,9 +430,20 @@ def test_upcoming_has_prime_time_analysis_from_kickoff_window(tmp_path):
 def test_live_scores_include_every_tracked_pick_source(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     assert 'for (const r of T("In_Play"))' in html
-    assert 'if (!old || r.source === "Cách của bạn") plays.set(k, r)' in html
+    assert 'const priority = (r) => isOwnerBet(r) ? 3' in html
+    assert 'if (!old || priority(r) > priority(old)) plays.set(k, r)' in html
+    assert 'if (plays.get(key(r))?.source === "Cách của bạn") plays.delete(key(r))' in html
     assert 'for (const table of ["In_Play", "Upcoming"])' in html
     assert "groupLiveRows(rows).map((group)" in html and "plays: group.plays.map" in html
+
+
+def test_owner_bet_is_labeled_and_kept_in_daily_results_without_fake_units(tmp_path):
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    assert 'const methodRows = [...T("Decision_Method"), ...T("Owner_Bets")];' in html
+    assert 'isOwnerBet(r) ? "Bet của bạn · "' in html
+    assert 'detail.prepend(detailBlock("Bet của bạn"' in html
+    assert 'Bet của bạn · Line pregame cố định' in html
+    assert 'owner ? ownerBetSnapshotDetail(p) : methodSnapshotDetail(p)' in html
 
 
 def test_rules_tab_leads_with_plain_language_status_cards(tmp_path):

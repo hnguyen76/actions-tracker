@@ -24,7 +24,8 @@ def _now(market: str, side: str, line, away: int, home: int) -> str | None:
     return "win" if m > 0 else "loss" if m < 0 else "push"
 
 
-def in_play(scores: pd.DataFrame, my_method: pd.DataFrame, rule_plays: pd.DataFrame) -> pd.DataFrame:
+def in_play(scores: pd.DataFrame, my_method: pd.DataFrame, rule_plays: pd.DataFrame,
+            owner_bets: pd.DataFrame | None = None) -> pd.DataFrame:
     if scores.empty:
         return pd.DataFrame(columns=IN_PLAY_COLS)
     live = scores[(scores["state"] == "live") | ((scores["state"] == "final") & ~scores["graded"].astype(bool))]
@@ -48,6 +49,9 @@ def in_play(scores: pd.DataFrame, my_method: pd.DataFrame, rule_plays: pd.DataFr
     for r in rule_plays.itertuples() if len(rule_plays) else []:
         if r.status != "graded":
             add(r, r.rule_name, r.market, r.pick, r.line, r.bet_side)
+    for r in owner_bets.itertuples() if owner_bets is not None and len(owner_bets) else []:
+        if r.status != "graded":
+            add(r, r.source, r.market, r.pick, r.line, r.bet_side)
     out = pd.DataFrame(rows, columns=IN_PLAY_COLS)
     return out.sort_values(["state", "start_time", "game_id"], ascending=[False, True, True], kind="stable") \
         .reset_index(drop=True)
