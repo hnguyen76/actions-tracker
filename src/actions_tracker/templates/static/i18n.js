@@ -690,10 +690,36 @@
     const short = String(value || "").trim().toLowerCase().split(/[-_]/)[0];
     return LOCALES.includes(short) ? short : null;
   };
+  const localeFromUrl = () => {
+    try {
+      const search = String(root.location && root.location.search || "");
+      const match = search.match(/(?:^\?|&)lang=([^&]*)/i);
+      return match ? normalize(decodeURIComponent(match[1].replace(/\+/g, " "))) : null;
+    } catch (_) { return null; }
+  };
+  const localeFromDevice = () => {
+    try {
+      const navigator = root.navigator || {};
+      const candidates = Array.isArray(navigator.languages) ? [...navigator.languages] : [];
+      if (navigator.language) candidates.push(navigator.language);
+      for (const candidate of candidates) {
+        const locale = normalize(candidate);
+        if (locale) return locale;
+      }
+    } catch (_) { /* Fall back to Vietnamese when browser language access is unavailable. */ }
+    return null;
+  };
   const storage = () => { try { return root.localStorage || null; } catch (_) { return null; } };
+  const sharedLocale = localeFromUrl();
+  const deviceLocale = localeFromDevice();
   let current = (() => {
-    try { return normalize(storage() && storage().getItem(STORAGE_KEY)) || "vi"; } catch (_) { return "vi"; }
+    try { return sharedLocale || normalize(storage() && storage().getItem(STORAGE_KEY)) || deviceLocale || "vi"; }
+    catch (_) { return sharedLocale || deviceLocale || "vi"; }
   })();
+  // A shared `?lang=` link becomes this visitor's preference, so later data/design refreshes keep the same language.
+  if (sharedLocale) {
+    try { if (storage()) storage().setItem(STORAGE_KEY, sharedLocale); } catch (_) { /* private browsing */ }
+  }
   // Bounded per-locale cache: live score strings change frequently, so never allow a 24/7 tab to grow it forever.
   const translationCache = new Map(LOCALES.map((locale) => [locale, new Map()]));
   const textSources = new WeakMap(), textRendered = new WeakMap(), elementRendered = new WeakMap();
@@ -785,11 +811,23 @@
       if (event && target) target.dispatchEvent(event);
     } catch (_) { /* An old browser must not block the locale switch. */ }
   }
+  function syncUrlLocale(value) {
+    try {
+      const location = root.location, history = root.history;
+      if (!location || !history || typeof history.replaceState !== "function") return;
+      const Params = root.URLSearchParams || (typeof URLSearchParams === "function" ? URLSearchParams : null);
+      if (!Params) return;
+      const params = new Params(String(location.search || ""));
+      params.set("lang", value);
+      history.replaceState(history.state, "", `${location.pathname || ""}?${params.toString()}${location.hash || ""}`);
+    } catch (_) { /* A malformed URL must not block the locale switch. */ }
+  }
   function setLocale(value) {
     const next = normalize(value);
     if (!next) return false;
     const changed = next !== current; current = next;
     try { if (storage()) storage().setItem(STORAGE_KEY, current); } catch (_) { /* private browsing */ }
+    if (changed) syncUrlLocale(current);
     applyLang();
     if (!changed) return false;
     if (root.document) translateDOM(root.document);
