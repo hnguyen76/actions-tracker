@@ -504,7 +504,8 @@
     const stamp = new Date(game.updated_at);
     const source = text(game.source) || "ESPN";
     const checked = game.updated_at && Number.isFinite(stamp.getTime())
-      ? source + " · " + stamp.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : source;
+      ? source + " · " + stamp.toLocaleTimeString(root.ActionsI18n ? root.ActionsI18n.localeTag() : "vi-VN",
+        { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : source;
     meta.append(node("span", "asb-updated", checked));
     card.append(meta);
     const main = node("div", "asb-main");

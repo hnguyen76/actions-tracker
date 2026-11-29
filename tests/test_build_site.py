@@ -56,6 +56,21 @@ def test_live_score_assets_are_published_with_dashboard(tmp_path):
     assert 'const next = before && s.state === "live" ? { ...before, ...s } : s' in html
 
 
+def test_language_selector_supports_six_persisted_locales(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    css = (out.parent / "dashboard.css").read_text("utf-8")
+    assert html.index('src="i18n.js?v=') < html.index('src="scoreboard.js?v=')
+    assert (out.parent / "i18n.js").is_file()
+    assert 'id="language-select"' in html
+    for locale in ("vi", "en", "zh", "es", "hi", "ko"):
+        assert f'<option value="{locale}">' in html
+    assert 'I18N.bindSelector("language-select")' in html
+    assert "I18N.translateDOM(document)" in html and "I18N.observe(document.body)" in html
+    assert 'toLocaleString(localeTag()' in html
+    assert ".language-picker" in css and "appearance: none" in css
+
+
 def test_second_half_tab_sits_after_upcoming_and_uses_espn_odds(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     assert html.index('data-tab="upcoming"') < html.index('data-tab="second-half"') < html.index('data-tab="rules"')
