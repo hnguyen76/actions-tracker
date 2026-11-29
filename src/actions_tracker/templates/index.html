@@ -17,6 +17,7 @@
 <link rel="icon" href="icon-180.png">
 <title>Actions Expert Tracker</title>
 <link rel="stylesheet" href="scoreboard.css?v=__STATIC_V__">
+<script src="i18n.js?v=__STATIC_V__"></script>
 <script src="scoreboard.js?v=__STATIC_V__"></script>
 <script src="live-scores.js?v=__STATIC_V__"></script>
 <script src="second-half.js?v=__STATIC_V__"></script>
@@ -678,6 +679,18 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     </div>
     <div class="status" id="league-status"></div>
     <div class="actions">
+      <label class="language-picker" title="Chọn ngôn ngữ">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9M12 3c-2.6 2.5-4 5.5-4 9s1.4 6.5 4 9"/></svg>
+        <span class="sr-only">Ngôn ngữ</span>
+        <select id="language-select" aria-label="Chọn ngôn ngữ" data-i18n-skip>
+          <option value="vi">VI · Tiếng Việt</option>
+          <option value="en">EN · English</option>
+          <option value="zh">中文</option>
+          <option value="es">ES · Español</option>
+          <option value="hi">हिं · हिन्दी</option>
+          <option value="ko">한 · 한국어</option>
+        </select>
+      </label>
       <button class="btn icon-control theme-toggle" id="theme-toggle" type="button" aria-label="Chuyển sang giao diện sáng" title="Giao diện sáng">
         <svg class="theme-toggle-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g>
@@ -1150,7 +1163,10 @@ const DATA = /*__DATA__*/null;
 <script>
 (function () {
   "use strict";
-  const EMPTY_TEXT = "Chưa có dữ liệu";
+  const I18N = window.ActionsI18n || null;
+  const tr = (value, vars) => I18N ? I18N.text(value, vars) : String(value ?? "");
+  const localeTag = () => I18N ? I18N.localeTag() : "vi-VN";
+  const EMPTY_TEXT = tr("Chưa có dữ liệu");
   const BREAKEVEN = 0.5238;
   const BUCKETS = ["50-60", "60-75", "75-90", "90-100"];
   const MARKET_LABEL = { ALL: "Tất cả", spread: "Spread", ml: "Moneyline", total: "Total" };
@@ -1179,8 +1195,8 @@ const DATA = /*__DATA__*/null;
     forecast: ["⌁", "Dự báo xác suất", "Ước tính khả năng thắng dựa trên các tình huống cũ giống nhau.", "Chỉ đáng chú ý khi backtest vượt 52,4% và có đủ mẫu. Phần trăm là ước tính, không phải odds sportsbook."],
   };
   const SERIES = [
-    { key: "consensus_60plus", name: "Consensus ≥60%", color: "--s1" },
-    { key: "top10_experts", name: "Top 10 expert", color: "--s2" },
+    { key: "consensus_60plus", name: tr("Consensus ≥60%"), color: "--s1" },
+    { key: "top10_experts", name: tr("Top 10 expert"), color: "--s2" },
   ];
 
   let D = DATA || { generated_at: null, league_status: [], tables: {} };
@@ -1189,26 +1205,28 @@ const DATA = /*__DATA__*/null;
   const charts = {};
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + "%");
-  const num = (v, d = 0) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("vi-VN", { maximumFractionDigits: d, minimumFractionDigits: d }));
+  const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toLocaleString(localeTag(), { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + "%");
+  const num = (v, d = 0) => (v === null || v === undefined ? "–" : Number(v).toLocaleString(localeTag(), { maximumFractionDigits: d, minimumFractionDigits: d }));
   const signed = (v) => (v === null || v === undefined ? "–" : (v > 0 ? "+" : "") + pct(v));
   // one KPI box (label, big value, hint): the overview and the prime games card share it
   const kpiTile = (label, value, hint) => el("div", { class: "kpi" }, el("div", { class: "label", text: label }),
     el("div", { class: "value", text: value }), el("div", { class: "hint", text: hint }));
-  const leagueName = (l) => (l === "ALL" ? "Tất cả" : String(l || "").toUpperCase());
+  const leagueName = (l) => (l === "ALL" ? tr("Tất cả") : String(l || "").toUpperCase());
   const fmtTime = (iso) => {
     if (!iso) return "–";
     const d = new Date(iso);
-    return isNaN(d) ? String(iso) : d.toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return isNaN(d) ? String(iso) : d.toLocaleString(localeTag(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   };
-  const sideName = (r) => r.side === "home" ? (r.home_abbr || "Đội nhà") : r.side === "away" ? (r.away_abbr || "Đội khách") : LABEL[r.side] || r.side;
+  const sideName = (r) => r.side === "home" ? (r.home_abbr || tr("Đội nhà")) : r.side === "away" ? (r.away_abbr || tr("Đội khách")) : tr(LABEL[r.side] || r.side);
 
   function el(tag, attrs, ...children) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
-      if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = typeof v === "string" ? tr(v) : v;
+      else e.setAttribute(k, ["aria-label", "title", "placeholder", "data-label"].includes(k) && typeof v === "string" ? tr(v) : v);
     }
-    for (const c of children) if (c !== null && c !== undefined) e.append(c);
+    for (const c of children) if (c !== null && c !== undefined) e.append(typeof c === "string" ? tr(c) : c);
     return e;
   }
 
@@ -1464,9 +1482,11 @@ const DATA = /*__DATA__*/null;
       fill(); requestAnimationFrame(fill);
     };
     const sports = T("Sports_News");
-    const espn = sports.filter((item) => item.source === "ESPN" && Number(item.is_breaking) === 1 && item.headline_vi)
+    const newsHeadline = (item) => I18N && I18N.locale() !== "vi"
+      ? (item.headline_en || item.headline_vi || "") : (item.headline_vi || item.headline_en || "");
+    const espn = sports.filter((item) => item.source === "ESPN" && Number(item.is_breaking) === 1 && (item.headline_vi || item.headline_en))
       .sort((a, b) => Date.parse(b.published_at || 0) - Date.parse(a.published_at || 0)).slice(0, 10);
-    const yahoo = sports.filter((item) => item.source === "Yahoo Sports" && item.headline_vi)
+    const yahoo = sports.filter((item) => item.source === "Yahoo Sports" && (item.headline_vi || item.headline_en))
       .sort((a, b) => Date.parse(b.published_at || 0) - Date.parse(a.published_at || 0)).slice(0, 10);
     const headlineItems = espn.length ? [...espn, ...yahoo] : yahoo;
     if (headlineItems.length) {
@@ -1476,10 +1496,11 @@ const DATA = /*__DATA__*/null;
       for (const item of headlineItems) {
         const href = safeNewsUrl(item.url);
         const source = item.section || item.source || "Sports";
-        const attrs = { class: "news-ticker-item", title: `${item.source || "Nguồn"} · ${item.headline_en || item.headline_vi}` };
+        const headline = newsHeadline(item);
+        const attrs = { class: "news-ticker-item", title: `${item.source || "Nguồn"} · ${headline}` };
         if (href) Object.assign(attrs, { href, target: "_blank", rel: "noopener noreferrer" });
         const node = el(href ? "a" : "span", attrs, el("i", { "aria-hidden": "true" }),
-          el("b", { text: source }), el("span", { text: item.headline_vi }));
+          el("b", { text: source }), el("span", { text: headline }));
         group.append(node, el("span", { class: "news-ticker-sep", text: "◆", "aria-hidden": "true" }));
       }
       runTicker(group, Math.max(38, headlineItems.length * 9));
@@ -1510,7 +1531,7 @@ const DATA = /*__DATA__*/null;
     const group = el("div", { class: "news-ticker-group" });
     for (const { item, game } of items) {
       const start = Date.parse(game.start_time), live = start <= now;
-      const when = live ? "LIVE" : new Date(start).toLocaleTimeString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      const when = live ? "LIVE" : new Date(start).toLocaleTimeString(localeTag(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
       const away = game.away_abbr || game.away_name || "", home = game.home_abbr || game.home_name || "";
       const match = away && home ? `${away} @ ${home}` : leagueName(item.league);
       const href = safeNewsUrl(item.url);
@@ -1701,7 +1722,7 @@ const DATA = /*__DATA__*/null;
             const url = new URL(item.url);
             if (["https:", "http:"].includes(url.protocol)) {
               const published = item.published_at ? new Date(item.published_at) : null;
-              const publishedDate = published && !isNaN(published) ? published.toLocaleDateString("vi-VN", {
+              const publishedDate = published && !isNaN(published) ? published.toLocaleDateString(localeTag(), {
                 timeZone: /^\d{4}-\d{2}-\d{2}$/.test(item.published_at) ? "UTC" : "America/New_York",
               }) : "";
               li.append(el("a", { class: "news-source", href: url.href, target: "_blank", rel: "noopener noreferrer",
@@ -1769,7 +1790,7 @@ const DATA = /*__DATA__*/null;
   }
 
   let atsByGame = null;
-  const atsLine = (line) => line === 0 ? "PK" : (line > 0 ? "+" : "") + line.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+  const atsLine = (line) => line === 0 ? "PK" : (line > 0 ? "+" : "") + line.toLocaleString(localeTag(), { maximumFractionDigits: 2 });
   const atsStamp = (pick) => Date.parse(pick.modified_at || pick.published_at || pick.fetched_at || "") || 0;
   function atsPicksCell(r) {
     if (!["nfl", "ncaaf"].includes(r.league)) return "–";
@@ -2031,7 +2052,7 @@ const DATA = /*__DATA__*/null;
   }).format(d));
   const dayLabel = (ymd) => {
     const today = etDate(Date.now()), tomorrow = etDate(Date.now() + 86400000);
-    const d = new Date(ymd + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "UTC" });
+    const d = new Date(ymd + "T12:00:00Z").toLocaleDateString(localeTag(), { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "UTC" });
     return ymd === today ? `Hôm nay (${d})` : ymd === tomorrow ? `Ngày mai (${d})` : d;
   };
 
@@ -2381,7 +2402,7 @@ const DATA = /*__DATA__*/null;
       return el("div", { class: "line-move-side" }, el("b", { text: team }),
         el("div", { class: "line-move-track" }, ...part.map((x, i) => el("span", {
           class: i && Number(x.delta) > 0 ? "up" : i && Number(x.delta) < 0 ? "down" : "",
-          text: `${new Date(x.captured_at).toLocaleTimeString("vi-VN", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" })} · ${lineFmt(x.line)}${x.odds ? ` (${x.odds > 0 ? "+" : ""}${x.odds})` : ""}`,
+          text: `${new Date(x.captured_at).toLocaleTimeString(localeTag(), { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" })} · ${lineFmt(x.line)}${x.odds ? ` (${x.odds > 0 ? "+" : ""}${x.odds})` : ""}`,
         }))));
     });
     return el("div", { class: "line-move-detail" }, ...groups);
@@ -2706,8 +2727,8 @@ const DATA = /*__DATA__*/null;
     charts.equity = new Chart(equityCtx, {
       type: "line",
       data: { labels: daily.map((r) => r.et_date.slice(5).replace("-", "/")), datasets: [
-        { label: "Units", data: daily.map((r) => r.cumulative_units), borderColor: css("--s1"), backgroundColor: css("--s1"), borderWidth: 2, pointRadius: 3, tension: 0 },
-        { label: "Drawdown", data: daily.map((r) => r.drawdown), borderColor: css("--critical"), backgroundColor: css("--critical"), borderWidth: 2, pointRadius: 2, tension: 0 },
+        { label: tr("Units"), data: daily.map((r) => r.cumulative_units), borderColor: css("--s1"), backgroundColor: css("--s1"), borderWidth: 2, pointRadius: 3, tension: 0 },
+        { label: tr("Drawdown"), data: daily.map((r) => r.drawdown), borderColor: css("--critical"), backgroundColor: css("--critical"), borderWidth: 2, pointRadius: 2, tension: 0 },
       ] }, options: equityOptions,
     });
 
@@ -2774,10 +2795,10 @@ const DATA = /*__DATA__*/null;
   function svgEl(tag, attrs, text) {
     const e = document.createElementNS(SVG_NS, tag);
     for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
-    if (text !== undefined) e.textContent = text;
+    if (text !== undefined) e.textContent = typeof text === "string" ? tr(text) : text;
     return e;
   }
-  const RESULT_LABEL = { win: "Thắng", loss: "Thua", push: "Hòa" };
+  const RESULT_LABEL = { win: tr("Thắng"), loss: tr("Thua"), push: tr("Hòa") };
   const resultPill = (res) => el("span", { class: "pill " + (res === "win" ? "win" : res === "loss" ? "loss" : ""), text: RESULT_LABEL[res] || res || "–" });
   const pickLabel = (r) => `${r.match} · ${MARKET_LABEL[r.market] || r.market} · ${r.pick} (${num(r.votes)}/${num(r.total_votes)})`;
 
@@ -2842,9 +2863,9 @@ const DATA = /*__DATA__*/null;
       data: {
         labels: data.map((r) => r.ratio),
         datasets: [
-          { label: "Thắng", data: data.map((r) => r.win), backgroundColor: css("--win") },
-          { label: "Thua", data: data.map((r) => r.loss), backgroundColor: css("--loss") },
-          { label: "Hòa", data: data.map((r) => r.push), backgroundColor: css("--muted") },
+          { label: tr("Thắng"), data: data.map((r) => r.win), backgroundColor: css("--win") },
+          { label: tr("Thua"), data: data.map((r) => r.loss), backgroundColor: css("--loss") },
+          { label: tr("Hòa"), data: data.map((r) => r.push), backgroundColor: css("--muted") },
         ],
       },
       options: {
@@ -2938,7 +2959,7 @@ const DATA = /*__DATA__*/null;
   const soccerView = { comp: "ALL", sort: "time" };
   function soccerCard(r, today) {
     const S = window.ActionsSoccer, now = r.now || {}, ml = now.ml || {}, moves = r.moves || {}, open = r.open || {};
-    const time = new Date(r.start_time).toLocaleTimeString("vi-VN", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
+    const time = new Date(r.start_time).toLocaleTimeString(localeTag(), { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
     const price = (label, side) => {
       const before = (open.ml || {})[side], cur = ml[side];
       return el("span", { class: `soccer-price ${S.tone((moves.ml || {})[side])}` }, el("small", { text: label }),
@@ -3260,10 +3281,10 @@ const DATA = /*__DATA__*/null;
       opts.scales.pct = { position: "right", min: 0, max: 100, ticks: { color: css("--muted"), callback: (v) => `${v}%` },
         grid: { drawOnChartArea: false } };
       charts.secondHalf = new Chart(canvas, { type: "bar", data: { labels: daily.map((r) => String(r.et_date).slice(5)), datasets: [
-        { label: "Thắng", data: daily.map((r) => r.wins), backgroundColor: css("--win"), order: 1 },
-        { label: "Thua", data: daily.map((r) => r.losses), backgroundColor: css("--loss"), order: 1 },
-        { label: "Push", data: daily.map((r) => r.pushes), backgroundColor: css("--push"), order: 1 },
-        { type: "line", label: "Win% cộng dồn", data: cumulative, yAxisID: "pct", borderColor: css("--s2"),
+        { label: tr("Thắng"), data: daily.map((r) => r.wins), backgroundColor: css("--win"), order: 1 },
+        { label: tr("Thua"), data: daily.map((r) => r.losses), backgroundColor: css("--loss"), order: 1 },
+        { label: tr("Push"), data: daily.map((r) => r.pushes), backgroundColor: css("--push"), order: 1 },
+        { type: "line", label: tr("Win% cộng dồn"), data: cumulative, yAxisID: "pct", borderColor: css("--s2"),
           backgroundColor: css("--s2"), tension: .25, pointRadius: 5, pointBorderWidth: 2,
           pointBorderColor: css("--surface"), order: 0 },   // drawn over the bars, ringed so it shows on any bar
       ] }, options: opts });
@@ -4297,6 +4318,7 @@ const DATA = /*__DATA__*/null;
       experts: expertsTab, trend: trendTab, history: historyTab, nba: nbaTab, season: seasonTab,
       forecast: forecastTab, playoff: playoffTab, traffic: trafficTab };
     (views[active ? active.dataset.tab : "upcoming"] || upcomingTab)();
+    if (I18N) I18N.translateDOM(document);
   }
 
   function tabs() {
@@ -4328,6 +4350,7 @@ const DATA = /*__DATA__*/null;
     }
   }
 
+  if (I18N) { I18N.bindSelector("language-select"); I18N.translateDOM(document); I18N.observe(document.body); }
   if (window.Chart) { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.font.size = 13; }
   theme(); donate(); header(); filters(); addTabGuides(); tabs(); mobileNav(); restoreNavigation();
   // "EXPERT TRACKER" spans exactly the width of "Actions", whatever font the phone ends up using
