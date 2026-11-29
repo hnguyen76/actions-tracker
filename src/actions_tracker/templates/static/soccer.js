@@ -3,6 +3,13 @@
    soccer.py (Soccer_Board): lines now and at open, every move the phone saw, and market-move signals ranked. */
 (function (root) {
   "use strict";
+  const tr = (value, vars) => {
+    const source = String(value === null || value === undefined ? "" : value);
+    const i18n = root.ActionsI18n;
+    if (i18n && typeof i18n.text === "function") return i18n.text(source, vars);
+    return source.replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) =>
+      vars && Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all);
+  };
   const MINUS = "−";
   const SHORT = { "eng.1": "EPL", "uefa.champions": "UCL", "uefa.europa": "UEL", "esp.1": "La Liga", "ita.1": "Serie A",
     "ger.1": "Bundesliga", "fra.1": "Ligue 1", "usa.1": "MLS" };
@@ -34,7 +41,7 @@
   function history(seq, todayYmd, signed) {
     const value = (v) => Array.isArray(v) ? `${line(v[0], signed !== false)} ${price(v[1])}` : price(v);
     return (seq || []).map(([at, v]) => {
-      if (at === "open") return `Mở ${value(v)}`;
+      if (at === "open") return tr("Mở {value}", { value: value(v) });
       const p = etParts(at), ymd = `${p.year}-${p.month}-${p.day}`;
       return `${ymd === todayYmd ? "" : `${p.day}/${p.month} `}${p.hour}:${p.minute} ${value(v)}`;
     }).join(" · ");

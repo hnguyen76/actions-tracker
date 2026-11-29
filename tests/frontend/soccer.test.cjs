@@ -5,9 +5,12 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const file = path.join(__dirname, '../../src/actions_tracker/templates/static/soccer.js');
-const context = { globalThis: {} };
-vm.runInNewContext(fs.readFileSync(file, 'utf8'), context);
-const api = context.globalThis.ActionsSoccer;
+function load(extra = {}) {
+  const context = { globalThis: { ...extra } };
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), context);
+  return context.globalThis.ActionsSoccer;
+}
+const api = load();
 
 test('prices and lines read like a sportsbook, with a real minus and a decimal comma', () => {
   assert.equal(api.price(-210), '−210');
@@ -35,6 +38,11 @@ test('line history reads open, then each change with its ET time (date when not 
   assert.equal(api.history(spread, today, true), 'Mở −0,5 −185 · 12:30 −1,5 +120');
   const total = [['2026-11-25T17:30:00.000Z', [2.5, -160]]];
   assert.equal(api.history(total, today, false), '12:30 2,5 −160');
+});
+
+test('line history localizes its generated opening label', () => {
+  const localized = load({ ActionsI18n: { text: (key, vars) => key === 'Mở {value}' ? `Open ${vars.value}` : key } });
+  assert.equal(localized.history([['open', -165]], '2026-11-25'), 'Open −165');
 });
 
 test('the board sorts by kickoff or by signal rank, and filters by competition', () => {

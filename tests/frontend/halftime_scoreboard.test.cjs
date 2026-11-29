@@ -6,7 +6,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/actions_tracker/templates/static/scoreboard.js'), 'utf8');
 const BASE = Date.parse('2026-11-15T16:10:00Z');
 
-function harness() {
+function harness(ActionsI18n = null) {
   let now = BASE, nextTimer = 0;
   const timers = new Map(), listeners = new Map();
   class Element {
@@ -31,7 +31,8 @@ function harness() {
   doc.root = new Element('root');
   const host = new Element('div'); doc.root.append(host);
   class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
-  const context = vm.createContext({ document: doc, Date: ClockDate, setInterval: (fn, ms) => { assert.equal(ms, 1000); timers.set(++nextTimer, fn); return nextTimer; }, clearInterval: id => timers.delete(id) });
+  const context = vm.createContext({ document: doc, Date: ClockDate, ActionsI18n,
+    setInterval: (fn, ms) => { assert.equal(ms, 1000); timers.set(++nextTimer, fn); return nextTimer; }, clearInterval: id => timers.delete(id) });
   context.window = context;
   vm.runInContext(source, context);
   return {
@@ -113,6 +114,21 @@ test('official halftime status alone is retained while an empty status remains n
   assert.equal(h.api.parseSituation({ competitions: [{}] }), null);
   const s = h.api.parseSituation({ status: { type: { name: 'STATUS_HALFTIME' } }, competitions: [{}] });
   assert.equal(s.is_halftime, true);
+});
+test('scoreboard localizes generated labels directly and a timestamp never references an undeclared root', () => {
+  const interpolate = (value, vars) => String(value).replace(/\{(\w+)\}/g, (all, key) => vars && key in vars ? vars[key] : all);
+  const messages = {
+    'Hết trận · chờ chấm': 'Final · awaiting grade',
+    '{league} {away} tại {home}': '{league} {away} at {home}',
+    'Điểm từng hiệp {away} và {home}': 'Period scores: {away} and {home}',
+  };
+  const h = harness({ localeTag: () => 'en-US', text: (key, vars) => interpolate(messages[key] || key, vars) });
+  assert.doesNotThrow(() => h.api.render(h.host, [game({ state: 'final', detail: '', updated_at: '2026-11-15T16:09:58Z',
+    situation: { period: 4, away_period_scores: [3, 0, 7, 0], home_period_scores: [7, 14, 0, 0] } })]));
+  assert.equal(h.nodes('asb-clock')[0].textContent, 'Final · awaiting grade');
+  assert.equal(h.nodes('asb-card')[0].attributes['aria-label'], 'NFL NE at DET');
+  assert.equal(h.nodes('asb-quarter-table')[0].attributes['aria-label'], 'Period scores: NE and DET');
+  assert.match(h.nodes('asb-updated')[0].textContent, /^ESPN · /);
 });
 test('live football renders an accessible drive field and hides it when drive data is absent', () => {
   const h = harness();
