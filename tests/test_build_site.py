@@ -100,6 +100,7 @@ def test_locale_change_rerenders_locally_without_reset_or_fetch(tmp_path):
     assert "refreshData(" not in locale_block and "refreshLiveScores(" not in locale_block and "refreshSoccerLive(" not in locale_block
     assert "filters(" not in locale_block and "tabs(" not in locale_block
     assert locale_block.count("I18N.translateDOM(document)") == 0
+    assert 'params.delete("t"); params.set("v", published)' in html
 
 
 def test_language_picker_keeps_globe_visible_above_native_select(tmp_path):

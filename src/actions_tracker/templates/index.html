@@ -4358,7 +4358,9 @@ const DATA = /*__DATA__*/null;
       // a new design was published (template or scripts changed): load it, an open page would keep the old code
       const published = (html.match(/scoreboard\.js\?v=([0-9a-f]{10})/) || [])[1];
       if (published && /^[0-9a-f]{10}$/.test(SITE_V) && published !== SITE_V) {
-        location.replace(location.pathname + "?v=" + published);
+        const params = new URLSearchParams(location.search);
+        params.delete("t"); params.set("v", published);
+        location.replace(location.pathname + "?" + params.toString() + location.hash);
         return;
       }
       const i = html.indexOf("const DATA = ");

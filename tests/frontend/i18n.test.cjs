@@ -18,15 +18,23 @@ function tabContract() {
   return { tabs, help };
 }
 
-function environment(saved) {
+function environment(saved, search = '', languages = []) {
   const values = new Map(saved ? [['actions-language', saved]] : []);
   const documentElement = { lang: '' };
+  const location = { search, pathname: '/actions-tracker/', hash: '', reloads: 0, reload() { this.reloads += 1; } };
+  const history = {
+    state: null, replacements: [],
+    replaceState(_state, _title, url) {
+      this.replacements.push(url);
+      const query = String(url).match(/\?([^#]*)/); location.search = query ? `?${query[1]}` : '';
+    },
+  };
   return {
     values,
     root: {
       document: { documentElement },
       localStorage: { getItem: (key) => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
-      location: { reloads: 0, reload() { this.reloads += 1; } },
+      location, history, navigator: { languages, language: languages[0] || '' },
     },
   };
 }
@@ -41,6 +49,36 @@ test('six locales expose tags and complete matching core dictionaries', () => {
     assert.deepEqual(Object.keys(i18n.dictionaries[locale]).sort(), keys);
     assert.ok(Object.values(i18n.dictionaries[locale]).every((value) => typeof value === 'string' && value.length));
   }
+});
+
+test('a shared lang URL opens directly in that language and overrides the saved locale', () => {
+  const { root, values } = environment('en', '?source=friend&lang=hi');
+  const i18n = createI18n(root);
+  assert.equal(i18n.locale(), 'hi');
+  assert.equal(i18n.localeTag(), 'hi-IN');
+  assert.equal(root.document.documentElement.lang, 'hi');
+  assert.equal(i18n.text('Kèo sắp tới'), 'आगामी पिक्स');
+  assert.equal(values.get('actions-language'), 'hi');
+
+  i18n.setLocale('en');
+  assert.equal(values.get('actions-language'), 'en');
+  assert.equal(root.history.replacements.at(-1), '/actions-tracker/?source=friend&lang=en');
+  assert.equal(createI18n(root).locale(), 'en', 'refresh follows the visitor\'s latest selection, not the old shared language');
+
+  const malformed = environment('en', '?broken=%E0%A4%A&lang=hi');
+  const malformedI18n = createI18n(malformed.root);
+  malformedI18n.setLocale('ko');
+  assert.match(malformed.root.history.replacements.at(-1), /[?&]lang=ko(?:&|$)/);
+
+  const invalid = environment('ko', '?lang=not-a-language');
+  assert.equal(createI18n(invalid.root).locale(), 'ko');
+});
+
+test('a first-time visitor defaults to a supported phone language without overriding a saved choice', () => {
+  assert.equal(createI18n(environment(null, '', ['ko-KR', 'en-US']).root).locale(), 'ko');
+  assert.equal(createI18n(environment(null, '', ['fr-FR', 'hi-IN']).root).locale(), 'hi');
+  assert.equal(createI18n(environment('en', '', ['ko-KR']).root).locale(), 'en');
+  assert.equal(createI18n(environment('en', '?lang=es', ['ko-KR']).root).locale(), 'es');
 });
 
 test('every navigation tab and tab guide has a direct translation in all six locales', () => {
