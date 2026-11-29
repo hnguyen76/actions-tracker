@@ -61,6 +61,22 @@ test('report filtering uses the exact selected day and never falls back to an ol
   assert.equal(api.filterPlays(plays, { league: 'nfl', market: 'ALL' }).length, 3);
 });
 
+test('2H history renders first-half result from locale-neutral metadata', () => {
+  const messages = {
+    '{team} thua ATS 1H': '{team} lost first-half ATS',
+    '1H Under': 'First-half Under',
+    '1H Over': 'First-half Over',
+  };
+  context.globalThis.ActionsI18n = { text: (source, vars) => String(messages[source] || source).replace(/\{(\w+)\}/g,
+    (all, key) => vars && key in vars ? vars[key] : all) };
+  assert.equal(api.firstResultLabel({ first_result_code: 'spread_loss', first_result_team: 'NYJ' }),
+    'NYJ lost first-half ATS');
+  assert.equal(api.firstResultLabel({ first_result_code: 'under' }), 'First-half Under');
+  assert.equal(api.firstResultLabel({ first_result_code: 'over' }), 'First-half Over');
+  assert.equal(api.firstResultLabel({ first_result: 'legacy audit text' }), 'legacy audit text');
+  delete context.globalThis.ActionsI18n;
+});
+
 test('a recorded live recommendation takes precedence over a recomputed Q3 decision', () => {
   const strategy = api.activeStrategy();
   const game = halftime({ league: 'nfl', detail: '8:00 - 3rd',
@@ -179,8 +195,22 @@ test('at halftime the lines the phone locked (and sent on Telegram) win over the
   const snapshot = { second_spread_away: 3.5, second_spread_home: -3.5, second_total: null,
     first_spread_away: 5.5, first_spread_home: -5.5, first_total: 101.5 };
   const locked = api.withLockedLines(game, snapshot);
-  assert.deepEqual(JSON.parse(JSON.stringify(locked.second_half)), { away: 3.5, home: -3.5, total: 111.5,
+  assert.deepEqual(JSON.parse(JSON.stringify(locked.second_half)), { away: 3.5, home: -3.5,
     first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: false });
   assert.equal(api.decide(locked).spread.line, 3.5);
+  assert.equal(api.decide(locked).total, null);                           // inferred/unlocked total stays off
   assert.equal(api.withLockedLines(game, null), game);                        // nothing locked yet: unchanged
+});
+
+test('a locked total cannot promote an inferred browser spread into a real recommendation', () => {
+  const game = halftime({ second_half: { away: 4.5, home: -4.5, total: 111.5,
+    first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: true } });
+  const snapshot = { second_spread_away: null, second_spread_home: null, second_total: 109.5,
+    first_spread_away: 5.5, first_spread_home: -5.5, first_total: 101.5 };
+  const locked = api.withLockedLines(game, snapshot);
+  assert.deepEqual(JSON.parse(JSON.stringify(locked.second_half)), { total: 109.5,
+    first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: false });
+  const decision = api.decide(locked);
+  assert.equal(decision.spread, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(decision.total)), { side: 'over', line: 109.5 });
 });

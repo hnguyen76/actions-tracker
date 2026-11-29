@@ -1,8 +1,8 @@
 import json
 
-from actions_tracker import db
+from actions_tracker import alerts, db
 from actions_tracker.analysis.second_half import sync_second_half_decisions
-from actions_tracker.wagerhub_feed import apply_period_lines, apply_scores, load_events
+from actions_tracker.wagerhub_feed import PERIOD_LOCK_SCHEMA, apply_period_lines, apply_scores, load_events
 
 
 def _write(root, updated, records):
@@ -69,7 +69,7 @@ def test_fresh_wagerhub_2h_lines_replace_fallback_and_keep_history(tmp_path):
     from actions_tracker import live
     live._ensure_half_schemas(conn)
     conn.execute("INSERT INTO second_half_snapshots VALUES (1,'ncaaf','401',?,0,21,10.5,-10.5,18.5,"
-                 "6.5,-6.5,17.5,'BetMGM','ESPN')", ("2026-11-28T00:04:00Z",))
+                 "6.5,-6.5,17.5,'BetMGM','ESPN')", ("2026-11-28T00:06:00Z",))
     private = tmp_path / "data/private"; private.mkdir(parents=True)
     rows = [
         {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "MICH @ OSU",
@@ -90,6 +90,7 @@ def test_fresh_wagerhub_2h_lines_replace_fallback_and_keep_history(tmp_path):
     # A new scrape timestamp with identical prices is a heartbeat, not a line move.
     (private / "wagerhub_period_lines.json").write_text(json.dumps({"updated_at": "2026-11-28T00:06:30Z",
                                                                      "records": rows}), "utf-8")
+    conn.execute("UPDATE second_half_snapshots SET captured_at='2026-11-28T00:07:00Z' WHERE game_id=1")
     assert apply_period_lines(conn, tmp_path, "2026-11-28T00:07:00Z")["updated"] == 0
     assert [tuple(row) for row in conn.execute(
         "SELECT market,line FROM second_half_line_history ORDER BY market,seen_at")] == \
@@ -103,7 +104,7 @@ def test_stale_or_reversed_wagerhub_2h_board_is_ignored(tmp_path):
     from actions_tracker import live
     live._ensure_half_schemas(conn)
     conn.execute("INSERT INTO second_half_snapshots VALUES (1,'ncaaf','401',?,0,21,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)",
-                 ("2026-11-28T00:04:00Z",))
+                 ("2026-11-28T00:06:00Z",))
     private = tmp_path / "data/private"; private.mkdir(parents=True)
     record = {"period": "2H", "market": "spread", "matchup": "OSU @ MICH", "selection": "OSU", "line": "-7.5"}
     (private / "wagerhub_period_lines.json").write_text(json.dumps({"updated_at": "2026-11-28T00:05:00Z", "records": [record]}), "utf-8")
@@ -113,12 +114,18 @@ def test_stale_or_reversed_wagerhub_2h_board_is_ignored(tmp_path):
 
 def test_wagerhub_fills_a_late_second_market_without_moving_the_locked_line(tmp_path):
     conn = db.connect(tmp_path / "data/actions.db")
-    db.upsert_games(conn, [{"id": 1, "league": "ncaaf", "away_abbr": "MICH", "home_abbr": "OSU"}],
+    db.upsert_games(conn, [{"id": 1, "league": "ncaaf", "start_time": "2026-11-28T00:00:00Z",
+                            "away_name": "Michigan", "home_name": "Ohio State",
+                            "away_abbr": "MICH", "home_abbr": "OSU"}],
                     "2026-11-28T00:00:00Z")
     from actions_tracker import live
     live._ensure_half_schemas(conn)
     conn.execute("INSERT INTO second_half_snapshots VALUES (1,'ncaaf','401',?,0,21,10.5,-10.5,18.5,"
-                 "7.5,-7.5,NULL,'BetMGM','WagerHub')", ("2026-11-28T00:04:00Z",))
+                 "7.5,-7.5,NULL,'BetMGM','WagerHub')", ("2026-11-28T00:06:00Z",))
+    conn.execute(PERIOD_LOCK_SCHEMA)
+    conn.execute("INSERT INTO second_half_source_locks VALUES (1,'spread','WagerHub','2026-11-28T00:05:00Z')")
+    conn.commit()
+    assert sync_second_half_decisions(conn, "2026-11-28T00:06:00Z") == 1
     private = tmp_path / "data/private"; private.mkdir(parents=True)
     rows = [
         {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "MICH", "line": "+6.5"},
@@ -131,7 +138,96 @@ def test_wagerhub_fills_a_late_second_market_without_moving_the_locked_line(tmp_
     assert tuple(saved) == (7.5, -7.5, 18.5)
 
 
-def test_wagerhub_never_replaces_a_decided_market_but_can_fill_an_undecided_one(tmp_path):
+def test_wagerhub_locks_spread_and_total_independently_when_they_arrive_apart(tmp_path):
+    conn = db.connect(tmp_path / "data/actions.db")
+    db.upsert_games(conn, [{"id": 2, "league": "ncaaf", "away_abbr": "MICH", "home_abbr": "OSU"}],
+                    "2026-11-28T00:00:00Z")
+    from actions_tracker import live
+    live._ensure_half_schemas(conn)
+    conn.execute("INSERT INTO second_half_snapshots VALUES (2,'ncaaf','402',?,0,21,10.5,-10.5,18.5,"
+                 "6.5,-6.5,17.5,'BetMGM','ESPN')", ("2026-11-28T00:06:00Z",))
+    private = tmp_path / "data/private"
+    private.mkdir(parents=True)
+    first = [
+        {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "MICH", "line": "+7.5"},
+        {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "OSU", "line": "-7.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-28T00:05:00Z", "records": first}), "utf-8")
+    assert apply_period_lines(conn, tmp_path, "2026-11-28T00:06:00Z")["updated"] == 1
+    saved = conn.execute(
+        "SELECT second_spread_away,second_spread_home,second_total,second_source "
+        "FROM second_half_snapshots WHERE game_id=2").fetchone()
+    assert tuple(saved) == (7.5, -7.5, 17.5, "WagerHub + ESPN")
+
+    second = [
+        {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "MICH", "line": "+8.5"},
+        {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "OSU", "line": "-8.5"},
+        {"period": "2H", "market": "total", "matchup": "MICH @ OSU", "selection": "Over", "line": "18.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-28T00:07:00Z", "records": second}), "utf-8")
+    conn.execute("UPDATE second_half_snapshots SET captured_at='2026-11-28T00:08:00Z' WHERE game_id=2")
+    assert apply_period_lines(conn, tmp_path, "2026-11-28T00:08:00Z")["updated"] == 1
+    saved = conn.execute(
+        "SELECT second_spread_away,second_spread_home,second_total,second_source "
+        "FROM second_half_snapshots WHERE game_id=2").fetchone()
+    assert tuple(saved) == (7.5, -7.5, 18.5, "WagerHub")
+
+
+def test_legacy_wagerhub_spread_does_not_mislabel_a_later_espn_total_as_locked(tmp_path):
+    conn = db.connect(tmp_path / "data/actions.db")
+    db.upsert_games(conn, [{"id": 3, "league": "ncaaf", "start_time": "2026-11-28T00:00:00Z",
+                            "away_name": "Michigan", "home_name": "Ohio State",
+                            "away_abbr": "MICH", "home_abbr": "OSU"}],
+                    "2026-11-28T00:00:00Z")
+    from actions_tracker import live
+    live._ensure_half_schemas(conn)
+    conn.execute(live.LINE_HISTORY_SCHEMA)
+    # Before per-market source locks existed, WagerHub supplied spread and created a decision.
+    conn.execute("INSERT INTO second_half_snapshots VALUES (3,'ncaaf','403',?,0,21,10.5,-10.5,18.5,"
+                 "7.5,-7.5,NULL,'BetMGM','WagerHub')", ("2026-11-28T00:05:00Z",))
+    conn.execute("INSERT INTO second_half_line_history VALUES (3,'spread',7.5,'2026-11-28T00:05:00Z')")
+    conn.commit()
+    assert sync_second_half_decisions(conn, "2026-11-28T00:05:00Z") == 1
+    assert tuple(conn.execute(
+        "SELECT market,line,second_source FROM second_half_decisions WHERE game_id=3").fetchone()) == \
+           ("spread", 7.5, "WagerHub")
+
+    # ESPN then filled the missing total at 00:07. COALESCE preserved the older row-level WagerHub label,
+    # but that label alone is not evidence that the total came from WagerHub.
+    conn.execute("UPDATE second_half_snapshots SET captured_at='2026-11-28T00:08:00Z',second_total=17.5 "
+                 "WHERE game_id=3")
+    conn.execute("INSERT INTO second_half_line_history VALUES (3,'total',17.5,'2026-11-28T00:07:00Z')")
+    conn.commit()
+    assert sync_second_half_decisions(conn, "2026-11-28T00:08:00Z") == 1
+    # This legacy total decision inherited the row-level source even though ESPN supplied its line. It must
+    # not be treated as reliable per-market provenance during migration.
+    assert [(row["market"], row["line"], row["second_source"]) for row in conn.execute(
+        "SELECT market,line,second_source FROM second_half_decisions WHERE game_id=3 ORDER BY market")] == [
+            ("spread", 7.5, "WagerHub"), ("total", 17.5, "WagerHub")]
+
+    private = tmp_path / "data/private"
+    private.mkdir(parents=True)
+    rows = [
+        {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "MICH", "line": "+8.5"},
+        {"period": "2H", "market": "spread", "matchup": "MICH @ OSU", "selection": "OSU", "line": "-8.5"},
+        {"period": "2H", "market": "total", "matchup": "MICH @ OSU", "selection": "Over", "line": "18.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-28T00:07:30Z", "records": rows}), "utf-8")
+
+    assert apply_period_lines(conn, tmp_path, "2026-11-28T00:08:00Z")["updated"] == 1
+    saved = conn.execute(
+        "SELECT second_spread_away,second_spread_home,second_total,second_source "
+        "FROM second_half_snapshots WHERE game_id=3").fetchone()
+    locks = [tuple(row) for row in conn.execute(
+        "SELECT market,locked_at FROM second_half_source_locks WHERE game_id=3 ORDER BY market")]
+    assert tuple(saved) == (8.5, -8.5, 18.5, "WagerHub")
+    assert locks == [("spread", "2026-11-28T00:07:30Z"), ("total", "2026-11-28T00:07:30Z")]
+
+
+def test_wagerhub_replaces_an_unalerted_espn_decision_and_can_fill_a_second_market(tmp_path):
     conn = db.connect(tmp_path / "data/actions.db")
     db.upsert_games(conn, [{"id": 9, "league": "nfl", "start_time": "2026-11-29T21:00:00Z",
                             "away_name": "New York Jets", "home_name": "Los Angeles Chargers",
@@ -142,9 +238,9 @@ def test_wagerhub_never_replaces_a_decided_market_but_can_fill_an_undecided_one(
                  "3.5,-3.5,NULL,'ESPN','ESPN')", ("2026-11-29T22:04:00Z",))
     conn.commit()
     assert sync_second_half_decisions(conn, "2026-11-29T22:04:00Z") == 1
-    frozen = dict(conn.execute(
+    fallback = dict(conn.execute(
         "SELECT * FROM second_half_decisions WHERE game_id=9 AND market='spread'").fetchone())
-    assert (frozen["action"], frozen["stake_u"], frozen["line"], frozen["second_source"]) == \
+    assert (fallback["action"], fallback["stake_u"], fallback["line"], fallback["second_source"]) == \
            ("bet", 0.5, 3.5, "ESPN")
 
     private = tmp_path / "data/private"
@@ -156,15 +252,19 @@ def test_wagerhub_never_replaces_a_decided_market_but_can_fill_an_undecided_one(
     ]
     (private / "wagerhub_period_lines.json").write_text(json.dumps({
         "updated_at": "2026-11-29T22:05:00Z", "records": rows}), "utf-8")
+    conn.execute("UPDATE second_half_snapshots SET captured_at='2026-11-29T22:06:00Z' WHERE game_id=9")
     assert apply_period_lines(conn, tmp_path, "2026-11-29T22:06:00Z")["updated"] == 1
 
     saved = conn.execute(
         "SELECT second_spread_away,second_spread_home,second_total,second_source "
         "FROM second_half_snapshots WHERE game_id=9").fetchone()
-    assert tuple(saved) == (3.5, -3.5, 21.5, "WagerHub + ESPN")
+    assert tuple(saved) == (4.5, -4.5, 21.5, "WagerHub")
     after_feed = dict(conn.execute(
         "SELECT * FROM second_half_decisions WHERE game_id=9 AND market='spread'").fetchone())
-    assert after_feed == frozen
+    # The ESPN row was only a fallback and was never sent to the owner.  Once the exact private board
+    # appears, the decision that will be displayed/alerted must use that WagerHub line and source.
+    assert (after_feed["action"], after_feed["stake_u"], after_feed["line"],
+            after_feed["second_source"]) == ("bet", 0.5, 4.5, "WagerHub")
     assert [(r["market"], r["line"]) for r in conn.execute(
         "SELECT market,line FROM second_half_line_history WHERE game_id=9 ORDER BY market")] == \
            [("spread", 4.5), ("total", 21.5)]
@@ -172,6 +272,153 @@ def test_wagerhub_never_replaces_a_decided_market_but_can_fill_an_undecided_one(
     assert sync_second_half_decisions(conn, "2026-11-29T22:06:00Z") == 1
     decisions = {r["market"]: dict(r) for r in conn.execute(
         "SELECT * FROM second_half_decisions WHERE game_id=9 ORDER BY market")}
-    assert decisions["spread"] == frozen
+    assert decisions["spread"] == after_feed
     assert (decisions["total"]["action"], decisions["total"]["stake_u"], decisions["total"]["line"],
-            decisions["total"]["second_source"]) == ("track", 0.0, 21.5, "WagerHub + ESPN")
+            decisions["total"]["second_source"]) == ("track", 0.0, 21.5, "WagerHub")
+
+
+def test_wagerhub_updates_the_board_but_never_rewrites_an_already_alerted_bet(tmp_path):
+    conn = db.connect(tmp_path / "data/actions.db")
+    db.upsert_games(conn, [{"id": 9, "league": "nfl", "start_time": "2026-11-29T21:00:00Z",
+                            "away_name": "New York Jets", "home_name": "Los Angeles Chargers",
+                            "away_abbr": "NYJ", "home_abbr": "LAC"}], "2026-11-29T22:00:00Z")
+    from actions_tracker import live
+    live._ensure_half_schemas(conn)
+    conn.execute("INSERT INTO second_half_snapshots VALUES (9,'nfl','409',?,3,10,0.5,-0.5,22.5,"
+                 "3.5,-3.5,NULL,'ESPN','ESPN')", ("2026-11-29T22:04:00Z",))
+    conn.commit()
+    assert sync_second_half_decisions(conn, "2026-11-29T22:04:00Z") == 1
+    announced = dict(conn.execute(
+        "SELECT * FROM second_half_decisions WHERE game_id=9 AND market='spread'").fetchone())
+    conn.execute("CREATE TABLE second_half_alerts(game_id INTEGER, market TEXT, sent_at TEXT, "
+                 "PRIMARY KEY(game_id, market))")
+    conn.execute("INSERT INTO second_half_alerts VALUES (9,'spread','2026-11-29T22:04:00Z')")
+    conn.commit()
+
+    private = tmp_path / "data/private"
+    private.mkdir(parents=True)
+    rows = [
+        {"period": "2H", "market": "spread", "matchup": "NYJ @ LAC", "selection": "NYJ", "line": "+4.5"},
+        {"period": "2H", "market": "spread", "matchup": "NYJ @ LAC", "selection": "LAC", "line": "-4.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-29T22:05:00Z", "records": rows}), "utf-8")
+    conn.execute("UPDATE second_half_snapshots SET captured_at='2026-11-29T22:06:00Z' WHERE game_id=9")
+    assert apply_period_lines(conn, tmp_path, "2026-11-29T22:06:00Z")["updated"] == 1
+
+    # The current board must become WagerHub so the live card cannot keep advertising the ESPN fallback.
+    saved = conn.execute(
+        "SELECT second_spread_away,second_spread_home,second_source FROM second_half_snapshots WHERE game_id=9"
+    ).fetchone()
+    assert tuple(saved) == (4.5, -4.5, "WagerHub")
+    # But an alert may already have caused a real bet.  Preserve that exact announced line in the forward
+    # record; the new WagerHub number remains available as board/history evidence and a line-move alert.
+    after = dict(conn.execute(
+        "SELECT * FROM second_half_decisions WHERE game_id=9 AND market='spread'").fetchone())
+    assert after == announced
+    assert [(r["market"], r["line"]) for r in conn.execute(
+        "SELECT market,line FROM second_half_line_history WHERE game_id=9 ORDER BY market")] == [("spread", 4.5)]
+
+    sent = []
+
+    class Response:
+        status_code = 200
+        text = ""
+
+        @staticmethod
+        def json():
+            return {}
+
+    def post(_url, **kwargs):
+        sent.append(kwargs["data"]["text"])
+        return Response()
+
+    assert alerts.notify_line_changes(conn, "2026-11-29T22:06:00Z", ("tok", "chat"), post=post) == 1
+    assert "Nguồn hiện tại: <b>WagerHub</b>" in sent[0]
+
+
+def test_stale_wagerhub_2h_board_cannot_create_a_decision_after_game_reaches_third_quarter(tmp_path):
+    conn = db.connect(tmp_path / "data/actions.db")
+    db.upsert_games(conn, [{"id": 12, "league": "nfl", "start_time": "2026-11-29T21:00:00Z",
+                            "away_name": "New York Jets", "home_name": "Los Angeles Chargers",
+                            "away_abbr": "NYJ", "home_abbr": "LAC"}], "2026-11-29T22:00:00Z")
+    from actions_tracker import live
+    live._ensure_half_schemas(conn)
+    conn.execute("INSERT INTO second_half_snapshots VALUES (12,'nfl','412',?,3,10,0.5,-0.5,NULL,"
+                 "NULL,NULL,NULL,'ESPN',NULL)", ("2026-11-29T22:04:00Z",))
+    conn.execute("CREATE TABLE live_scores(game_id INTEGER PRIMARY KEY, away_score INTEGER, home_score INTEGER, "
+                 "state TEXT, detail TEXT, updated_at TEXT, source TEXT)")
+    conn.execute("INSERT INTO live_scores VALUES (12,3,17,'in','12:31 - 3rd',?,'ESPN')",
+                 ("2026-11-29T22:08:00Z",))
+    conn.commit()
+
+    private = tmp_path / "data/private"
+    private.mkdir(parents=True)
+    rows = [
+        {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "NYJ @ LAC",
+         "selection": "NYJ", "line": "+4.5"},
+        {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "NYJ @ LAC",
+         "selection": "LAC", "line": "-4.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-29T22:07:30Z", "records": rows}), "utf-8")
+
+    assert apply_period_lines(conn, tmp_path, "2026-11-29T22:08:00Z") == {
+        "available": 2, "matched": 0, "updated": 0}
+    assert sync_second_half_decisions(conn, "2026-11-29T22:08:00Z") == 0
+    saved = conn.execute(
+        "SELECT captured_at,second_spread_away,second_source FROM second_half_snapshots WHERE game_id=12"
+    ).fetchone()
+    assert tuple(saved) == ("2026-11-29T22:04:00Z", None, None)
+    assert alerts.due_second_half(conn, "2026-11-29T22:08:00Z") == []
+
+
+def test_first_exact_wagerhub_line_stays_locked_even_when_telegram_is_disabled(tmp_path):
+    conn = db.connect(tmp_path / "data/actions.db")
+    db.upsert_games(conn, [{"id": 13, "league": "nfl", "start_time": "2026-11-29T21:00:00Z",
+                            "away_name": "New York Jets", "home_name": "Los Angeles Chargers",
+                            "away_abbr": "NYJ", "home_abbr": "LAC"}], "2026-11-29T22:00:00Z")
+    from actions_tracker import live
+    live._ensure_half_schemas(conn)
+    conn.execute("INSERT INTO second_half_snapshots VALUES (13,'nfl','413',?,3,10,0.5,-0.5,NULL,"
+                 "3.5,-3.5,NULL,'ESPN','ESPN')", ("2026-11-29T22:06:00Z",))
+    conn.commit()
+    assert sync_second_half_decisions(conn, "2026-11-29T22:06:00Z") == 1
+
+    private = tmp_path / "data/private"
+    private.mkdir(parents=True)
+    first = [
+        {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "NYJ @ LAC",
+         "selection": "NYJ", "line": "+4.5"},
+        {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "NYJ @ LAC",
+         "selection": "LAC", "line": "-4.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-29T22:05:30Z", "records": first}), "utf-8")
+    assert apply_period_lines(conn, tmp_path, "2026-11-29T22:06:00Z")["updated"] == 1
+
+    # A later quote is still useful line-history evidence, but the first exact WagerHub quote was already
+    # actionable on the board. It is the source lock even when Telegram credentials were absent or delivery
+    # failed; Telegram delivery only freezes a fallback that was announced before WagerHub arrived.
+    conn.execute("UPDATE second_half_snapshots SET captured_at='2026-11-29T22:08:00Z' WHERE game_id=13")
+    moved = [
+        {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "NYJ @ LAC",
+         "selection": "NYJ", "line": "+5.5"},
+        {"period": "2H", "phase": "halftime", "market": "spread", "matchup": "NYJ @ LAC",
+         "selection": "LAC", "line": "-5.5"},
+    ]
+    (private / "wagerhub_period_lines.json").write_text(json.dumps({
+        "updated_at": "2026-11-29T22:07:30Z", "records": moved}), "utf-8")
+    assert apply_period_lines(conn, tmp_path, "2026-11-29T22:08:00Z")["updated"] == 0
+
+    board = conn.execute(
+        "SELECT second_spread_away,second_spread_home,second_source FROM second_half_snapshots WHERE game_id=13"
+    ).fetchone()
+    decision = conn.execute(
+        "SELECT line,second_source FROM second_half_decisions WHERE game_id=13 AND market='spread'"
+    ).fetchone()
+    history = [tuple(row) for row in conn.execute(
+        "SELECT line,seen_at FROM second_half_line_history WHERE game_id=13 ORDER BY seen_at")]
+    assert tuple(board) == (4.5, -4.5, "WagerHub")
+    assert tuple(decision) == (4.5, "WagerHub")
+    assert history == [(4.5, "2026-11-29T22:05:30Z"), (5.5, "2026-11-29T22:07:30Z")]

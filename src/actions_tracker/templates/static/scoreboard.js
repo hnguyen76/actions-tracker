@@ -90,7 +90,7 @@
   const pulseDelay = () => `-${Date.now() % PULSE_MS}ms`;
   const periodName = (period) => period <= 4 ? String(period) : period === 5 ? "OT" : "OT" + (period - 4);
   // next to the game clock: 1st 2nd 3rd 4th, then OT, OT2 ...
-  const periodLabel = (period) => period > 4 ? periodName(period) : ["1st", "2nd", "3rd", "4th"][period - 1];
+  const periodLabel = (period) => tr(period > 4 ? periodName(period) : ["1st", "2nd", "3rd", "4th"][period - 1]);
   const halftimeLabel = (end, now = Date.now()) => {
     const remaining = Math.ceil((end - now) / 1000);
     return remaining > 0 ? tr("Halftime · {time}", {
@@ -393,7 +393,7 @@
       const total = away + home, margin = (total - line) * (side === "over" ? 1 : -1);
       return {
         state: margin > 0 ? "win" : margin < 0 ? "loss" : "push",
-        pick: (side === "over" ? "Over " : "Under ") + usNumber(line),
+        pick: tr(side === "over" ? "Over" : "Under") + " " + usNumber(line),
         margin: pts(total - line),
       };
     }
@@ -455,7 +455,7 @@
     } else if (market === "total" && (side === "over" || side === "under")) {
       const line = Number(live.total && live.total.line);
       if (!Number.isFinite(line)) return null;
-      pick = (side === "over" ? "Over " : "Under ") + usNumber(line);
+      pick = tr(side === "over" ? "Over" : "Under") + " " + usNumber(line);
       price = americanOdds(live.total[side + "_odds"]);
     } else return null;
     const row = node("div", "asb-live-odds");
@@ -489,6 +489,23 @@
     return row;
   }
 
+  function statusLabel(game) {
+    const situation = game && game.situation && typeof game.situation === "object" ? game.situation : {};
+    const final = game && game.state === "final", live = game && game.state === "live";
+    const period = integer(situation.period), detail = String(game && game.detail || "");
+    const halftime = live && (period === null || period < 3)
+      && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(detail));
+    if (final) return tr(game.graded ? "Hết trận" : "Hết trận · chờ chấm");
+    if (halftime) return tr("Halftime");
+    if (live && text(situation.clock) && period !== null && period > 0)
+      return situation.clock + " · " + periodLabel(period);
+    if (live && period !== null && period > 0) return periodLabel(period);
+    if (/postponed|delayed/i.test(detail)) return tr("Tạm hoãn");
+    if (/cancell?ed/i.test(detail)) return tr("Đã hủy");
+    if (live) return tr("Đang đá");
+    return tr(text(game && game.detail) || "Chờ kết quả");
+  }
+
   function scorecard(game) {
     const situation = game.situation && typeof game.situation === "object" ? game.situation : {};
     const final = game.state === "final", live = game.state === "live";
@@ -501,13 +518,7 @@
     }));
     const meta = node("div", "asb-meta");
     meta.append(node("span", "asb-league", league(game)));
-    let clock = tr(text(game.detail) || (live ? "Đang đá" : "Chờ kết quả"));
-    if (final) clock = tr(game.graded ? "Hết trận" : "Hết trận · chờ chấm");
-    else if (live && text(situation.clock) && integer(situation.period) !== null && situation.period > 0
-      && (!text(game.detail) || String(game.detail).includes(situation.clock)
-        || situation.period >= 3 && /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail)))) {
-      clock = situation.clock + " · " + periodLabel(situation.period);
-    }
+    let clock = statusLabel(game);
     const clockNode = node("strong", "asb-clock", clock);
     const halftimeEnd = text(situation.halftime_ends_at);
     if (halftime && halftimeEnd && Number.isFinite(Date.parse(halftimeEnd))) {
@@ -671,5 +682,5 @@
     updateHalftimeClocks();
   }
 
-  root.ActionsScoreboard = { parseSituation, render, betStatus, pulseDelay };
+  root.ActionsScoreboard = { parseSituation, render, betStatus, statusLabel, pulseDelay };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -189,13 +189,16 @@ def test_prepare_second_half_applies_private_board_before_materializing_decision
     from actions_tracker import cli, wagerhub_feed
     from actions_tracker.analysis import second_half
     calls = []
-    conn = db.connect(tmp_path / "prepare.db")
+    db_path = tmp_path / "data/prepare.db"
+    db_path.parent.mkdir()
+    conn = db.connect(db_path)
     monkeypatch.setattr(wagerhub_feed, "apply_period_lines", lambda *a, **k: calls.append("period_lines") or {
         "available": 1, "matched": 1, "updated": 1})
+    (tmp_path / ".wagerhub_credentials.json").write_text("{}", "utf-8")
     monkeypatch.setattr(second_half, "sync_second_half_decisions",
-                        lambda *a, **k: calls.append("sync_decisions") or 1)
-    assert cli._prepare_second_half_decisions(conn, tmp_path / "prepare.db", NOW) == 2
-    assert calls == ["period_lines", "sync_decisions"]
+                        lambda *a, **k: calls.append(("sync_decisions", k.get("prefer_wagerhub"))) or 1)
+    assert cli._prepare_second_half_decisions(conn, db_path, NOW) == 2
+    assert calls == ["period_lines", ("sync_decisions", True)]
 
 
 def test_live_command_refreshes_playoff_cache_and_builds_even_without_a_live_game(tmp_path, monkeypatch):

@@ -37,8 +37,12 @@ def test_second_half_plays_grade_from_saved_half_score_and_final(tmp_path):
     assert set(game.index) == {"spread", "total"}
     assert game.loc["spread", "pick"] == "AWY" and game.loc["spread", "line"] == 4.5
     assert game.loc["spread", "score_1h"] == "10-14" and game.loc["spread", "score_2h"] == "20-14"
+    assert (game.loc["spread", "first_result_code"], game.loc["spread", "first_result_team"]) == (
+        "spread_loss", "AWY")
     assert game.loc["spread", "result"] == "win" and game.loc["spread", "units"] == 10 / 11
     assert game.loc["total", "pick_side"] == "over" and game.loc["total", "result"] == "win"
+    assert game.loc["total", "first_result_code"] == "under" and pd.isna(
+        game.loc["total", "first_result_team"])
     assert set(game.strategy_id) == {LEGACY_STRATEGY_ID}
     assert set(game.action) == {"track"} and set(game.stake_u) == {0.0}
     pending = plays[plays.game_id == 2]
@@ -104,6 +108,49 @@ def test_new_strategy_recommends_only_nfl_spread_at_half_unit_and_tracks_everyth
     summary = second_half_summary(second_half_plays(conn))
     row = summary.query("scope == 'all' and league == 'nfl' and market == 'spread'").iloc[0]
     assert row.units == 5 / 11 and row.roi == 10 / 11
+
+
+def test_configured_wagerhub_gets_one_poll_cycle_before_espn_fallback_is_committed(tmp_path):
+    conn = _new_strategy_database(tmp_path)
+    conn.execute("UPDATE second_half_snapshots SET second_source='ESPN' WHERE game_id=11")
+    conn.execute(live.LINE_HISTORY_SCHEMA)
+    conn.execute("INSERT INTO second_half_line_history VALUES (11,'spread',4.5,?)",
+                 (STRATEGY_EFFECTIVE_AT,))
+    conn.commit()
+
+    # Research-only markets still materialize, but the real-money NFL spread waits briefly for WagerHub.
+    assert sync_second_half_decisions(conn, STRATEGY_EFFECTIVE_AT, prefer_wagerhub=True) == 3
+    assert conn.execute(
+        "SELECT 1 FROM second_half_decisions WHERE game_id=11 AND market='spread'").fetchone() is None
+
+    later = "2026-11-29T05:05:00.000Z"
+    conn.execute("UPDATE second_half_snapshots SET captured_at=? WHERE game_id=11", (later,))
+    conn.commit()
+    assert sync_second_half_decisions(conn, later, prefer_wagerhub=True) == 1
+    saved = conn.execute(
+        "SELECT line,second_source,decided_at FROM second_half_decisions WHERE game_id=11 AND market='spread'"
+    ).fetchone()
+    assert tuple(saved) == (4.5, "ESPN", later)
+
+
+def test_wagerhub_line_during_the_grace_window_is_committed_immediately(tmp_path):
+    conn = _new_strategy_database(tmp_path)
+    conn.execute("UPDATE second_half_snapshots SET second_source='ESPN' WHERE game_id=11")
+    conn.execute(live.LINE_HISTORY_SCHEMA)
+    conn.execute("INSERT INTO second_half_line_history VALUES (11,'spread',4.5,?)",
+                 (STRATEGY_EFFECTIVE_AT,))
+    conn.commit()
+    assert sync_second_half_decisions(conn, STRATEGY_EFFECTIVE_AT, prefer_wagerhub=True) == 3
+
+    wagerhub_at = "2026-11-29T05:02:00.000Z"
+    conn.execute("UPDATE second_half_snapshots SET captured_at=?,second_spread_away=5.5,"
+                 "second_spread_home=-5.5,second_source='WagerHub' WHERE game_id=11", (wagerhub_at,))
+    conn.commit()
+    assert sync_second_half_decisions(conn, wagerhub_at, prefer_wagerhub=True) == 1
+    saved = conn.execute(
+        "SELECT line,second_source,decided_at FROM second_half_decisions WHERE game_id=11 AND market='spread'"
+    ).fetchone()
+    assert tuple(saved) == (5.5, "WagerHub", wagerhub_at)
 
 
 def test_materialized_decision_never_changes_with_later_snapshot_edits(tmp_path):

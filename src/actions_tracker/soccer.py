@@ -392,22 +392,31 @@ def _signals(game: dict, opened: dict, current: dict) -> list[dict]:
         delta = round((n_ml[side] - o_ml[side]) * 100, 1)
         if delta > 0:
             out.append({"market": "ml", "side": side, "label": label[side], "delta": delta,
-                        "text": f"{label[side]} +{_fmt(delta, False)}%"})
+                        "text": f"{label[side]} +{_fmt(delta, False)}%",
+                        "signal_kind": "ml_probability_move",
+                        "signal_args": {"side": side, "label": label[side], "delta": delta}})
     o_t, n_t = opened.get("total", {}), current.get("total", {})
     d = _total_shift(o_t, n_t)
     if d:
         side = "over" if d > 0 else "under"
         out.append({"market": "total", "side": side, "label": side.title(), "delta": abs(d),
-                    "text": f"{side.title()} +{_fmt(abs(d), False)}%"})
+                    "text": f"{side.title()} +{_fmt(abs(d), False)}%",
+                    "signal_kind": "total_probability_move",
+                    "signal_args": {"side": side, "delta": abs(d)}})
     if d is not None and o_t["over"][0] != n_t["over"][0]:      # the line itself moved: shown, not scored twice
         o_line, n_line = o_t["over"][0], n_t["over"][0]
         out.append({"market": "total", "side": "over" if n_line > o_line else "under", "label": "Total",
-                    "delta": None, "text": f"Total {_fmt(o_line, False)}→{_fmt(n_line, False)}"})
+                    "delta": None, "text": f"Total {_fmt(o_line, False)}→{_fmt(n_line, False)}",
+                    "signal_kind": "total_line_move",
+                    "signal_args": {"open_line": o_line, "current_line": n_line}})
     o_s, n_s = opened.get("spread", {}).get("home"), current.get("spread", {}).get("home")
     if o_s and n_s and o_s[0] is not None and n_s[0] is not None and o_s[0] != n_s[0]:
         out.append({"market": "spread", "side": "home" if n_s[0] < o_s[0] else "away",
                     "label": game["home_abbr"], "delta": None,
-                    "text": f"{game['home_abbr']} {_fmt(o_s[0])}→{_fmt(n_s[0])}"})
+                    "text": f"{game['home_abbr']} {_fmt(o_s[0])}→{_fmt(n_s[0])}",
+                    "signal_kind": "spread_line_move",
+                    "signal_args": {"team": game["home_abbr"], "open_line": o_s[0],
+                                    "current_line": n_s[0]}})
     return sorted(out, key=lambda s: -(s["delta"] if s["delta"] is not None else -1))
 
 

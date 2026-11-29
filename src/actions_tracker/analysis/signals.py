@@ -17,8 +17,18 @@ from actions_tracker.analysis.consensus import bucket_of
 from actions_tracker.analysis.my_method import MIN_PICKS, WEEKEND_FOLLOW_FROM
 from actions_tracker.config import FORM_UNITS, TZ
 
-SIGNAL_COLS = ["game_id", "market", "side", "order", "tone", "text", "highlight"]
+SIGNAL_COLS = ["game_id", "market", "side", "order", "tone", "text",
+               "signal_kind", "signal_args", "highlight"]
 _OTHER = {"home": "away", "away": "home", "over": "under", "under": "over"}
+
+
+def _signal(tone: str, text: str, signal_kind: str, **signal_args) -> tuple[str, str, str, dict]:
+    """A localized signal source plus its unchanged Vietnamese audit label.
+
+    ``text`` stays in the payload for old snapshots and audit exports.  New dashboards render the stable kind
+    and structured arguments, so names and numbers remain data while prose follows the selected locale.
+    """
+    return tone, text, signal_kind, signal_args
 
 
 def include_live_decisions(decisions: pd.DataFrame, in_play: pd.DataFrame) -> pd.DataFrame:
@@ -51,20 +61,25 @@ def _fc_side(f) -> str | None:
     return "home" if f.pick == home else "away" if f.pick == away else None
 
 
-def _key_number(line) -> tuple[str, str] | None:
+def _key_number(line) -> tuple[str, str, str, dict] | None:
     if line is None or pd.isna(line):
         return None
     a = abs(float(line))
     if a in (3.0, 7.0):
-        return "⚪", f"Đúng số then chốt {a:g} — dễ hòa (push)"
+        return _signal("⚪", f"Đúng số then chốt {a:g} — dễ hòa (push)",
+                       "key_number_exact", number=f"{a:g}")
     if line > 0 and a in (3.5, 7.5):
-        return "🟢", f"Nhận {_fmt(line)}: qua được số then chốt {a - 0.5:g}"
+        return _signal("🟢", f"Nhận {_fmt(line)}: qua được số then chốt {a - 0.5:g}",
+                       "key_number_receive_clear", line=_fmt(line), number=f"{a - 0.5:g}")
     if line > 0 and a in (2.5, 6.5):
-        return "🔴", f"Nhận {_fmt(line)}: thiếu nửa điểm so với số then chốt {a + 0.5:g}"
+        return _signal("🔴", f"Nhận {_fmt(line)}: thiếu nửa điểm so với số then chốt {a + 0.5:g}",
+                       "key_number_receive_short", line=_fmt(line), number=f"{a + 0.5:g}")
     if line < 0 and a in (2.5, 6.5):
-        return "🟢", f"Chấp {_fmt(line)}: dưới số then chốt {a + 0.5:g}"
+        return _signal("🟢", f"Chấp {_fmt(line)}: dưới số then chốt {a + 0.5:g}",
+                       "key_number_lay_safe", line=_fmt(line), number=f"{a + 0.5:g}")
     if line < 0 and a in (3.5, 7.5):
-        return "🔴", f"Chấp {_fmt(line)}: phải thắng qua số then chốt {a - 0.5:g}"
+        return _signal("🔴", f"Chấp {_fmt(line)}: phải thắng qua số then chốt {a - 0.5:g}",
+                       "key_number_lay_risky", line=_fmt(line), number=f"{a - 0.5:g}")
     return None
 
 
@@ -78,7 +93,7 @@ def _key_injuries(value) -> list[str]:
         return []
 
 
-def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str] | None:
+def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str, str, dict] | None:
     """Record before this play in its ET week and consensus-share bucket.
 
     The record is descriptive only: it never changes the selected side.
@@ -117,11 +132,13 @@ def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str] | N
     push_text = f" · {pushes} hòa" if pushes else ""
     label = bucket.replace("-", "–")
     period = "Tuần này Mon–Fri" if day_group == "T2-6" else "Cuối tuần này Sat–Sun"
-    return tone, (f"{period} · pick tương đương {label}%: {len(graded)} trận"
-                  f" · {wins} thắng · {losses} thua{push_text}")
+    text = (f"{period} · pick tương đương {label}%: {len(graded)} trận"
+            f" · {wins} thắng · {losses} thua{push_text}")
+    return _signal(tone, text, "weekly_ratio_record", period=period, bucket=label,
+                   games=len(graded), wins=wins, losses=losses, pushes=pushes)
 
 
-def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str] | None:
+def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, str, dict] | None:
     """Season record for this share bucket, never mixed with the live expert count.
 
     Weekdays follow the majority. Weekend plays before 2026-11-29 fade the spread majority; newer weekend
@@ -177,8 +194,10 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str] |
     label = bucket.replace("-", "–")
     period = ("Mon–Fri · follow" if day_group == "T2-6" else
               "Sat–Sun · follow ≥75%, ≥5 expert" if method == "follow" else "Sat–Sun · fade spread")
-    return tone, (f"Lịch sử mùa NFL/NCAAF ({period}, pick_count) · {label}%: {len(graded)} trận"
-                  f" · {wins} thắng · {losses} thua{push_text}")
+    text = (f"Lịch sử mùa NFL/NCAAF ({period}, pick_count) · {label}%: {len(graded)} trận"
+            f" · {wins} thắng · {losses} thua{push_text}")
+    return _signal(tone, text, "season_ratio_record", period=period, bucket=label,
+                   games=len(graded), wins=wins, losses=losses, pushes=pushes)
 
 
 def _playoff_label(row) -> str:
@@ -192,7 +211,16 @@ def _playoff_label(row) -> str:
     return f"{getattr(row, 'abbr', '–')} {getattr(row, 'record', '–')} · {place}{chance}"
 
 
-def _playoff_signal(game_id: int, market: str, side: str, rows: dict) -> tuple[str, str] | None:
+def _playoff_parts(row) -> dict:
+    rank = pd.to_numeric(getattr(row, "rank", None), errors="coerce")
+    seed = pd.to_numeric(getattr(row, "seed", None), errors="coerce")
+    place = f"CFP #{int(rank)}" if pd.notna(rank) else f"seed #{int(seed)}" if pd.notna(seed) else "ngoài field"
+    probability = pd.to_numeric(getattr(row, "playoff_prob", None), errors="coerce")
+    return {"abbr": getattr(row, "abbr", "–"), "record": getattr(row, "record", "–"),
+            "place": place, "chance": f" · {probability * 100:.0f}%" if pd.notna(probability) else ""}
+
+
+def _playoff_signal(game_id: int, market: str, side: str, rows: dict) -> tuple[str, str, str, dict] | None:
     mine, opponent = rows.get((game_id, side)), rows.get((game_id, _OTHER[side]))
     if mine is None or opponent is None:
         return None
@@ -207,7 +235,13 @@ def _playoff_signal(game_id: int, market: str, side: str, rows: dict) -> tuple[s
             difference = strength.get(getattr(mine, "picture", None), 0) - strength.get(
                 getattr(opponent, "picture", None), 0)
             tone = "🟢" if difference > 0 else "🔴" if difference < 0 else "⚪"
-    return tone, f"PLAYOFF NÓNG · Đội bạn {_playoff_label(mine)} | Đối thủ {_playoff_label(opponent)}"
+    mine_parts, opponent_parts = _playoff_parts(mine), _playoff_parts(opponent)
+    text = f"PLAYOFF NÓNG · Đội bạn {_playoff_label(mine)} | Đối thủ {_playoff_label(opponent)}"
+    return _signal(tone, text, "playoff_hot",
+                   mine_abbr=mine_parts["abbr"], mine_record=mine_parts["record"],
+                   mine_place=mine_parts["place"], mine_chance=mine_parts["chance"],
+                   opponent_abbr=opponent_parts["abbr"], opponent_record=opponent_parts["record"],
+                   opponent_place=opponent_parts["place"], opponent_chance=opponent_parts["chance"])
 
 
 def _day_group(game, play) -> str | None:
@@ -236,7 +270,7 @@ def _form_rate(history: pd.DataFrame | None, league: str, market: str, group: st
 
 
 def _expert_day_signals(experts: pd.DataFrame, game, play, market: str,
-                        history: pd.DataFrame | None) -> list[tuple[str, str]]:
+                        history: pd.DataFrame | None) -> list[tuple[str, str, str, dict]]:
     """Special form cues requested for weekdays and weekends.
 
     Mon–Fri: an expert currently losing more than three straight.
@@ -254,16 +288,23 @@ def _expert_day_signals(experts: pd.DataFrame, game, play, market: str,
             rate = _form_rate(history, league, market, group, "streak", "cold_long")
             stats = f" · lịch sử {rate[0] * 100:.1f}% (n={rate[1]})" if rate else ""
             tone = "🟢" if rate and rate[0] >= .5238 else "⚪"
-            found.append((tone, f"EXPERT THEO NGÀY · {name} đang thua {int(e.streak_value)} liên tiếp{stats}"))
+            text = f"EXPERT THEO NGÀY · {name} đang thua {int(e.streak_value)} liên tiếp{stats}"
+            found.append(_signal(tone, text, "expert_day_cold", name=name, streak=int(e.streak_value),
+                                 rate=f"{rate[0] * 100:.1f}%" if rate else None,
+                                 sample=rate[1] if rate else None))
         elif group == "T7-CN" and pd.to_numeric(getattr(e, "units_30", None), errors="coerce") >= FORM_UNITS:
             rate = _form_rate(history, league, market, group, "units_30", "hot")
             stats = f" · lịch sử {rate[0] * 100:.1f}% (n={rate[1]})" if rate else ""
             tone = "🟢" if rate and rate[0] >= .5238 else "⚪"
-            found.append((tone, f"EXPERT THEO NGÀY · {name} cuối tuần đang xanh {float(e.units_30):+.1f}u{stats}"))
+            units = f"{float(e.units_30):+.1f}u"
+            text = f"EXPERT THEO NGÀY · {name} cuối tuần đang xanh {units}{stats}"
+            found.append(_signal(tone, text, "expert_day_hot", name=name, units=units,
+                                 rate=f"{rate[0] * 100:.1f}%" if rate else None,
+                                 sample=rate[1] if rate else None))
     return found
 
 
-def _green_consensus_signal(play, history: pd.DataFrame | None) -> tuple[str, str] | None:
+def _green_consensus_signal(play, history: pd.DataFrame | None) -> tuple[str, str, str, dict] | None:
     """Highlight a profitable majority bucket only when this play follows that majority."""
     if play is None or history is None or history.empty or getattr(play, "method", None) != "follow":
         return None
@@ -284,11 +325,13 @@ def _green_consensus_signal(play, history: pd.DataFrame | None) -> tuple[str, st
     if pd.isna(roi) or pd.isna(rate) or roi <= 0 or bool(r.get("low_sample", False)):
         return None
     label = bucket.replace("-", "–")
-    return "🟢", (f"ĐÁM ĐÔNG ĐANG XANH · {label}% expert cùng phía · {wins}-{losses}"
-                  f" · Win {rate * 100:.1f}% · ROI {roi * 100:+.1f}%")
+    text = (f"ĐÁM ĐÔNG ĐANG XANH · {label}% expert cùng phía · {wins}-{losses}"
+            f" · Win {rate * 100:.1f}% · ROI {roi * 100:+.1f}%")
+    return _signal("🟢", text, "green_consensus", bucket=label, wins=wins, losses=losses,
+                   rate=f"{rate * 100:.1f}%", roi=f"{roi * 100:+.1f}%")
 
 
-def _trend_radar_signal(play, radar: pd.DataFrame | None) -> tuple[str, str] | None:
+def _trend_radar_signal(play, radar: pd.DataFrame | None) -> tuple[str, str, str, dict] | None:
     """Explain the matching rolling seven-day method trend for a selected play."""
     if play is None or radar is None or radar.empty:
         return None
@@ -313,24 +356,29 @@ def _trend_radar_signal(play, radar: pd.DataFrame | None) -> tuple[str, str] | N
     delta = pd.to_numeric(r.get("delta_roi"), errors="coerce")
     trend = str(r.get("trend") or "")
     if trend == "up" and pd.notna(roi) and roi > 0:
-        tone, verdict = "🟢", "đang tăng và có lời → hỗ trợ pick"
+        tone, verdict, verdict_code = "🟢", "đang tăng và có lời → hỗ trợ pick", "up_profit"
     elif trend == "down" and pd.notna(roi) and roi < 0:
-        tone, verdict = "🔴", "đang giảm và đang lỗ → cảnh báo"
+        tone, verdict, verdict_code = "🔴", "đang giảm và đang lỗ → cảnh báo", "down_loss"
     elif trend == "new":
-        tone, verdict = "⚪", "tín hiệu mới, chưa có 7 ngày trước để so"
+        tone, verdict, verdict_code = "⚪", "tín hiệu mới, chưa có 7 ngày trước để so", "new"
     elif trend == "up":
-        tone, verdict = "⚪", "đang hồi phục nhưng ROI vẫn chưa dương"
+        tone, verdict, verdict_code = "⚪", "đang hồi phục nhưng ROI vẫn chưa dương", "recovering"
     elif trend == "down":
-        tone, verdict = "⚪", "đang chậm lại nhưng ROI hiện tại vẫn còn dương"
+        tone, verdict, verdict_code = "⚪", "đang chậm lại nhưng ROI hiện tại vẫn còn dương", "slowing"
     else:
-        tone, verdict = "⚪", "chưa thay đổi rõ"
+        tone, verdict, verdict_code = "⚪", "chưa thay đổi rõ", "flat"
     group = "Mon–Fri" if r.get("day_group") == "T2-6" else "Sat–Sun"
     push_text = f"-{pushes}" if pushes else ""
     before = f" · 7 ngày trước ROI {prior_roi * 100:+.1f}%" if pd.notna(prior_roi) else ""
     change = f" · đổi {delta * 100:+.1f} điểm ROI" if pd.notna(delta) else ""
     freshness = f" · đến {r.get('as_of')}" if r.get("as_of") else ""
-    return tone, (f"TREND RADAR · {group} {wins}-{losses}{push_text} · ROI {roi * 100:+.1f}%"
-                  f"{before}{change}{freshness} · {verdict}")
+    text = (f"TREND RADAR · {group} {wins}-{losses}{push_text} · ROI {roi * 100:+.1f}%"
+            f"{before}{change}{freshness} · {verdict}")
+    return _signal(tone, text, "trend_radar", group=group,
+                   record=f"{wins}-{losses}{push_text}", roi=f"{roi * 100:+.1f}%",
+                   prior_roi=f"{prior_roi * 100:+.1f}%" if pd.notna(prior_roi) else None,
+                   delta=f"{delta * 100:+.1f}" if pd.notna(delta) else None,
+                   as_of=str(r.get("as_of")) if r.get("as_of") else None, verdict=verdict_code)
 
 
 def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame, opening: pd.DataFrame,
@@ -370,8 +418,10 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
         f = fc.get(gid)
         if market == "spread" and f is not None and _fc_side(f) == side:
             line = "" if f.line is None or pd.isna(f.line) else " " + _fmt(f.line)
-            out.append(("⚪", f"Dự báo cover {f.pick}{line}: {f.p_win * 100:.0f}% ({int(f.basis_n)} kèo tương tự)"
-                              " — chưa kiểm chứng"))
+            text = (f"Dự báo cover {f.pick}{line}: {f.p_win * 100:.0f}% ({int(f.basis_n)} kèo tương tự)"
+                    " — chưa kiểm chứng")
+            out.append(_signal("⚪", text, "cover_forecast", pick=str(f.pick), line=line,
+                               chance=f"{f.p_win * 100:.0f}%", count=int(f.basis_n)))
         weekly = _weekly_pick_record(play, method_plays)
         if weekly:
             out.append(weekly)
@@ -385,9 +435,13 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
         o, c = opn.get((gid, market, side)), cur.get((gid, market, side))
         if o is not None and c is not None and not pd.isna(o) and not pd.isna(c) and abs(c - o) >= 0.5:
             toward = (c < o) if market == "spread" else (c > o if side == "over" else c < o)
-            out.append(("🟢" if toward else "🔴",
-                        f"Line {'chạy về phía bạn' if toward else 'chạy ngược bạn'}: mở {_fmt(o) if market == 'spread' else _num(o)}"
-                        f" → nay {_fmt(c) if market == 'spread' else _num(c)}"))
+            opened = _fmt(o) if market == "spread" else _num(o)
+            current_line = _fmt(c) if market == "spread" else _num(c)
+            text = (f"Line {'chạy về phía bạn' if toward else 'chạy ngược bạn'}: mở {opened}"
+                    f" → nay {current_line}")
+            out.append(_signal("🟢" if toward else "🔴", text,
+                               "line_move_toward" if toward else "line_move_away",
+                               opened=opened, current=current_line))
         # 2. key numbers (NFL spread)
         if market == "spread" and game is not None and game.league == "nfl":
             k = _key_number(c)
@@ -399,31 +453,41 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             mine, theirs = getattr(x, f"{side}_rest_days"), getattr(x, f"{_OTHER[side]}_rest_days")
             if mine is not None and theirs is not None and not pd.isna(mine) and not pd.isna(theirs):
                 if mine >= 12 and theirs < 12:
-                    out.append(("🟢", f"Đội bạn sau tuần nghỉ ({mine:.0f} ngày, đối thủ {theirs:.0f})"))
+                    text = f"Đội bạn sau tuần nghỉ ({mine:.0f} ngày, đối thủ {theirs:.0f})"
+                    out.append(_signal("🟢", text, "rest_own_bye", own=f"{mine:.0f}", opponent=f"{theirs:.0f}"))
                 elif theirs >= 12 and mine < 12:
-                    out.append(("🔴", f"Đối thủ sau tuần nghỉ ({theirs:.0f} ngày, đội bạn {mine:.0f})"))
+                    text = f"Đối thủ sau tuần nghỉ ({theirs:.0f} ngày, đội bạn {mine:.0f})"
+                    out.append(_signal("🔴", text, "rest_opponent_bye", own=f"{mine:.0f}", opponent=f"{theirs:.0f}"))
                 elif mine - theirs >= 3:
-                    out.append(("🟢", f"Đội bạn nghỉ nhiều hơn: {mine:.0f} so với {theirs:.0f} ngày"))
+                    text = f"Đội bạn nghỉ nhiều hơn: {mine:.0f} so với {theirs:.0f} ngày"
+                    out.append(_signal("🟢", text, "rest_more", own=f"{mine:.0f}", opponent=f"{theirs:.0f}"))
                 elif theirs - mine >= 3:
-                    out.append(("🔴", f"Đội bạn nghỉ ít hơn: {mine:.0f} so với {theirs:.0f} ngày"))
+                    text = f"Đội bạn nghỉ ít hơn: {mine:.0f} so với {theirs:.0f} ngày"
+                    out.append(_signal("🔴", text, "rest_less", own=f"{mine:.0f}", opponent=f"{theirs:.0f}"))
             for who, tone_out in ((side, "🔴"), (_OTHER[side], "🟢")):
                 qb = getattr(x, f"{who}_qb")
                 if qb and not pd.isna(qb):
                     sure = any(s in qb for s in ("(Out)", "(Doubtful)"))
                     label = "QB chính đội bạn" if who == side else "QB chính đối thủ"
-                    out.append((tone_out if sure else "⚪", f"CẦU THỦ CHỦ CHỐT · {label}: {qb}"))
+                    text = f"CẦU THỦ CHỦ CHỐT · {label}: {qb}"
+                    out.append(_signal(tone_out if sure else "⚪", text, "key_player",
+                                       label=label, detail=str(qb)))
                 for injury in _key_injuries(getattr(x, f"{who}_key_injuries", None)):
                     sure = any(s in injury for s in (", Out)", ", Doubtful)"))
                     label = "đội bạn" if who == side else "đối thủ"
-                    out.append((tone_out if sure else "⚪", f"CẦU THỦ CHỦ CHỐT · {label}: {injury}"))
+                    text = f"CẦU THỦ CHỦ CHỐT · {label}: {injury}"
+                    out.append(_signal(tone_out if sure else "⚪", text, "key_player",
+                                       label=label, detail=str(injury)))
         elif market == "total" and x is not None:
             for who in ("away", "home"):
                 team = getattr(game, f"{who}_abbr", who.upper()) if game is not None else who.upper()
                 qb = getattr(x, f"{who}_qb")
                 if qb and not pd.isna(qb):
-                    out.append(("⚪", f"CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}"))
+                    text = f"CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}"
+                    out.append(_signal("⚪", text, "key_player_team_qb", team=str(team), qb=str(qb)))
                 for injury in _key_injuries(getattr(x, f"{who}_key_injuries", None)):
-                    out.append(("⚪", f"CẦU THỦ CHỦ CHỐT · {team}: {injury}"))
+                    text = f"CẦU THỦ CHỦ CHỐT · {team}: {injury}"
+                    out.append(_signal("⚪", text, "key_player", label=str(team), detail=str(injury)))
         # 3. experts on the same side
         es = expert_sides[(expert_sides["game_id"] == gid) & (expert_sides["market"] == market)] if len(expert_sides) else expert_sides
         if len(es):
@@ -433,18 +497,25 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             hot = int((mine_e["units_30"] >= 3).sum())
             cold = int((mine_e["units_30"] <= -3).sum())
             if len(mine_e):
-                out.append(("⚪", f"Expert cùng bên bạn: {len(mine_e)} người · {hot} đang lời, {cold} đang lỗ (30 ngày)"))
+                text = f"Expert cùng bên bạn: {len(mine_e)} người · {hot} đang lời, {cold} đang lỗ (30 ngày)"
+                out.append(_signal("⚪", text, "expert_same_side_form", count=len(mine_e), hot=hot, cold=cold))
         # 7. public tickets vs money
         p = pub.get((gid, market, side))
         if p is not None and not pd.isna(p.tickets_pct) and not pd.isna(p.money_pct):
             gap = p.money_pct - p.tickets_pct
             tone = "🟢" if gap >= 10 else "🔴" if gap <= -10 else "⚪"
             what = "tiền lớn nghiêng về bạn" if gap >= 10 else "tiền lớn ở bên kia" if gap <= -10 else "public"
-            out.append((tone, f"{what[0].upper() + what[1:]}: vé {p.tickets_pct:g}% · tiền {p.money_pct:g}%"))
+            label = what[0].upper() + what[1:]
+            text = f"{label}: vé {p.tickets_pct:g}% · tiền {p.money_pct:g}%"
+            out.append(_signal(tone, text, "public_money", label=label,
+                               tickets=f"{p.tickets_pct:g}%", money=f"{p.money_pct:g}%"))
+        highlighted = {"key_player", "key_player_team_qb", "playoff_hot", "expert_day_cold",
+                       "expert_day_hot", "green_consensus", "trend_radar"}
         rows += [{"game_id": gid, "market": market, "side": side, "order": i, "tone": t, "text": s,
-                  "highlight": s.startswith(("CẦU THỦ CHỦ CHỐT", "PLAYOFF NÓNG", "EXPERT THEO NGÀY",
-                                             "ĐÁM ĐÔNG ĐANG XANH", "TREND RADAR"))}
-                 for i, (t, s) in enumerate(out)]
+                  "signal_kind": kind,
+                  "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                  "highlight": kind in highlighted}
+                 for i, (t, s, kind, args) in enumerate(out)]
     return pd.DataFrame(rows, columns=SIGNAL_COLS)
 
 

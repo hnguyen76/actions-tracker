@@ -187,6 +187,74 @@ test('2H strategy, states and interpolation are complete in all six locales', ()
   assert.doesNotMatch(english, /\b(đội|thua|chờ|kèo|ưu tiên|hiệp|không|theo dõi)\b/i);
 });
 
+test('pick signals, consensus decisions and trend states stay complete and unambiguous', () => {
+  const i18n = createI18n({});
+  const keys = [
+    'Tín hiệu', 'Chưa có tín hiệu', 'Tín hiệu cho bên bạn đặt', 'Tín hiệu trước trận',
+    'Bỏ qua — tín hiệu ngược nhau', 'Không nên dùng Consensus làm tín hiệu riêng lúc này.',
+    'Tín hiệu lịch sử rõ', 'Có lợi, nhưng chưa chắc', 'Chưa thấy lợi thế',
+    'Theo bên đông', 'Đánh ngược', 'Chưa đủ mẫu', 'Tránh',
+    '{count} kèo chỉ có consensus — bỏ qua',
+    '{wins} thắng · {losses} thua trong {count} pick tương tự.',
+    '{wins} thắng · {losses} thua · {pushes} hòa trong {count} pick tương tự.',
+    '↗ Tăng', '↘ Giảm', '→ Ngang', '● Mới', '○ Hết', 'Xếp hạng tín hiệu', '🔥 Tín hiệu',
+    'Đang thắng', 'Đang thua', 'Đang hòa',
+  ];
+  for (const locale of i18n.LOCALES) for (const key of keys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(i18n.dictionaries[locale], key), `${locale}: ${key}`);
+    assert.ok(i18n.dictionaries[locale][key].trim(), `${locale} has an empty translation: ${key}`);
+    if (locale !== 'vi') assert.notEqual(i18n.dictionaries[locale][key], key, `${locale} left ${key} untranslated`);
+  }
+
+  const actionWords = {
+    en: { Theo: 'Follow', Ngược: 'Fade', 'Theo dõi': 'Track' },
+    zh: { Theo: '跟随', Ngược: '反向', 'Theo dõi': '跟踪' },
+    es: { Theo: 'Seguir', Ngược: 'Ir en contra', 'Theo dõi': 'Seguimiento' },
+    hi: { Theo: 'फ़ॉलो', Ngược: 'विपरीत', 'Theo dõi': 'ट्रैक' },
+    ko: { Theo: '따르기', Ngược: '반대', 'Theo dõi': '추적' },
+  };
+  for (const [locale, expected] of Object.entries(actionWords)) {
+    i18n.setLocale(locale);
+    for (const [source, translated] of Object.entries(expected)) assert.equal(i18n.text(source), translated);
+  }
+
+  i18n.setLocale('en');
+  assert.equal(i18n.text('Expert'), 'Experts');
+  assert.equal(i18n.text('Experts'), 'Experts', 'an already translated label must not grow another suffix');
+  assert.equal(i18n.text('3 kèo chỉ có consensus — bỏ qua'), '3 consensus-only picks — skip');
+  assert.equal(i18n.text('12 thắng · 4 thua · 2 hòa trong 18 pick tương tự.'),
+    '12 wins · 4 losses · 2 pushes in 18 similar picks.');
+});
+
+test('structured pregame-signal templates exist in every locale and interpolate cleanly', () => {
+  const i18n = createI18n({});
+  const keys = [
+    'Đúng số then chốt {number} — dễ hòa (push)',
+    '{period} · pick tương đương {bucket}%: {games} trận · {wins} thắng · {losses} thua',
+    'Lịch sử mùa NFL/NCAAF ({period}, pick_count) · {bucket}%: {games} trận · {wins} thắng · {losses} thua',
+    'PLAYOFF NÓNG · Đội bạn {mine_abbr} {mine_record} · {mine_place}{mine_chance} | Đối thủ {opponent_abbr} {opponent_record} · {opponent_place}{opponent_chance}',
+    'EXPERT THEO NGÀY · {name} đang thua {streak} liên tiếp · lịch sử {rate} (n={sample})',
+    'ĐÁM ĐÔNG ĐANG XANH · {bucket}% expert cùng phía · {wins}-{losses} · Win {rate} · ROI {roi}',
+    'TREND RADAR · {group} {record} · ROI {roi}{prior}{change}{freshness} · {verdict}',
+    'Dự báo cover {pick}{line}: {chance} ({count} kèo tương tự) — chưa kiểm chứng',
+    'Line chạy về phía bạn: mở {opened} → nay {current}',
+    'Đội bạn nghỉ nhiều hơn: {own} so với {opponent} ngày',
+    'CẦU THỦ CHỦ CHỐT · {label}: {detail}',
+    'Expert cùng bên bạn: {count} người · {hot} đang lời, {cold} đang lỗ (30 ngày)',
+    '{label}: vé {tickets} · tiền {money}',
+  ];
+  for (const locale of i18n.LOCALES) for (const key of keys) {
+    assert.ok(Object.hasOwn(i18n.dictionaries[locale], key), `${locale}: ${key}`);
+  }
+  i18n.setLocale('en');
+  const rendered = i18n.text('Line chạy về phía bạn: mở {opened} → nay {current}',
+    { opened: '+4.5', current: '+3.5' });
+  assert.equal(rendered, 'Line moved toward your side: opened +4.5 → now +3.5');
+  assert.equal(i18n.text('Đội bạn sau tuần nghỉ ({own} ngày, đối thủ {opponent})',
+    { own: 14, opponent: 7 }), 'Your team is coming off a bye (14 days, opponent 7)');
+  assert.equal(i18n.text('ngoài field'), 'outside the playoff field');
+});
+
 test('translateDOM also localizes unmarked static and live text without touching skipped content', () => {
   const { root } = environment('en');
   const plainParent = { closest: () => null };
@@ -272,14 +340,14 @@ test('locale changes translate in place, preserve sources and accept later exter
   assert.equal(textNode.nodeValue, 'Upcoming picks');
   assert.equal(aria.attrs['aria-label'], 'Open filters');
   assert.equal(i18n.setLocale('zh'), true);
-  assert.equal(textNode.nodeValue, '即将开始');
+  assert.equal(textNode.nodeValue, '即将开始的投注');
   assert.equal(aria.attrs['aria-label'], '打开筛选');
   assert.equal(i18n.setLocale('vi'), true);
   assert.equal(textNode.nodeValue, 'Kèo sắp tới');
   assert.equal(aria.attrs['aria-label'], 'Mở bộ lọc');
   assert.equal(root.location.reloads, 0);
   assert.deepEqual(events.map(({ event }) => event.detail.locale), ['en', 'zh', 'vi']);
-  assert.deepEqual(events.map(({ text }) => text), ['Upcoming picks', '即将开始', 'Kèo sắp tới'],
+  assert.deepEqual(events.map(({ text }) => text), ['Upcoming picks', '即将开始的投注', 'Kèo sắp tới'],
     'localechange fires synchronously after the DOM is translated');
   assert.equal(values.get('actions-language'), 'vi');
 
@@ -438,4 +506,24 @@ test('observe watches dynamic data-label changes', () => {
   const observer = createI18n(root).observe();
   assert.ok(options.attributeFilter.includes('data-label'), 'data-label must trigger translation');
   observer.disconnect();
+});
+
+test('past summaries translate an empty nested record in every non-Vietnamese locale', () => {
+  const source = fs.readFileSync(INDEX_PATH, 'utf8');
+  assert.match(source, /tr\("Kết quả theo bên đông: \{record\}"[\s\S]*?tr\("Chưa có dữ liệu"\)/);
+  assert.match(source, /tr\("Kết quả đánh ngược bên đông: \{record\}"[\s\S]*?tr\("Chưa có dữ liệu"\)/);
+
+  const expected = {
+    en: 'Follow-majority result: No data yet',
+    zh: '跟随多数结果：暂无数据',
+    es: 'Resultado siguiendo a la mayoría: Aún no hay datos',
+    hi: 'बहुमत फ़ॉलो नतीजा: अभी डेटा नहीं है',
+    ko: '다수 따르기 결과: 아직 데이터 없음',
+  };
+  for (const [locale, value] of Object.entries(expected)) {
+    const { root } = environment(locale);
+    const i18n = createI18n(root);
+    const record = i18n.text('Chưa có dữ liệu');
+    assert.equal(i18n.text('Kết quả theo bên đông: {record}', { record }), value);
+  }
 });
