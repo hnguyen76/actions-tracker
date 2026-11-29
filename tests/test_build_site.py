@@ -71,19 +71,38 @@ def test_language_selector_supports_six_persisted_locales(tmp_path):
     assert ".language-picker" in css and "appearance: none" in css
 
 
-def test_second_half_tab_sits_after_upcoming_and_uses_espn_odds(tmp_path):
-    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    script = (out.parent / "second-half.js").read_text("utf-8")
+    css = (out.parent / "dashboard.css").read_text("utf-8")
     assert html.index('data-tab="upcoming"') < html.index('data-tab="second-half"') < html.index('data-tab="rules"')
     assert html.index('data-go="upcoming"') < html.index('data-go="second-half"') < html.index('data-go="past"')
     assert 'data-go="inplay"' not in html
     assert 'id="second-half-list"' in html and "2H WagerHub ưu tiên" in html
+    assert 'id="second-half-strategy-summary"' in html and 'T("Second_Half_Strategy")' in html
+    assert 'T("Second_Half_Strategy_Summary")' in html and 'r.scope === "backtest"' in html
+    assert "NFL spread · đội thua ATS 1H bật lại 2H" in html and "ĐẶT 0,5u" in html
+    assert "đội thua ATS 1H" in html and "chọn lại chính đội đó bằng line 2H" in html
+    assert "NBA, NCAAF và Total chỉ theo dõi" in html
+    assert "Spread chọn phía ngược với đội thua ATS" not in html
+    for label in ("CHỜ HALFTIME", "PUSH — KHÔNG KÈO", "BỎ QUA — THIẾU LINE", "THEO DÕI — KHÔNG ĐẶT", "ĐỀ XUẤT 2H"):
+        assert label in html
     assert 'id="second-half-day-summary"' in html and 'id="second-half-all-summary"' in html
     assert 'id="second-half-chart"' in html and 'Win% cộng dồn' in html
-    assert 'T("Second_Half_Plays")' in html and 'T("Second_Half_Summary")' in html
+    assert 'T("Second_Half_Plays")' in html
     assert 'T("Second_Half")' in html and 'game.live_odds' in html
-    assert 'ActionsSecondHalf.firstHalfScore(game, snapshot)' in html and '1H ${num(half[0])}' in html
-    assert 'ActionsSecondHalf.decide(ActionsSecondHalf.withLockedLines(game, snapshot))' in html
-    assert 'ActionsSecondHalf.winChance(p,' in html and 'T("Second_Half_Plays").filter' in html
+    assert 'A.firstHalfScore(game, snapshot)' in html and '1H ${num(half[0])}' in html
+    assert 'A.decide(A.withLockedLines(game, snapshot))' in html
+    assert 'A.winChance(play,' in html and 'T("Second_Half_Plays").filter' in html
+    assert 'rows.filter(({ game }) => A.isHalftime(game)' in html
+    assert 'const pending = liveRows(game);' in html and 'if (pending.length) picks.push(...pending)' in html
+    report = html.split("function secondHalfReport", 1)[1].split("const seasonChartState", 1)[0]
+    assert 'league: state.league, market: state.market' in report
+    assert 'const A = window.ActionsSecondHalf, today = etDate(Date.now())' in report
+    assert 'dates.at(-1)' not in report
+    assert 'nfl_spread_ats_rebound_v1' in script and 'action || ""' in script and 'play.recommended' in script
+    assert '.second-half-strategy' in css and '.second-half-pick.recommend' in css
     assert 'const allTracked = currentTab() === "second-half"' in html
 
 

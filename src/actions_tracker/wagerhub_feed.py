@@ -160,8 +160,10 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
     if not records:
         return {"available": 0, "matched": 0, "updated": 0}
     from actions_tracker import live  # local import: live does not depend on this private optional feed
+    from actions_tracker.analysis.second_half import ensure_decision_schema
     live._ensure_half_schemas(conn)
     conn.execute(live.LINE_HISTORY_SCHEMA)
+    ensure_decision_schema(conn)
     games = [dict(row) for row in conn.execute(
         "SELECT s.game_id,s.captured_at,s.second_spread_away,s.second_spread_home,s.second_total,s.second_source,"
         "g.away_name,g.home_name,g.away_abbr,g.home_abbr FROM second_half_snapshots s "
@@ -202,30 +204,38 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
         total = _number((_best(total_rows) or {}).get("line"))
         if away is None and total is None:
             continue
-        for market, line in (("spread", away), ("total", total)):
-            if line is not None:
-                seen = str(rows[0].get("_captured_at") or now)
-                conn.execute("INSERT OR IGNORE INTO second_half_line_history(game_id,market,line,seen_at) VALUES (?,?,?,?)",
-                             (game_id, market, line, seen))
-        # The first direct WagerHub sighting replaces a fallback source. Later moves are retained in history,
-        # while the originally announced WagerHub line remains locked for grading.
+        # A collector may run every few seconds against the same private snapshot. Record only a genuine
+        # numeric move; a repeated timestamp/line must never become a false Telegram line-change alert.
+        seen = str(rows[0].get("_captured_at") or now)
+        live._record_line_history(conn, game_id, seen, {"away": away, "home": home, "total": total})
+        # A materialized decision is immutable. WagerHub movement is still retained above, but it cannot
+        # replace the line/source used by a recommendation that was already created or announced.
+        decided = {str(r[0]) for r in conn.execute(
+            "SELECT market FROM second_half_decisions WHERE game_id=?", (game_id,))}
+        allow_spread, allow_total = "spread" not in decided, "total" not in decided
         if game.get("second_source") != "WagerHub":
-            conn.execute("UPDATE second_half_snapshots SET captured_at=?,second_spread_away=COALESCE(?,second_spread_away),"
-                         "second_spread_home=COALESCE(?,second_spread_home),second_total=COALESCE(?,second_total),"
-                         "second_source='WagerHub' WHERE game_id=?", (now, away, home, total, game_id))
-            updated += 1
+            use_away, use_home = (away, home) if allow_spread else (None, None)
+            use_total = total if allow_total else None
         else:
-            # WagerHub may publish spread and total a few seconds apart. Fill a market that was missing on the
-            # first sighting, but never replace the already-announced line (moves stay in line history).
-            fill_away = away if game.get("second_spread_away") is None else None
-            fill_home = home if game.get("second_spread_home") is None else None
-            fill_total = total if game.get("second_total") is None else None
-            if any(value is not None for value in (fill_away, fill_home, fill_total)):
-                conn.execute("UPDATE second_half_snapshots SET captured_at=?,"
-                             "second_spread_away=COALESCE(second_spread_away,?),"
-                             "second_spread_home=COALESCE(second_spread_home,?),"
-                             "second_total=COALESCE(second_total,?) WHERE game_id=?",
-                             (now, fill_away, fill_home, fill_total, game_id))
-                updated += 1
+            # WagerHub may publish spread and total a few seconds apart. Fill a missing market, but never move
+            # even an undecided line already locked from the first direct WagerHub sighting.
+            use_away = away if allow_spread and game.get("second_spread_away") is None else None
+            use_home = home if allow_spread and game.get("second_spread_home") is None else None
+            use_total = total if allow_total and game.get("second_total") is None else None
+        if any(value is not None for value in (use_away, use_home, use_total)):
+            old_spread = game.get("second_spread_away") is not None or game.get("second_spread_home") is not None
+            retained_spread = old_spread and (not allow_spread or use_away is None or use_home is None)
+            retained_total = game.get("second_total") is not None and (not allow_total or use_total is None)
+            old_source = str(game.get("second_source") or "").strip()
+            retained = retained_spread or retained_total
+            source = (old_source if retained and "WagerHub" in old_source
+                      else f"WagerHub + {old_source}" if retained and old_source else "WagerHub")
+            conn.execute(
+                "UPDATE second_half_snapshots SET captured_at=?,"
+                "second_spread_away=COALESCE(?,second_spread_away),"
+                "second_spread_home=COALESCE(?,second_spread_home),"
+                "second_total=COALESCE(?,second_total),second_source=? WHERE game_id=?",
+                (now, use_away, use_home, use_total, source, game_id))
+            updated += 1
     conn.commit()
     return {"available": len(records), "matched": len(grouped), "updated": updated}

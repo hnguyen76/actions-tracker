@@ -16,11 +16,60 @@ const halftime = (extra = {}) => ({
   ...extra,
 });
 
-test('2H rule takes the first-half ATS loser and reverses an Under to Over', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(api.decide(halftime()))), {
+test('2H spread backs the same first-half ATS loser again; total reverses Under to Over', () => {
+  const result = api.decide(halftime());
+  assert.equal(result.spread.side, 'away');
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
     spread: { side: 'away', line: 3.5, first_line: 5.5 }, total: { side: 'over', line: 109.5 },
     first_points: 93, first_total: 101.5, first_result: 'under', first_spread_result: 'away_loss', implied: false,
   });
+});
+
+test('active strategy normalizes backend metadata and allows NFL spread only', () => {
+  const strategy = api.activeStrategy({ strategy_id: 'nfl_spread_ats_rebound_v1',
+    effective_from: '2026-11-29T05:00:00.000Z', leagues: '["nfl"]', markets: 'spread', stake_u: 0.5,
+    label: 'NFL spread rebound' });
+  assert.deepEqual(JSON.parse(JSON.stringify(strategy.leagues)), ['nfl']);
+  assert.deepEqual(JSON.parse(JSON.stringify(strategy.markets)), ['spread']);
+  assert.equal(strategy.stake_u, 0.5);
+  assert.equal(api.strategyAllows(strategy, 'nfl', 'spread'), true);
+  assert.equal(api.strategyAllows(strategy, 'nfl', 'total'), false);
+  assert.equal(api.strategyAllows(strategy, 'nba', 'spread'), false);
+  assert.equal(api.strategyAllows(strategy, 'ncaaf', 'spread'), false);
+  assert.equal(api.DEFAULT_STRATEGY.strategy_id, 'nfl_spread_ats_rebound_v1');
+});
+
+test('a recommendation must be an explicit active-strategy bet', () => {
+  const strategy = api.activeStrategy();
+  const play = { strategy_id: strategy.strategy_id, league: 'nfl', market: 'spread', action: 'bet', recommended: true };
+  assert.equal(api.isRecommendation(play, strategy), true);
+  for (const changed of [
+    { action: 'track' }, { recommended: false }, { strategy_id: 'old_strategy' },
+    { league: 'nba' }, { market: 'total' },
+  ]) assert.equal(api.isRecommendation({ ...play, ...changed }, strategy), false, JSON.stringify(changed));
+});
+
+test('report filtering uses the exact selected day and never falls back to an older day', () => {
+  const plays = [
+    { et_date: '2026-11-28', league: 'nfl', market: 'spread' },
+    { et_date: '2026-11-29', league: 'nfl', market: 'spread' },
+    { et_date: '2026-11-29', league: 'nba', market: 'spread' },
+    { et_date: '2026-11-29', league: 'nfl', market: 'total' },
+  ];
+  assert.deepEqual(api.filterPlays(plays, { day: '2026-11-30', league: 'ALL', market: 'ALL' }), []);
+  assert.equal(api.filterPlays(plays, { day: '2026-11-29', league: 'nfl', market: 'spread' }).length, 1);
+  assert.equal(api.filterPlays(plays, { league: 'nfl', market: 'ALL' }).length, 3);
+});
+
+test('a recorded live recommendation takes precedence over a recomputed Q3 decision', () => {
+  const strategy = api.activeStrategy();
+  const game = halftime({ league: 'nfl', detail: '8:00 - 3rd',
+    situation: { period: 3, clock: '8:00', away_period_scores: [21, 21, 3], home_period_scores: [24, 27, 0] } });
+  const pending = [{ strategy_id: strategy.strategy_id, league: 'nfl', market: 'spread', action: 'bet', recommended: true }];
+  assert.equal(api.signalState(game, api.decide(game), pending, strategy, 'spread'), 'live');
+  assert.equal(api.signalState(halftime({ league: 'nfl' }), api.decide(halftime({ league: 'nfl' })), [], strategy, 'spread'), 'recommend');
+  assert.equal(api.signalState(halftime({ league: 'nba' }), api.decide(halftime({ league: 'nba' })), [], strategy, 'spread'), 'track');
+  assert.equal(api.signalState({ ...game, situation: { period: 2, clock: '5:00' } }, null, [], strategy, 'spread'), 'wait');
 });
 
 test('2H total reverses an Over to Under and stays off after a push', () => {

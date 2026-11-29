@@ -1,7 +1,14 @@
 import pandas as pd
 
 from actions_tracker import db, live
-from actions_tracker.analysis.second_half import second_half_plays, second_half_summary
+from actions_tracker.analysis.second_half import (
+    ACTIVE_STRATEGY_ID,
+    LEGACY_STRATEGY_ID,
+    STRATEGY_EFFECTIVE_AT,
+    second_half_plays,
+    second_half_summary,
+    sync_second_half_decisions,
+)
 
 
 def _database(tmp_path):
@@ -32,6 +39,8 @@ def test_second_half_plays_grade_from_saved_half_score_and_final(tmp_path):
     assert game.loc["spread", "score_1h"] == "10-14" and game.loc["spread", "score_2h"] == "20-14"
     assert game.loc["spread", "result"] == "win" and game.loc["spread", "units"] == 10 / 11
     assert game.loc["total", "pick_side"] == "over" and game.loc["total", "result"] == "win"
+    assert set(game.strategy_id) == {LEGACY_STRATEGY_ID}
+    assert set(game.action) == {"track"} and set(game.stake_u) == {0.0}
     pending = plays[plays.game_id == 2]
     assert len(pending) == 1  # 1H total push creates no total play
     assert pending.iloc[0].result == "pending" and pd.isna(pending.iloc[0].score_2h)
@@ -52,3 +61,61 @@ def test_second_half_analysis_empty_without_snapshots(tmp_path):
     conn = db.connect(tmp_path / "empty.db")
     assert second_half_plays(conn).empty
     assert second_half_summary(second_half_plays(conn)).empty
+
+
+def _new_strategy_database(tmp_path):
+    conn = db.connect(tmp_path / "immutable-second-half.db")
+    db.upsert_games(conn, [
+        dict(id=11, league="nfl", start_time="2026-11-29T18:00:00.000Z", away_abbr="NYJ", home_abbr="LAC",
+             away_name="New York Jets", home_name="Los Angeles Chargers", status="complete",
+             away_score=30, home_score=28),
+        dict(id=12, league="nba", start_time="2026-11-29T20:00:00.000Z", away_abbr="BOS", home_abbr="MIA",
+             away_name="Boston Celtics", home_name="Miami Heat"),
+    ], "t")
+    conn.execute(live.SECOND_HALF_SCHEMA)
+    conn.executemany(
+        "INSERT INTO second_half_snapshots(game_id,league,espn_event_id,captured_at,away_score_1h,home_score_1h,"
+        "first_spread_away,first_spread_home,first_total,second_spread_away,second_spread_home,second_total,"
+        "first_source,second_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+            (11, "nfl", "401", STRATEGY_EFFECTIVE_AT, 10, 14, 2.5, -2.5, 27.5, 4.5, -4.5, 24.5,
+             "ESPN", "WagerHub"),
+            (12, "nba", "402", STRATEGY_EFFECTIVE_AT, 50, 55, 3.5, -3.5, 104.5, 4.5, -4.5, 109.5,
+             "ESPN", "WagerHub"),
+        ])
+    conn.commit()
+    return conn
+
+
+def test_new_strategy_recommends_only_nfl_spread_at_half_unit_and_tracks_everything_else(tmp_path):
+    conn = _new_strategy_database(tmp_path)
+    assert sync_second_half_decisions(conn, STRATEGY_EFFECTIVE_AT) == 4
+    decisions = {(r["game_id"], r["market"]): dict(r) for r in conn.execute(
+        "SELECT * FROM second_half_decisions ORDER BY game_id,market")}
+    nfl_spread = decisions[(11, "spread")]
+    assert (nfl_spread["strategy_id"], nfl_spread["action"], nfl_spread["stake_u"]) == (
+        ACTIVE_STRATEGY_ID, "bet", 0.5)
+    assert (nfl_spread["pick_side"], nfl_spread["pick"], nfl_spread["line"]) == ("away", "NYJ", 4.5)
+    for key in ((11, "total"), (12, "spread"), (12, "total")):
+        assert decisions[key]["action"] == "track" and decisions[key]["stake_u"] == 0
+    assert sync_second_half_decisions(conn, "2026-11-29T05:05:00.000Z") == 0
+
+    play = second_half_plays(conn).query("game_id == 11 and market == 'spread'").iloc[0]
+    assert play.action == "bet" and bool(play.recommended) and play.units == 5 / 11
+    summary = second_half_summary(second_half_plays(conn))
+    row = summary.query("scope == 'all' and league == 'nfl' and market == 'spread'").iloc[0]
+    assert row.units == 5 / 11 and row.roi == 10 / 11
+
+
+def test_materialized_decision_never_changes_with_later_snapshot_edits(tmp_path):
+    conn = _new_strategy_database(tmp_path)
+    sync_second_half_decisions(conn, STRATEGY_EFFECTIVE_AT)
+    before = dict(conn.execute("SELECT * FROM second_half_decisions WHERE game_id=11 AND market='spread'").fetchone())
+    conn.execute("UPDATE second_half_snapshots SET away_score_1h=40,home_score_1h=3,first_spread_away=-20,"
+                 "first_spread_home=20,second_spread_away=9.5,second_spread_home=-9.5,second_source='Changed' "
+                 "WHERE game_id=11")
+    conn.commit()
+    assert sync_second_half_decisions(conn, "2026-11-29T05:10:00.000Z") == 0
+    after = dict(conn.execute("SELECT * FROM second_half_decisions WHERE game_id=11 AND market='spread'").fetchone())
+    assert after == before
+    play = second_half_plays(conn).query("game_id == 11 and market == 'spread'").iloc[0]
+    assert (play.pick, play.line, play.score_1h, play.second_source) == ("NYJ", 4.5, "10-14", "WagerHub")

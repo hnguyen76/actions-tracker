@@ -160,6 +160,44 @@ def test_live_command_updates_scores_without_lines_and_rebuilds_site(tmp_path):
     assert c.execute("SELECT state FROM live_scores WHERE game_id = 1").fetchone()[0] == "in"
 
 
+def test_live_command_freezes_after_wagerhub_before_alert_and_build(tmp_path, monkeypatch):
+    from actions_tracker import cli, pregame_archive, wagerhub_feed
+    calls = []
+    db.connect(tmp_path / "order.db").close()
+
+    def collect(*args, **kwargs):
+        calls.append("espn")
+        return {"lines": 0, "priced_of": 0, "live": 0, "final": 0, "scored_of": 0,
+                "halftime_saved": 0}
+
+    monkeypatch.setattr(live, "collect_espn", collect)
+    monkeypatch.setattr(wagerhub_feed, "apply_scores", lambda *a, **k: calls.append("wagerhub") or {
+        "available": 0, "matched": 0, "live": 0, "final": 0})
+    monkeypatch.setattr(cli, "_prepare_second_half_decisions",
+                        lambda *a, **k: calls.append("prepare") or 1)
+    monkeypatch.setattr(cli, "_notify_second_half", lambda *a, **k: calls.append("notify"))
+    monkeypatch.setattr(cli, "build_tables", lambda *a, **k: calls.append("build_tables") or {})
+    monkeypatch.setattr(pregame_archive, "refresh_snapshots", lambda *a, **k: calls.append("refresh"))
+    monkeypatch.setattr(cli, "build_site", lambda *a, **k: calls.append("build_site"))
+
+    assert cli.live_scores(tmp_path / "order.db", tmp_path / "site", ["nfl"], NOW,
+                           telegram=("tok", "chat")) == 0
+    assert calls == ["espn", "wagerhub", "prepare", "notify", "build_tables", "refresh", "build_site"]
+
+
+def test_prepare_second_half_applies_private_board_before_materializing_decision(tmp_path, monkeypatch):
+    from actions_tracker import cli, wagerhub_feed
+    from actions_tracker.analysis import second_half
+    calls = []
+    conn = db.connect(tmp_path / "prepare.db")
+    monkeypatch.setattr(wagerhub_feed, "apply_period_lines", lambda *a, **k: calls.append("period_lines") or {
+        "available": 1, "matched": 1, "updated": 1})
+    monkeypatch.setattr(second_half, "sync_second_half_decisions",
+                        lambda *a, **k: calls.append("sync_decisions") or 1)
+    assert cli._prepare_second_half_decisions(conn, tmp_path / "prepare.db", NOW) == 2
+    assert calls == ["period_lines", "sync_decisions"]
+
+
 def test_live_command_refreshes_playoff_cache_and_builds_even_without_a_live_game(tmp_path, monkeypatch):
     from actions_tracker.cli import live_scores
     from actions_tracker import playoffs

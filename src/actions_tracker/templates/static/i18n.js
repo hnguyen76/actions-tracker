@@ -172,6 +172,49 @@
     "1H ATS thua": ["1H ATS loss", "上半场让分盘输", "Derrota ATS en 1.ª mitad", "पहले हाफ ATS हार", "전반 ATS 패"],
     "ngược 2H": ["fade in 2H", "下半场反向", "ir en contra en 2.ª mitad", "दूसरे हाफ में विपरीत", "후반 반대"],
     "Điểm ESPN · half odds ESPN/BetMGM · quyết định lúc halftime": ["ESPN score · ESPN/BetMGM half odds · decision at halftime", "ESPN 比分 · ESPN/BetMGM 半场赔率 · 中场休息时决策", "Marcador ESPN · cuotas de mitad ESPN/BetMGM · decisión al descanso", "ESPN स्कोर · ESPN/BetMGM हाफ ऑड्स · हाफटाइम पर निर्णय", "ESPN 점수 · ESPN/BetMGM 하프 배당 · 하프타임에 결정"],
+    "MẶC ĐỊNH": ["DEFAULT", "默认", "PREDETERMINADA", "डिफ़ॉल्ट", "기본"],
+    "Chiến lược đang dùng": ["Active strategy", "当前策略", "Estrategia activa", "सक्रिय रणनीति", "현재 전략"],
+    "NFL spread · đội thua ATS 1H bật lại 2H": ["NFL spread · back the 1H ATS loser again in 2H", "NFL 让分 · 下半场继续支持上半场 ATS 输盘球队", "Spread NFL · volver a apoyar en 2.ª mitad al equipo que perdió ATS en la 1.ª", "NFL स्प्रेड · पहले हाफ ATS हारने वाली टीम को दूसरे हाफ में फिर लें", "NFL 스프레드 · 전반 ATS 패배 팀을 후반에 다시 선택"],
+    "ĐẶT {stake}u": ["BET {stake}u", "投注 {stake}u", "APOSTAR {stake}u", "{stake}u बेट", "{stake}u 베팅"],
+    "ĐỀ XUẤT 2H · ĐẶT {stake}u": ["2H RECOMMENDATION · BET {stake}u", "下半场推荐 · 投注 {stake}u", "RECOMENDACIÓN 2H · APOSTAR {stake}u", "2H सुझाव · {stake}u बेट", "후반 추천 · {stake}u 베팅"],
+    "Áp dụng từ {date} · chỉ NFL Spread": ["Effective {date} · NFL spread only", "自 {date} 起生效 · 仅限 NFL 让分", "En vigor desde {date} · solo spread NFL", "{date} से लागू · केवल NFL स्प्रेड", "{date}부터 적용 · NFL 스프레드만"],
+    "Backtest": ["Backtest", "回测", "Backtest", "बैकटेस्ट", "백테스트"],
+    "Theo dõi thực tế": ["Forward tracking", "实盘跟踪", "Seguimiento en vivo", "फ़ॉरवर्ड ट्रैकिंग", "실전 추적"],
+    "Spread: đội thua ATS 1H": ["Spread: the team that lost 1H ATS", "让分：上半场 ATS 输盘球队", "Spread: el equipo que perdió ATS en la 1.ª mitad", "स्प्रेड: पहले हाफ ATS हारने वाली टीम", "스프레드: 전반 ATS 패배 팀"],
+    "→ chọn lại chính đội đó bằng line 2H": ["→ back that same team again at the 2H line", "→ 按下半场盘口继续选择同一球队", "→ volver a elegir ese mismo equipo con la línea de 2.ª mitad", "→ उसी टीम को दूसरे हाफ की लाइन पर फिर चुनें", "→ 같은 팀을 후반 라인으로 다시 선택"],
+    "Total: 1H Under → 2H Over; 1H Over → 2H Under.": ["Total: 1H Under → 2H Over; 1H Over → 2H Under.", "总分：上半场小分 → 下半场大分；上半场大分 → 下半场小分。", "Total: Under en 1.ª → Over en 2.ª; Over en 1.ª → Under en 2.ª.", "टोटल: पहला हाफ अंडर → दूसरा हाफ ओवर; पहला हाफ ओवर → दूसरा हाफ अंडर।", "토탈: 전반 언더 → 후반 오버; 전반 오버 → 후반 언더."],
+    "NBA, NCAAF và Total chỉ theo dõi, không tính là kèo đề xuất. Push hoặc thiếu line 1H/2H thật → không có kèo.": ["NBA, NCAAF and totals are tracking-only, not recommended bets. A push or missing real 1H/2H line means no bet.", "NBA、NCAAF 和总分仅供跟踪，不属于推荐投注。走盘或缺少真实上下半场盘口时不投注。", "NBA, NCAAF y los totales son solo de seguimiento, no apuestas recomendadas. Si hay push o falta una línea real de 1.ª/2.ª mitad, no hay apuesta.", "NBA, NCAAF और टोटल केवल ट्रैकिंग के लिए हैं, सुझाए गए बेट नहीं। पुश या असली 1H/2H लाइन न हो तो कोई बेट नहीं।", "NBA, NCAAF 및 토탈은 추적 전용이며 추천 베팅이 아닙니다. 푸시이거나 실제 전·후반 라인이 없으면 베팅하지 않습니다."],
+    "Quy tắc hiệp hai": ["Second-half rules", "下半场规则", "Reglas de la segunda mitad", "दूसरे हाफ के नियम", "후반 규칙"],
+    "Kết quả phương pháp hiệp hai": ["Second-half strategy results", "下半场策略结果", "Resultados de la estrategia de segunda mitad", "दूसरे हाफ की रणनीति के नतीजे", "후반 전략 결과"],
+    "Kèo đề xuất hôm nay": ["Today's recommended bets", "今日推荐投注", "Apuestas recomendadas de hoy", "आज के सुझाए गए बेट", "오늘의 추천 베팅"],
+    "Chỉ NFL Spread thuộc chiến lược mặc định mới là kèo đề xuất 0,5u.": ["Only NFL spreads in the default strategy are 0.5u recommended bets.", "只有默认策略中的 NFL 让分属于 0.5u 推荐投注。", "Solo los spreads NFL de la estrategia predeterminada son apuestas recomendadas de 0,5u.", "डिफ़ॉल्ट रणनीति के केवल NFL स्प्रेड 0.5u सुझाए गए बेट हैं।", "기본 전략의 NFL 스프레드만 0.5u 추천 베팅입니다."],
+    "Spread chọn lại chính đội thua ATS hiệp một bằng line 2H thật. Total, NBA và NCAAF chỉ theo dõi nghiên cứu.": ["The spread backs the same team that lost first-half ATS, using a real 2H line. Totals, NBA and NCAAF are research-only.", "让分按真实下半场盘口继续选择上半场 ATS 输盘的同一球队。总分、NBA 和 NCAAF 仅供研究跟踪。", "El spread vuelve a elegir al mismo equipo que perdió ATS en la primera mitad, con una línea 2H real. Totales, NBA y NCAAF son solo de estudio.", "स्प्रेड में पहले हाफ ATS हारने वाली उसी टीम को असली 2H लाइन पर फिर लिया जाता है। टोटल, NBA और NCAAF केवल शोध ट्रैकिंग हैं।", "스프레드는 실제 후반 라인으로 전반 ATS 패배 팀을 다시 선택합니다. 토탈, NBA, NCAAF는 연구용 추적만 합니다."],
+    "{live} live · {halftime} halftime · {recommendations} kèo đề xuất": ["{live} live · {halftime} at halftime · {recommendations} recommended bets", "{live} 场进行中 · {halftime} 场中场 · {recommendations} 个推荐投注", "{live} en vivo · {halftime} al descanso · {recommendations} apuestas recomendadas", "{live} लाइव · {halftime} हाफटाइम · {recommendations} सुझाए गए बेट", "라이브 {live}경기 · 하프타임 {halftime}경기 · 추천 {recommendations}개"],
+    "Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng": ["ESPN/WagerHub score · WagerHub 2H preferred · ESPN/BetMGM fallback", "ESPN/WagerHub 比分 · 下半场优先 WagerHub · ESPN/BetMGM 备用", "Marcador ESPN/WagerHub · prioridad WagerHub 2H · respaldo ESPN/BetMGM", "ESPN/WagerHub स्कोर · 2H के लिए WagerHub प्राथमिक · ESPN/BetMGM बैकअप", "ESPN/WagerHub 점수 · 후반 WagerHub 우선 · ESPN/BetMGM 대체"],
+    "Chưa có trận live": ["No live games", "暂无进行中的比赛", "No hay partidos en vivo", "कोई लाइव मैच नहीं", "라이브 경기 없음"],
+    "ĐANG THEO DÕI": ["TRACKING LIVE", "实时跟踪", "SEGUIMIENTO EN VIVO", "लाइव ट्रैकिंग", "실시간 추적"],
+    "THEO DÕI — KHÔNG ĐẶT": ["TRACK ONLY — NO BET", "仅跟踪 — 不投注", "SOLO SEGUIMIENTO — NO APOSTAR", "केवल ट्रैक — बेट नहीं", "추적만 — 베팅 안 함"],
+    "{pct}% thắng": ["{pct}% win probability", "{pct}% 胜率", "{pct}% de probabilidad de ganar", "{pct}% जीत की संभावना", "승리 확률 {pct}%"],
+    "Khả năng thắng ước tính": ["Estimated win probability", "预估胜率", "Probabilidad estimada de ganar", "अनुमानित जीत संभावना", "예상 승리 확률"],
+    "Đã khóa lúc halftime · {source}": ["Locked at halftime · {source}", "中场锁定 · {source}", "Bloqueada al descanso · {source}", "हाफटाइम पर लॉक · {source}", "하프타임 고정 · {source}"],
+    "1H {team} {line} thua ATS · {source}": ["1H {team} {line} lost ATS · {source}", "上半场 {team} {line} ATS 输盘 · {source}", "1.ª mitad {team} {line} perdió ATS · {source}", "1H {team} {line} ATS हारा · {source}", "전반 {team} {line} ATS 패 · {source}"],
+    "PUSH — KHÔNG KÈO": ["PUSH — NO BET", "走盘 — 不投注", "PUSH — SIN APUESTA", "पुश — कोई बेट नहीं", "푸시 — 베팅 없음"],
+    "THIẾU LINE": ["MISSING LINE", "缺少盘口", "FALTA LA LÍNEA", "लाइन उपलब्ध नहीं", "라인 없음"],
+    "BỎ QUA — THIẾU LINE": ["SKIP — MISSING LINE", "跳过 — 缺少盘口", "OMITIR — FALTA LA LÍNEA", "छोड़ें — लाइन उपलब्ध नहीं", "건너뛰기 — 라인 없음"],
+    "CHỜ HALFTIME": ["WAITING FOR HALFTIME", "等待中场", "ESPERANDO EL DESCANSO", "हाफटाइम की प्रतीक्षा", "하프타임 대기"],
+    "1H spread push": ["1H spread push", "上半场让分走盘", "Push del spread de 1.ª mitad", "पहले हाफ स्प्रेड पुश", "전반 스프레드 푸시"],
+    "chờ 1H/2H spread": ["waiting for exact 1H/2H spread", "等待真实上下半场让分", "esperando el spread exacto de 1.ª/2.ª mitad", "सटीक 1H/2H स्प्रेड की प्रतीक्षा", "정확한 전·후반 스프레드 대기"],
+    "chờ 1H odds": ["waiting for 1H odds", "等待上半场赔率", "esperando cuotas de 1.ª mitad", "1H ऑड्स की प्रतीक्षा", "전반 배당 대기"],
+    "Không có line 2H thật": ["No real 2H line", "没有真实下半场盘口", "No hay línea 2H real", "असली 2H लाइन नहीं", "실제 후반 라인 없음"],
+    "Không có kèo đề xuất đã khóa": ["No locked recommendation", "没有已锁定的推荐投注", "No hay recomendación bloqueada", "कोई लॉक किया गया सुझाव नहीं", "고정된 추천 없음"],
+    "Chưa có tín hiệu 2H": ["No 2H signal yet", "暂无下半场信号", "Aún no hay señal 2H", "अभी 2H संकेत नहीं", "아직 후반 신호 없음"],
+    "Kèo đề xuất": ["Recommended bets", "推荐投注", "Apuestas recomendadas", "सुझाए गए बेट", "추천 베팅"],
+    "Chưa có kèo đề xuất hôm nay.": ["No recommended bets today.", "今天没有推荐投注。", "No hay apuestas recomendadas hoy.", "आज कोई सुझाया गया बेट नहीं है।", "오늘 추천 베팅이 없습니다."],
+    "Chưa có kèo đề xuất phù hợp bộ lọc.": ["No recommended bets match these filters.", "没有符合筛选条件的推荐投注。", "No hay apuestas recomendadas que coincidan con estos filtros.", "इन फ़िल्टर से मेल खाने वाला कोई सुझाया गया बेट नहीं है।", "필터에 맞는 추천 베팅이 없습니다."],
+    "Hành động": ["Action", "操作", "Acción", "कार्रवाई", "작업"],
+    "Đề xuất · {stake}u": ["Recommended · {stake}u", "推荐 · {stake}u", "Recomendada · {stake}u", "सुझाया गया · {stake}u", "추천 · {stake}u"],
+    "Theo dõi nghiên cứu": ["Research tracking", "研究跟踪", "Seguimiento de estudio", "शोध ट्रैकिंग", "연구 추적"],
+    "2H điểm": ["2H score", "下半场比分", "Marcador 2H", "2H स्कोर", "후반 점수"],
     "Cuối ngày": ["End of day", "当日总结", "Fin del día", "दिन का अंत", "일일 마감"],
     "Cộng dồn": ["Cumulative", "累计", "Acumulado", "संचयी", "누적"],
     "Theo ngày": ["By day", "按天", "Por día", "दिन के अनुसार", "일별"],
@@ -464,23 +507,56 @@
     const target = scope || (root.document && root.document.body);
     const Observer = root.MutationObserver;
     if (!target || typeof Observer !== "function") return { disconnect() {} };
-    const observer = new Observer((mutations) => {
+    const options = { subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ["data-i18n", "data-i18n-aria", "data-i18n-title", "data-i18n-placeholder",
+        "aria-label", "title", "placeholder"] };
+    const pending = new Set();
+    let scheduled = false, stopped = false;
+    const contains = (parent, child) => parent === child
+      || !!(parent && child && typeof parent.contains === "function" && parent.contains(child));
+    const enqueue = (node) => {
+      const next = node && node.nodeType === 3 ? node.parentElement : node;
+      if (!next) return;
+      for (const current of [...pending]) {
+        if (contains(current, next)) return;
+        if (contains(next, current)) pending.delete(current);
+      }
+      pending.add(next);
+    };
+    const schedule = (callback) => {
+      if (typeof root.queueMicrotask === "function") root.queueMicrotask(callback);
+      else if (typeof root.setTimeout === "function") root.setTimeout(callback, 0);
+      else Promise.resolve().then(callback);
+    };
+    let observer;
+    const flush = () => {
+      scheduled = false;
+      if (stopped || !pending.size) return;
+      const roots = [...pending]; pending.clear();
+      // Translating text and accessibility attributes is itself a DOM mutation. Disconnecting here prevents
+      // the observer from recursively scheduling another full translation pass (which previously froze EN).
+      observer.disconnect();
+      try { for (const node of roots) translateDOM(node); }
+      finally { if (!stopped) observer.observe(target, options); }
+    };
+    observer = new Observer((mutations) => {
+      if (stopped) return;
       for (const mutation of mutations) {
-        if (mutation.type === "attributes") translateDOM(mutation.target);
-        if (mutation.type === "characterData" && mutation.target && mutation.target.parentElement) {
-          translateDOM(mutation.target.parentElement);
-        }
+        if (["attributes", "characterData"].includes(mutation.type)) enqueue(mutation.target);
+        if (mutation.type === "childList" && mutation.target) enqueue(mutation.target);
         for (const node of mutation.addedNodes || []) {
-          if (node && node.nodeType === 1) translateDOM(node);
-          else if (node && node.parentElement) translateDOM(node.parentElement);
+          if (!mutation.target) enqueue(node);
         }
       }
+      if (pending.size && !scheduled) { scheduled = true; schedule(flush); }
     });
-    observer.observe(target, { subtree: true, childList: true, characterData: true, attributes: true,
-      attributeFilter: ["data-i18n", "data-i18n-aria", "data-i18n-title", "data-i18n-placeholder",
-        "aria-label", "title", "placeholder"] });
+    // Translate the existing page before observing so the initial locale change cannot feed the observer.
     translateDOM(target);
-    return observer;
+    observer.observe(target, options);
+    return {
+      disconnect() { stopped = true; pending.clear(); observer.disconnect(); },
+      takeRecords() { return typeof observer.takeRecords === "function" ? observer.takeRecords() : []; },
+    };
   }
 
   applyLang();

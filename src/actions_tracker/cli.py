@@ -248,6 +248,28 @@ def _ungraded_past_games(conn, league: str, now: str) -> int:
         (league, _shift(now, hours=-SCORE_DELAY_H), _shift(now, days=-SCORE_WINDOW_D))).fetchone()[0]
 
 
+def _prepare_second_half_decisions(conn, db_path: Path, now: str) -> int:
+    """Apply the private exact 2H board first, then freeze any newly eligible decisions."""
+    changed = 0
+    try:
+        from actions_tracker.wagerhub_feed import apply_period_lines
+        result = apply_period_lines(conn, Path(db_path).parent.parent, now)
+        if result["available"]:
+            print(f"[WagerHub] 2H: match {result['matched']}/{result['available']}, luu {result['updated']} game")
+        changed += result["updated"]
+    except Exception as e:  # noqa: BLE001 - private source must never stop ESPN/BetMGM fallback
+        print(f"[WagerHub] 2H: loi {type(e).__name__}; giu line fallback.")
+    try:
+        from actions_tracker.analysis.second_half import sync_second_half_decisions
+        frozen = sync_second_half_decisions(conn, now)
+        if frozen:
+            print(f"[2H] khoa {frozen} decision.")
+        changed += frozen
+    except Exception as e:  # noqa: BLE001 - keep scores/site available if one decision is malformed
+        print(f"[2H] loi khoa decision: {type(e).__name__}.")
+    return changed
+
+
 def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fetcher, now: str,
         odds_api=None, budget: bool = False, telegram: tuple | None = None, news_fetcher=None,
         live_get=None, samples: bool = False, soccer: bool = False) -> int:
@@ -322,6 +344,7 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
         except (PlayoffError, requests.RequestException, ValueError, KeyError) as e:
             print(f"ESPN standings/playoff chua cap nhat duoc: {e}; dung cache hien co.")
 
+    _prepare_second_half_decisions(conn, db_path, now)
     tables = build_tables(conn, now, Path(db_path).parent / "history")
     if news_fetcher is not None:
         from actions_tracker.sports_news import load_sports_news, refresh_sports_news
@@ -471,17 +494,16 @@ def live_scores(db_path: Path, site_dir: Path, leagues: list[str], now: str, get
     # The owner's fresh private WagerHub feed is authoritative only for an exact away@home match.
     # It runs after ESPN so verified book scores win; ESPN remains the fallback for all other games.
     try:
-        from actions_tracker.wagerhub_feed import apply_period_lines, apply_scores
+        from actions_tracker.wagerhub_feed import apply_scores
         wh = apply_scores(conn, Path(db_path).parent.parent, now)
         if wh["available"]:
             print(f"[WagerHub] diem: match {wh['matched']}/{wh['available']}, live {wh['live']}, final {wh['final']}")
         changed += wh["matched"]
-        wh_half = apply_period_lines(conn, Path(db_path).parent.parent, now)
-        if wh_half["available"]:
-            print(f"[WagerHub] 2H: match {wh_half['matched']}/{wh_half['available']}, luu {wh_half['updated']} game")
-        changed += wh_half["updated"]
     except Exception as e:  # noqa: BLE001 - private source must never stop ESPN fallback
         print(f"[WagerHub] diem: loi {type(e).__name__}; giu ESPN.")
+    # Freeze a decision only after the direct 2H board has had a chance to replace the fallback line.
+    # This is also what makes a newly eligible decision rebuild the page even when the score did not change.
+    changed += _prepare_second_half_decisions(conn, db_path, now)
     if soccer_get is not None:  # ESPN soccer: scores, finals and the 2H lines locked at halftime
         from actions_tracker import soccer as soccer_mod
         try:
