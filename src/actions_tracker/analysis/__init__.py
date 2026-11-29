@@ -27,6 +27,7 @@ from actions_tracker.soccer import second_half_table as soccer_second_half
 from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision_method_plays, my_method_plays,
                                                 my_method_summary, season_plays, season_sensitivity, season_summary)
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
+from actions_tracker.analysis.owner_bets import owner_bets
 from actions_tracker.analysis.form import expert_form, expert_form_now
 from actions_tracker.analysis.experts import expert_clv, expert_habits, expert_summary, leaderboard
 from actions_tracker.analysis.trend import weekly_trend
@@ -74,6 +75,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     sp = season_plays(sides, mm, game_info)
     hs = history_summary(hp)
     rp = rule_plays(conn)
+    ob = owner_bets(conn, history_dir.parent / "owner_bets.json" if history_dir is not None else None)
     rs = rule_summary(rp)
     up = add_season(upcoming(cg, cs, now), hs)
     board = upcoming_board(picks, now)
@@ -119,6 +121,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Forecast_Backtest": fc.walk_forward(sp),
         "Forecast_Cells": fc.cells(sp),
         "Rule_Plays": rp,
+        "Owner_Bets": ob,
         "Scores": scores,
         "Weather": weather_table(conn, now),
         "Live_Games": live_games_table(conn, now),
@@ -133,7 +136,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Second_Half_Summary": second_half_summary(half_plays),
         "Second_Half_Strategy": second_half_strategy(),
         "Second_Half_Strategy_Summary": second_half_strategy_summary(half_plays),
-        "In_Play": in_play(scores, dm, rp),
+        "In_Play": in_play(scores, dm, rp, ob),
         "History_Plays": hp,
         "History_Summary": hs,
         "History_Weekly": history_weekly(hp),

@@ -74,6 +74,8 @@
     "Ngược": ["Fade", "反向", "Ir en contra", "विपरीत", "반대"],
     "Theo dõi": ["Track", "观察", "Observar", "नज़र रखें", "관찰"],
     "Cách của bạn": ["Your method", "你的策略", "Tu método", "आपकी रणनीति", "내 전략"],
+    "Bet của bạn": ["Your bet", "你的投注", "Tu apuesta", "आपकी बेट", "내 베팅"],
+    "Line pregame cố định": ["Fixed pregame line", "固定赛前盘口", "Línea pregame fija", "फिक्स्ड प्रीगेम लाइन", "고정 프리게임 라인"],
     "Theo bên đông": ["Follow the majority", "跟随多数", "Seguir a la mayoría", "बहुमत को फ़ॉलो करें", "다수 따르기"],
     "Đánh ngược": ["Fade the majority", "反向多数", "Ir contra la mayoría", "बहुमत के विरुद्ध", "다수 반대"],
     "Chưa đủ mẫu": ["Not enough data", "样本不足", "Muestra insuficiente", "पर्याप्त नमूना नहीं", "표본 부족"],

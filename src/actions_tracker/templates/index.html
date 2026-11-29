@@ -2001,8 +2001,16 @@ const DATA = /*__DATA__*/null;
     detailBlock("Playoff", playoffContextCell(r)),
     detailBlock("Comment của expert", expertCommentsCell(r)), detailBlock("Chuyên gia chọn spread", atsPicksCell(r)),
     detailBlock("Thời tiết (giờ đá)", weatherCell(r)));
+  const isOwnerBet = (r) => r && r.source === "Bet của bạn";
+  const ownerBetLineLabel = (r) => {
+    const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
+      : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
+    return `${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
+  };
   const liveDecisionDetail = (r) => {
     const detail = decisionDetail(r);
+    const owner = (r.plays || [r]).find(isOwnerBet);
+    if (owner) detail.prepend(detailBlock("Bet của bạn", `${ownerBetLineLabel(owner)} · Line pregame cố định`));
     detail.append(detailBlock("Chuyên gia chọn winner", mediaPicksCell(Object.assign({}, r, { market: "spread", total_votes: 99 }))));
     return detail;
   };
@@ -2077,6 +2085,21 @@ const DATA = /*__DATA__*/null;
       detailBlock("Chuyên gia chọn spread", archivedATS(d.ats)),
       detailBlock("Thời tiết giờ đá", archivedWeather(d.weather)),
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
+  }
+  function ownerBetSnapshotDetail(r) {
+    const saved = pregameSnapshot(r), d = saved && saved.data || {};
+    const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
+      : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
+    const comparison = `Bạn đặt ${r.pick}${line} · Line pregame cố định · kết quả: ${resultLabel(r.result)}`;
+    const blocks = [detailBlock("Pregame → kết quả", comparison)];
+    if (!saved) blocks.push(detailBlock("Thông tin trước trận", "Game này chưa có snapshot trước trận."));
+    else blocks.push(
+      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${x.text || "–"}`)),
+      detailBlock("Tin tức trước trận", archivedNews(d.news)),
+      detailBlock("Chuyên gia chọn spread", archivedATS(d.ats)),
+      detailBlock("Thời tiết giờ đá", archivedWeather(d.weather)),
+      detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
+    return el("div", { class: "detail-grid" }, ...blocks);
   }
   const ACTION = {
     bet: { label: "Đặt", cls: "win" }, mine: { label: "Cách của bạn", cls: "info" }, paper: { label: "Theo dõi — chưa đặt tiền", cls: "info" },
@@ -2197,7 +2220,7 @@ const DATA = /*__DATA__*/null;
   const livePlayLabel = (r) => {
     const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
       : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
-    return `${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
+    return `${isOwnerBet(r) ? "Bet của bạn · " : ""}${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
   };
   const livePlayBadges = (r) => el("span", { class: "live-summary-bets" },
     ...(r.plays || [r]).map((play) => el("span", {
@@ -2287,7 +2310,7 @@ const DATA = /*__DATA__*/null;
         el("span", { class: "live-summary-score" }, scoreText, el("small", { text: clock })),
         el("span", { class: "live-summary-bets" }, ...plays.map((p) => el("span", {
           class: `live-summary-bet ${p.now || "push"}`,
-          text: `${MARKET_LABEL[p.market] || p.market} · ${p.pick}${fmtLine(p)} · ${liveBetStatusText(p, score)}`,
+          text: `${isOwnerBet(p) ? "Bet của bạn · " : ""}${MARKET_LABEL[p.market] || p.market} · ${p.pick}${fmtLine(p)} · ${liveBetStatusText(p, score)}`,
         })))));
     }
     const heightDelta = box.offsetHeight - oldHeight;
@@ -2297,7 +2320,7 @@ const DATA = /*__DATA__*/null;
   const todayResultOpen = new Set();
   function todayResultsCard() {
     const today = etDate(Date.now());
-    const methodRows = T("Decision_Method");
+    const methodRows = [...T("Decision_Method"), ...T("Owner_Bets")];
     // Daily results are a complete ledger, not a filtered analysis table. A global NBA/NFL/Total filter
     // previously hid every graded NCAAF spread and made this card look broken even though the data existed.
     const rows = methodRows.filter((r) => r.et_date === today && r.status === "graded"
@@ -2338,9 +2361,14 @@ const DATA = /*__DATA__*/null;
         game_id: r.game_id, league: r.league, away_abbr: away, home_abbr: home, away_name: away, home_name: home }]);
       else scoreHost.append(el("div", { class: "empty", text: "Chưa có box score." }));
       body.append(scoreHost);
-      for (const p of plays) body.append(el("section", { class: "today-result-market" },
-        el("h3", {}, `${MARKET_LABEL[p.market] || p.market} · đặt ${p.pick}${fmtLine(p.line, p.market)} · ${num(p.stake_u || 1, 1)}u · ${p.method === "follow" ? "theo" : "ngược"} đám đông`,
-          resultPill(p.result)), methodSnapshotDetail(p)));
+      for (const p of plays) {
+        const owner = isOwnerBet(p);
+        const title = owner
+          ? `${MARKET_LABEL[p.market] || p.market} · đặt ${p.pick}${fmtLine(p.line, p.market)} · Bet của bạn · Line pregame cố định`
+          : `${MARKET_LABEL[p.market] || p.market} · đặt ${p.pick}${fmtLine(p.line, p.market)} · ${num(p.stake_u || 1, 1)}u · ${p.method === "follow" ? "theo" : "ngược"} đám đông`;
+        body.append(el("section", { class: "today-result-market" },
+          el("h3", {}, title, resultPill(p.result)), owner ? ownerBetSnapshotDetail(p) : methodSnapshotDetail(p)));
+      }
       details.append(body);
       details.addEventListener("toggle", () => details.open ? todayResultOpen.add(key) : todayResultOpen.delete(key));
       host.append(details);
@@ -4208,16 +4236,21 @@ const DATA = /*__DATA__*/null;
   function liveInPlayRows() {
     const key = (r) => `${Number(r.game_id)}|${r.market || "spread"}`;
     const plays = new Map();
-    // Every tracked live pick gets a score/graphic. Prefer the owner's method when two rules describe
-    // the same game + market, but never hide a live game merely because its source label is another rule.
-    for (const r of T("In_Play")) {
+    const priority = (r) => isOwnerBet(r) ? 3 : r.source === "Cách của bạn" ? 2 : 1;
+    const put = (r) => {
       const k = key(r), old = plays.get(k);
-      if (!old || r.source === "Cách của bạn") plays.set(k, r);
-    }
+      if (!old || priority(r) > priority(old)) plays.set(k, r);
+    };
+    // Every tracked live pick gets a score/graphic. A fixed owner ticket always wins a duplicate
+    // game + market key, followed by the dashboard method, then research rules.
+    for (const r of T("In_Play")) put(r);
     for (const r of T("Decision_Method")) {
-      if (r.status === "graded") { plays.delete(key(r)); continue; }
+      if (r.status === "graded") {
+        if (plays.get(key(r))?.source === "Cách của bạn") plays.delete(key(r));
+        continue;
+      }
       if (Date.parse(r.start_time) > Date.now()) continue;
-      plays.set(key(r), { ...r, source: "Cách của bạn", crowd: `${r.crowd} ${r.votes}/${r.total_votes}` });
+      put({ ...r, source: "Cách của bạn", crowd: `${r.crowd} ${r.votes}/${r.total_votes}` });
     }
     for (const r of T("Upcoming")) {
       if (Date.parse(r.start_time) > Date.now() || plays.has(key(r))) continue;

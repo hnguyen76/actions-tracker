@@ -1,0 +1,12 @@
+{
+  "bets": [
+    {
+      "game_id": 290997,
+      "market": "total",
+      "bet_side": "under",
+      "line": 47.5,
+      "line_source": "owner_pregame",
+      "basis": "Pregame · Total cả trận"
+    }
+  ]
+}

@@ -133,6 +133,8 @@ test('text translates source phrases, interpolates variables and safely falls ba
   assert.equal(i18n.text('Quét sau {time}'), 'Refresh in {time}');
   assert.equal(i18n.text('Quét sau 02:15'), 'Refresh in 02:15');
   assert.equal(i18n.text('Ngày · Kết quả'), 'Date · Result');
+  assert.equal(i18n.text('Bet của bạn · Total · Under 47,5'), 'Your bet · Total · Under 47,5');
+  assert.equal(i18n.text('Line pregame cố định'), 'Fixed pregame line');
   assert.equal(i18n.text('THEO BÊN ĐÔNG'), 'FOLLOW THE MAJORITY');
   assert.equal(i18n.text('vào'), 'vào', 'short translation keys must not corrupt a longer word');
   for (const [locale, expected] of [['zh', '赢'], ['es', 'Ganada'], ['hi', 'जीत'], ['ko', '승']]) {
