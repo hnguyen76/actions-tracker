@@ -2817,8 +2817,11 @@ const DATA = /*__DATA__*/null;
       const result = r.side_result;
       if (result === "win" || result === "loss" || result === "push") groups.get(ratio)[result] += 1;
     }
-    const data = [...groups.values()].sort((a, b) => (a.votes / a.total - b.votes / b.total)
-      || (a.total - b.total) || (a.votes - b.votes));
+    // Put the ratios with the most losing outcomes first so the red "Thua" column is readable at a glance.
+    // Stable tie-breakers keep equal-loss groups deterministic across refreshes.
+    const data = [...groups.values()].sort((a, b) => (b.loss - a.loss)
+      || (b.loss / Math.max(1, b.win + b.loss + b.push) - a.loss / Math.max(1, a.win + a.loss + a.push))
+      || (b.votes / b.total - a.votes / a.total) || (a.total - b.total) || (a.votes - b.votes));
     canvas.parentElement.style.width = `${Math.max(680, data.length * 76)}px`;
     charts[target] = new Chart(canvas, {
       type: "bar",

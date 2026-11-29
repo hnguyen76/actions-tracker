@@ -317,6 +317,7 @@ def test_past_tab_leads_with_plain_language_method_results(tmp_path):
     assert '${r.match} · ${num(r.votes)}/${num(r.total_votes)}' in html
     assert 'id="past-cluster-wk"' in html and 'id="past-cluster-we"' in html
     assert "function ratioCluster(target, rows)" in html and 'ratioCluster(`past-cluster-${suffix}`, methodRows)' in html
+    assert "(b.loss - a.loss)" in html
 
 
 def test_upcoming_has_prime_time_analysis_from_kickoff_window(tmp_path):
