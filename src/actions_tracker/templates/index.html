@@ -173,7 +173,7 @@ h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; margin: 0; line
 .news-ticker-item.negative i { background: var(--critical); } .news-ticker-item.positive i { background: var(--good); }
 .news-ticker-sep { color: var(--muted); font-size: 9px; }
 .news-ticker:hover .news-ticker-track, .news-ticker:focus-within .news-ticker-track { animation-play-state: paused; }
-@keyframes news-ticker-scroll { to { transform: translateX(-50%); } }
+@keyframes news-ticker-scroll { to { transform: translateX(calc(-1 * var(--ticker-shift, 50%))); } }
 @media (prefers-reduced-motion: reduce) {
   .news-ticker-window { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
   .news-ticker-track { animation: none; }
@@ -791,7 +791,8 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="rules-overview" id="rules-overview"></div>
     </div>
     <div class="card mine">
-      <h2>Cách của bạn — Mon–Fri theo đám đông, Sat–Sun đánh ngược</h2>
+      <h2>Cách pick hiện tại</h2>
+      <p class="note"><b>Mon–Fri:</b> theo bên đông. <b>Từ 29/11, Sat–Sun:</b> chỉ theo bên đông khi ≥75% và có ít nhất 5 expert; còn lại không pick.</p>
       <div class="rules-method-cards" id="mine-overview"></div>
       <div class="rules-recent" id="mine-recent"></div>
       <details class="rules-detail"><summary>Xem toàn bộ cách của bạn</summary>
@@ -1446,6 +1447,22 @@ const DATA = /*__DATA__*/null;
     const safeNewsUrl = (value) => {
       try { const url = new URL(value); return url.protocol === "https:" ? url.href : null; } catch (_) { return null; }
     };
+    const runTicker = (group, seconds) => {
+      // Move by exactly one group, not 50% of the whole track. Add enough identical groups to cover a wide
+      // screen so the next headline is already visible when the loop restarts—no cut sentence or blank gap.
+      track.replaceChildren(group);
+      const fill = () => {
+        const width = Math.max(1, group.getBoundingClientRect().width || group.scrollWidth || 1);
+        const windowWidth = track.parentElement ? track.parentElement.clientWidth : width;
+        const copies = Math.max(2, Math.ceil(windowWidth / width) + 2);
+        while (track.children.length < copies) {
+          const clone = group.cloneNode(true); clone.setAttribute("aria-hidden", "true"); track.append(clone);
+        }
+        track.style.setProperty("--ticker-shift", `${width}px`);
+        track.style.setProperty("--ticker-duration", `${seconds}s`);
+      };
+      fill(); requestAnimationFrame(fill);
+    };
     const sports = T("Sports_News");
     const espn = sports.filter((item) => item.source === "ESPN" && Number(item.is_breaking) === 1 && item.headline_vi)
       .sort((a, b) => Date.parse(b.published_at || 0) - Date.parse(a.published_at || 0)).slice(0, 10);
@@ -1465,9 +1482,7 @@ const DATA = /*__DATA__*/null;
           el("b", { text: source }), el("span", { text: item.headline_vi }));
         group.append(node, el("span", { class: "news-ticker-sep", text: "◆", "aria-hidden": "true" }));
       }
-      const clone = group.cloneNode(true); clone.setAttribute("aria-hidden", "true");
-      track.replaceChildren(group, clone);
-      track.style.setProperty("--ticker-duration", `${Math.max(38, headlineItems.length * 9)}s`);
+      runTicker(group, Math.max(38, headlineItems.length * 9));
       ticker.hidden = false;
       return;
     }
@@ -1506,9 +1521,7 @@ const DATA = /*__DATA__*/null;
         el("span", { text: `${item.team_abbr}: ${item.summary}` }));
       group.append(node, el("span", { class: "news-ticker-sep", text: "◆", "aria-hidden": "true" }));
     }
-    const clone = group.cloneNode(true); clone.setAttribute("aria-hidden", "true");
-    track.replaceChildren(group, clone);
-    track.style.setProperty("--ticker-duration", `${Math.max(34, items.length * 9)}s`);
+    runTicker(group, Math.max(34, items.length * 9));
     ticker.hidden = false;
   }
 
@@ -2052,7 +2065,8 @@ const DATA = /*__DATA__*/null;
       || ((r.action !== "skip" || r.rule_ids) && !(r.market === "total" && nExp(r) < TOTAL_MIN_EXPERTS))
       || (r.action === "skip" && !r.rule_ids && bigTotal(r)));
     const skips = rows.filter((r) => r.action === "skip" && !r.rule_ids && !bigTotal(r));
-    const bets = act.filter((r) => r.action === "bet"), paper = act.filter((r) => r.action === "paper");
+    const bets = act.filter((r) => r.action === "bet" || (r.action === "mine" && Number(r.stake_u) > 0));
+    const paper = act.filter((r) => r.action === "paper");
     const title = document.getElementById("decide-title");
     const titleLabel = state.day ? "Quyết định — " + dayLabel(state.day) : "Quyết định";
     title.setAttribute("aria-label", titleLabel);
@@ -2261,7 +2275,7 @@ const DATA = /*__DATA__*/null;
       else scoreHost.append(el("div", { class: "empty", text: "Chưa có box score." }));
       body.append(scoreHost);
       for (const p of plays) body.append(el("section", { class: "today-result-market" },
-        el("h3", {}, `${MARKET_LABEL[p.market] || p.market} · đặt ${p.pick}${fmtLine(p.line, p.market)} · ${p.method === "follow" ? "theo" : "ngược"} đám đông`,
+        el("h3", {}, `${MARKET_LABEL[p.market] || p.market} · đặt ${p.pick}${fmtLine(p.line, p.market)} · ${num(p.stake_u || 1, 1)}u · ${p.method === "follow" ? "theo" : "ngược"} đám đông`,
           resultPill(p.result)), methodSnapshotDetail(p)));
       details.append(body);
       details.addEventListener("toggle", () => details.open ? todayResultOpen.add(key) : todayResultOpen.delete(key));

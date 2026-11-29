@@ -320,6 +320,13 @@ def test_past_tab_leads_with_plain_language_method_results(tmp_path):
     assert "(b.loss - a.loss)" in html
 
 
+def test_news_ticker_loops_by_exact_group_width_without_a_blank_gap(tmp_path):
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    assert "const runTicker = (group, seconds)" in html
+    assert 'track.style.setProperty("--ticker-shift", `${width}px`)' in html
+    assert "Math.ceil(windowWidth / width) + 2" in html
+
+
 def test_upcoming_has_prime_time_analysis_from_kickoff_window(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     assert 'id="prime-games-card"' in html and "function primeGamesCard()" in html
