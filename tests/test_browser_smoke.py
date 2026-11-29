@@ -18,13 +18,14 @@ SCRIPT = r"""
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const root = process.argv[1];
+let srv, browser;
 (async () => {
-  const srv = http.createServer((q, s) => {
+  srv = http.createServer((q, s) => {
     const p = path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
     if (!fs.existsSync(p)) { s.writeHead(404); return s.end(); }
     s.end(fs.readFileSync(p));
   }).listen(0);
-  const browser = await chromium.launch();
+  browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 900 }, timezoneId: 'America/New_York' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -37,8 +38,10 @@ const root = process.argv[1];
   }));
   // Chart.js comes from a CDN the test blocks: only errors of the page's own code count
   console.log(JSON.stringify({ ...out, errors: errors.filter((e) => !/Chart is not defined/.test(e)) }));
-  await browser.close(); srv.close();
-})().catch((e) => { console.log(JSON.stringify({ launch: String(e) })); });
+})().catch((e) => { console.log(JSON.stringify({ launch: String(e) })); }).finally(async () => {
+  if (browser) await browser.close();
+  if (srv) await new Promise((resolve) => srv.close(resolve));
+});
 """
 
 

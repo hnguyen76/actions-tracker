@@ -188,7 +188,8 @@ def my_method_summary(plays: pd.DataFrame, sides: pd.DataFrame) -> pd.DataFrame:
             mine = plays if plays.empty else plays[((plays["league"] == league) | (league == "ALL"))
                                                    & ((plays["day_group"] == dg) | (dg == "ALL"))]
             graded = mine[mine["status"] == "graded"] if len(mine) else mine
-            s = summarize(list(graded["result"]) if len(graded) else [], list(graded["odds"]) if len(graded) else [])
+            s = summarize(list(graded["result"]) if len(graded) else [], list(graded["odds"]) if len(graded) else [],
+                          list(graded["stake_u"]) if len(graded) and "stake_u" in graded else None)
             hw, hl, hp = _hist(sides, league, dg)
             rows.append({"league": league, "day_group": dg,
                          "method": {"T2-6": "follow", "T7-CN": "fade"}.get(dg, "both"),
@@ -200,7 +201,7 @@ def my_method_summary(plays: pd.DataFrame, sides: pd.DataFrame) -> pd.DataFrame:
 
 # --- the whole season: history (By-Game cards, weeks 1..) + live games not in the history files -------------
 SEASON_COLS = ["league", "week", "game_id", "start_time", "et_date", "day_group", "match", "score", "crowd", "votes",
-               "total_votes", "method", "pick", "line", "odds", "result", "source"]
+               "total_votes", "method", "pick", "line", "odds", "stake_u", "result", "source"]
 SEASON_SUMMARY_COLS = ["league", "week", "day_group"] + SUMMARY_KEYS
 
 
@@ -225,7 +226,7 @@ def season_plays(sides: pd.DataFrame, live: pd.DataFrame, games: dict) -> pd.Dat
                 "crowd": crowd, "votes": int(r.picks), "total_votes": int(r.picks + r.opp_picks),
                 "method": "follow" if weekday else "fade", "pick": pick,
                 "line": line if weekday or line is None else -line,
-                "odds": r.odds if weekday else r.opp_odds,
+                "odds": r.odds if weekday else r.opp_odds, "stake_u": 1.0,
                 "result": res if weekday or res is None else _FLIP.get(res, res), "source": "history"})
     if not live.empty:
         for r in live.itertuples():
@@ -238,6 +239,7 @@ def season_plays(sides: pd.DataFrame, live: pd.DataFrame, games: dict) -> pd.Dat
                 "start_time": r.start_time, "et_date": r.et_date, "day_group": r.day_group, "match": r.match,
                 "score": score, "crowd": r.crowd, "votes": int(r.votes), "total_votes": int(r.total_votes),
                 "method": r.method, "pick": r.pick, "line": r.line, "odds": r.odds,
+                "stake_u": float(getattr(r, "stake_u", 1.0) or 1.0),
                 "result": r.result if isinstance(r.result, str) else None, "source": "live"})
     out = pd.DataFrame(rows, columns=SEASON_COLS)
     return out.sort_values(["league", "et_date", "game_id"], ascending=[True, False, True], kind="stable") \
@@ -256,7 +258,8 @@ def season_summary(plays: pd.DataFrame) -> pd.DataFrame:
                 g = wk if dg == "ALL" else wk[wk["day_group"] == dg]
                 g = g[g["result"].notna()] if len(g) else g
                 rows.append({"league": league, "week": week, "day_group": dg,
-                             **summarize(list(g["result"]) if len(g) else [], list(g["odds"]) if len(g) else [])})
+                             **summarize(list(g["result"]) if len(g) else [], list(g["odds"]) if len(g) else [],
+                                         list(g["stake_u"]) if len(g) and "stake_u" in g else None)})
     return pd.DataFrame(rows, columns=SEASON_SUMMARY_COLS)
 
 
@@ -278,5 +281,6 @@ def season_sensitivity(plays: pd.DataFrame) -> pd.DataFrame:
                 for dg in ("T2-6", "T7-CN", "ALL"):
                     g = c if dg == "ALL" else (c[c["day_group"] == dg] if len(c) else c)
                     rows.append({"league": league, "min_picks": k, "crowd_type": crowd, "day_group": dg,
-                                 **summarize(list(g["result"]) if len(g) else [], list(g["odds"]) if len(g) else [])})
+                                 **summarize(list(g["result"]) if len(g) else [], list(g["odds"]) if len(g) else [],
+                                             list(g["stake_u"]) if len(g) and "stake_u" in g else None)})
     return pd.DataFrame(rows, columns=SENSITIVITY_COLS)

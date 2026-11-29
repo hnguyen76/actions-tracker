@@ -8,12 +8,12 @@ from actions_tracker.analysis.stats import SUMMARY_KEYS, american_profit, summar
 from actions_tracker.config import TZ
 
 
-RADAR_COLS = ["league", "market", "day_group", "as_of", "current_start", "prior_start", "prior_end"] \
+RADAR_COLS = ["league", "market", "day_group", "method", "as_of", "current_start", "prior_start", "prior_end"] \
     + [f"current_{key}" for key in SUMMARY_KEYS] + [f"prior_{key}" for key in SUMMARY_KEYS] \
     + ["delta_win_pct", "delta_roi", "trend"]
 RATIO_COLS = ["league", "market", "day_group", "method", "ratio", "votes", "total_votes"] + SUMMARY_KEYS
 EQUITY_COLS = ["sequence", "game_id", "start_time", "et_date", "league", "market", "day_group", "match",
-               "pick", "result", "odds", "play_units", "cumulative_units", "peak_units", "drawdown"]
+               "pick", "result", "odds", "stake_u", "play_units", "cumulative_units", "peak_units", "drawdown"]
 EQUITY_SUMMARY_COLS = SUMMARY_KEYS + ["max_drawdown", "current_streak", "best_streak", "worst_streak"]
 FLIP_RESULT_COLS = ["game_id", "league", "start_time", "et_date", "away_abbr", "home_abbr", "side", "team",
                     "open_line", "crossed_line", "close_line", "move_to_cross", "clv", "first_seen_at",
@@ -37,15 +37,19 @@ def trend_radar(plays: pd.DataFrame) -> pd.DataFrame:
     as_of = dates.max().normalize()
     current_start, prior_end, prior_start = as_of - pd.Timedelta(days=6), as_of - pd.Timedelta(days=7), as_of - pd.Timedelta(days=13)
     graded["_date"] = pd.to_datetime(graded["et_date"], errors="coerce").dt.normalize()
+    if "method" not in graded:
+        graded["method"] = graded["day_group"].map({"T2-6": "follow", "T7-CN": "fade"}).fillna("unknown")
     graded = with_all(graded, ["league", "market", "day_group"])
     rows = []
-    for key, group in graded.groupby(["league", "market", "day_group"], sort=True):
+    for key, group in graded.groupby(["league", "market", "day_group", "method"], sort=True):
         current = group[group["_date"].between(current_start, as_of)]
         prior = group[group["_date"].between(prior_start, prior_end)]
         if current.empty and prior.empty:
             continue
-        cur = summarize(current["result"].tolist(), current["odds"].tolist())
-        prev = summarize(prior["result"].tolist(), prior["odds"].tolist())
+        cur = summarize(current["result"].tolist(), current["odds"].tolist(),
+                        current["stake_u"].tolist() if "stake_u" in current else None)
+        prev = summarize(prior["result"].tolist(), prior["odds"].tolist(),
+                         prior["stake_u"].tolist() if "stake_u" in prior else None)
         delta_wp = cur["win_pct"] - prev["win_pct"] if cur["n"] and prev["n"] else None
         delta_roi = cur["roi"] - prev["roi"] if cur["n"] and prev["n"] else None
         if not cur["n"]:
@@ -54,7 +58,7 @@ def trend_radar(plays: pd.DataFrame) -> pd.DataFrame:
             trend = "new"
         else:
             trend = "up" if delta_roi > 0.05 else "down" if delta_roi < -0.05 else "flat"
-        rows.append(dict(zip(["league", "market", "day_group"], key)) | {
+        rows.append(dict(zip(["league", "market", "day_group", "method"], key)) | {
             "as_of": as_of.strftime("%Y-%m-%d"), "current_start": current_start.strftime("%Y-%m-%d"),
             "prior_start": prior_start.strftime("%Y-%m-%d"), "prior_end": prior_end.strftime("%Y-%m-%d"),
             **_prefix(cur, "current"), **_prefix(prev, "prior"), "delta_win_pct": delta_wp,
@@ -76,7 +80,8 @@ def pick_ratio_matrix(plays: pd.DataFrame) -> pd.DataFrame:
     rows = []
     keys = ["league", "market", "day_group", "method", "ratio", "votes", "total_votes"]
     for key, group in graded.groupby(keys, sort=True):
-        rows.append(dict(zip(keys, key)) | summarize(group["result"].tolist(), group["odds"].tolist()))
+        rows.append(dict(zip(keys, key)) | summarize(group["result"].tolist(), group["odds"].tolist(),
+                                                     group["stake_u"].tolist() if "stake_u" in group else None))
     out = pd.DataFrame(rows, columns=RATIO_COLS)
     return out.sort_values(["league", "market", "day_group", "votes", "total_votes"], kind="stable").reset_index(drop=True)
 
@@ -104,16 +109,19 @@ def method_equity(plays: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     cumulative = peak = 0.0
     rows = []
     for sequence, row in enumerate(graded.itertuples(), 1):
-        units = american_profit(row.odds) if row.result == "win" else -1.0 if row.result == "loss" else 0.0
+        raw_stake = getattr(row, "stake_u", 1.0)
+        stake = float(raw_stake) if raw_stake is not None and pd.notna(raw_stake) else 1.0
+        units = american_profit(row.odds) * stake if row.result == "win" else -stake if row.result == "loss" else 0.0
         cumulative += units
         peak = max(peak, cumulative)
         rows.append({"sequence": sequence, "game_id": int(row.game_id), "start_time": row.start_time,
                      "et_date": row.et_date, "league": row.league, "market": row.market,
                      "day_group": row.day_group, "match": row.match, "pick": row.pick, "result": row.result,
-                     "odds": row.odds, "play_units": units, "cumulative_units": cumulative,
+                     "odds": row.odds, "stake_u": stake, "play_units": units, "cumulative_units": cumulative,
                      "peak_units": peak, "drawdown": cumulative - peak})
     equity = pd.DataFrame(rows, columns=EQUITY_COLS)
-    summary = summarize(graded["result"].tolist(), graded["odds"].tolist())
+    summary = summarize(graded["result"].tolist(), graded["odds"].tolist(),
+                        graded["stake_u"].tolist() if "stake_u" in graded else None)
     current, best, worst = _streaks(graded["result"].tolist())
     summary |= {"max_drawdown": float(equity["drawdown"].min()), "current_streak": current,
                 "best_streak": best, "worst_streak": worst}

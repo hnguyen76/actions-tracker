@@ -192,6 +192,32 @@ def test_history_signal_fades_spread_on_weekends():
              "4 trận · 2 thắng · 1 thua · 1 hòa")
 
 
+def test_new_weekend_follow_signal_never_mixes_the_old_fade_record():
+    decisions = _df([dict(game_id=9, market="spread", bet_side="home")],
+                    ["game_id", "market", "bet_side"])
+    plays = pd.DataFrame([
+        dict(game_id=9, league="nfl", market="spread", start_time="2026-11-29T20:00:00Z",
+             et_date="2026-11-29", day_group="T7-CN", method="follow", votes=5, total_votes=6, result=None),
+        dict(game_id=1, league="ncaaf", market="spread", start_time="2026-11-28T20:00:00Z",
+             et_date="2026-11-28", day_group="T7-CN", method="fade", votes=5, total_votes=6, result="loss"),
+    ])
+    history = pd.DataFrame([
+        dict(day_group="T7-CN", market="spread", bucket="75-90", side_result="win", votes=5, total_votes=6),
+        dict(day_group="T7-CN", market="spread", bucket="75-90", side_result="loss", votes=6, total_votes=7),
+        dict(day_group="T7-CN", market="spread", bucket="75-90", side_result="loss", votes=4, total_votes=5),
+    ])
+    radar = pd.DataFrame([
+        dict(league="nfl", market="spread", day_group="T7-CN", method="fade", current_n=5,
+             current_wins=1, current_losses=4, current_pushes=0, current_roi=-.6, prior_roi=0,
+             delta_roi=-.6, trend="down", as_of="2026-11-28"),
+    ])
+    got = signals(decisions, **_NO, forecast=pd.DataFrame(), method_plays=plays,
+                  history_plays=history, trend_radar_history=radar)
+    texts = got.text.tolist()
+    assert not any(text.startswith("Tuần này") or text.startswith("TREND RADAR") for text in texts)
+    assert any("Sat–Sun · follow ≥75%, ≥5 expert" in text and "1 thắng · 1 thua" in text for text in texts)
+
+
 def test_parse_open_and_summary():
     odds = [{"pointSpread": {"home": {"open": {"line": "-1.5", "odds": "-110"}}, "away": {"open": {"line": "+1.5", "odds": "-110"}}},
              "total": {"over": {"open": {"line": "o48.5", "odds": "-110"}}, "under": {"open": {"line": "u48.5"}}}}]
