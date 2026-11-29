@@ -1,9 +1,9 @@
 """The user's own spread method, shown on its own above the frozen rules.
 
-Spread, NFL and NCAAF, at least MIN_PICKS experts with one side ahead: on Monday-Friday (US/Eastern) bet the
-crowd's side, on Saturday-Sunday bet against it. Live data counts one vote per expert (latest pick before
-kickoff); the season look-back uses the pick counts on the By-Game cards. Display only: NCAAF is also logged
-as the frozen rule `ncaaf_spread_daygroup`; for NFL this view is the only place it is tracked.
+Spread, NFL and NCAAF. Monday-Friday (US/Eastern) follows the crowd. Before 2026-11-29 weekends faded it;
+from 2026-11-29 onward weekends follow only when the majority is at least 75% and contains at least five
+experts. Live data counts one vote per expert (latest pick before kickoff); historical rows retain the method
+that was active on their date.
 """
 
 import pandas as pd
@@ -12,9 +12,11 @@ from actions_tracker.analysis.stats import SUMMARY_KEYS, summarize
 from actions_tracker.config import TZ
 
 MIN_PICKS = 5
+WEEKEND_FOLLOW_FROM = "2026-11-29"
+WEEKEND_MIN_SHARE = .75
 LEAGUES = ("nfl", "ncaaf")
 PLAY_COLS = ["game_id", "league", "start_time", "et_date", "day_group", "match", "crowd", "votes", "total_votes",
-             "method", "bet_side", "pick", "line", "odds", "status", "result"]
+             "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result"]
 SUMMARY_COLS = (["league", "day_group", "method", "hist_wins", "hist_losses", "hist_pushes", "hist_win_pct", "hist_n"]
                 + SUMMARY_KEYS + ["pending"])
 _FLIP = {"win": "loss", "loss": "win", "push": "push"}
@@ -27,7 +29,7 @@ WEEKDAY_DECISION_VOTES = 2
 WEEKDAY_DECISION_LEAGUES = ("nfl", "ncaaf", "nba")
 WEEKDAY_DECISION_MARKETS = ("spread", "total", "ml")
 DECISION_PLAY_COLS = ["game_id", "league", "market", "start_time", "et_date", "day_group", "match", "crowd",
-                      "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "status", "result"]
+                      "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result"]
 
 
 def _num(v):
@@ -63,26 +65,47 @@ def _pick_label(r, side: str) -> str:
     return side.title()
 
 
+def _new_weekend_rule(local, votes: int, total: int) -> bool:
+    """The owner changed the weekend rule on 2026-11-29 ET; never rewrite earlier settled picks."""
+    return (local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM and votes >= MIN_PICKS and total > 0
+            and votes / total >= WEEKEND_MIN_SHARE)
+
+
+def _stake_u(local, votes: int, total: int) -> float:
+    """Current weekend sizing: 0.5u for 75-89%, 1u for 90%+. Legacy and weekday rows stay at 1u."""
+    if local.day_of_week >= 5 and local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM:
+        return 1.0 if total and votes / total >= .90 else .5
+    return 1.0
+
+
 def my_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame:
     if cg.empty:
         return pd.DataFrame(columns=PLAY_COLS)
-    sel = cg[(cg["market"] == "spread") & cg["league"].isin(LEAGUES)
-             & (pd.to_numeric(cg["total_votes"]) >= MIN_PICKS)]
+    sel = cg[(cg["market"] == "spread") & cg["league"].isin(LEAGUES)]
     rows = []
     for r in sel.itertuples():
         local = pd.Timestamp(r.start_time).tz_convert(TZ)
         weekday = local.day_of_week <= 4
-        bet = r.side if weekday else _OTHER[r.side]
+        votes, total = int(r.votes), int(r.total_votes)
+        modern_weekend = not weekday and local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM
+        if weekday and total < MIN_PICKS:
+            continue
+        if modern_weekend and not _new_weekend_rule(local, votes, total):
+            continue
+        if not weekday and not modern_weekend and total < MIN_PICKS:
+            continue
+        follow = weekday or modern_weekend
+        bet = r.side if follow else _OTHER[r.side]
         team = lambda s: r.home_abbr if s == "home" else r.away_abbr  # noqa: E731
         res = r.side_result if isinstance(r.side_result, str) else None
-        result = res if weekday or res is None else _FLIP.get(res, res)
+        result = res if follow or res is None else _FLIP.get(res, res)
         rows.append({
             "game_id": int(r.game_id), "league": r.league, "start_time": r.start_time,
             "et_date": local.strftime("%Y-%m-%d"), "day_group": "T2-6" if weekday else "T7-CN",
-            "match": f"{r.away_abbr}@{r.home_abbr}", "crowd": team(r.side), "votes": int(r.votes),
-            "total_votes": int(r.total_votes), "method": "follow" if weekday else "fade", "bet_side": bet,
+            "match": f"{r.away_abbr}@{r.home_abbr}", "crowd": team(r.side), "votes": votes,
+            "total_votes": total, "method": "follow" if follow else "fade", "bet_side": bet,
             "pick": team(bet), "line": _bet_line(picks, r.game_id, bet),
-            "odds": r.side_odds if weekday else r.opp_odds,
+            "odds": r.side_odds if follow else r.opp_odds, "stake_u": _stake_u(local, votes, total),
             "status": "graded" if result else "pending", "result": result,
         })
     out = pd.DataFrame(rows, columns=PLAY_COLS)
@@ -108,9 +131,18 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
                 continue
             method, bet = "follow", r.side
         else:
-            if r.league not in LEAGUES or r.market != "spread" or int(r.total_votes) < MIN_PICKS:
+            votes, total = int(r.votes), int(r.total_votes)
+            modern_weekend = local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM
+            if r.league not in LEAGUES or r.market != "spread":
                 continue
-            method, bet = "fade", _OTHER[r.side]
+            if modern_weekend:
+                if not _new_weekend_rule(local, votes, total):
+                    continue
+                method, bet = "follow", r.side
+            else:
+                if total < MIN_PICKS:
+                    continue
+                method, bet = "fade", _OTHER[r.side]
         result = r.side_result if isinstance(r.side_result, str) else None
         if method == "fade" and result is not None:
             result = _FLIP.get(result, result)
@@ -122,6 +154,7 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
             "bet_side": bet, "pick": _pick_label(r, bet),
             "line": _bet_line(picks, r.game_id, bet, r.market),
             "odds": r.side_odds if method == "follow" else r.opp_odds,
+            "stake_u": _stake_u(local, int(r.votes), int(r.total_votes)),
             "status": "graded" if result else "pending", "result": result,
         })
     out = pd.DataFrame(rows, columns=DECISION_PLAY_COLS)

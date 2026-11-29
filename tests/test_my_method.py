@@ -70,6 +70,24 @@ def test_decision_method_expands_weekdays_to_two_votes_all_markets_and_nba():
     assert (out.loc[13, "method"], out.loc[13, "pick"], out.loc[13, "result"]) == ("fade", "AWY", "loss")
 
 
+def test_new_weekend_rule_follows_75_percent_with_five_majority_experts_only():
+    cg = _cg([
+        dict(game_id=20, league="nfl", start_time="2026-11-29T18:00:00Z", side="home",
+             votes=6, total_votes=8, side_result=None, status=None),
+        dict(game_id=21, league="nfl", start_time="2026-11-29T18:00:00Z", side="away",
+             votes=4, total_votes=5, side_result=None, status=None),
+        dict(game_id=22, league="nfl", start_time="2026-11-29T18:00:00Z", side="home",
+             votes=5, total_votes=7, side_result=None, status=None),
+    ])
+    picks = pd.DataFrame([dict(game_id=20, market="spread", pick_side="home", line=-3.0, close_line=-3.5)])
+    method = my_method_plays(cg, picks).set_index("game_id")
+    decision = decision_method_plays(cg, picks).set_index("game_id")
+    assert set(method.index) == {20} and set(decision.index) == {20}
+    assert (method.loc[20, "method"], method.loc[20, "pick"], method.loc[20, "line"]) == \
+        ("follow", "HOM", -3.5)
+    assert method.loc[20, "stake_u"] == .5 and decision.loc[20, "stake_u"] == .5
+
+
 def test_summary_live_and_season_lookback():
     sides = pd.DataFrame([
         dict(league="ncaaf", market="spread", day_group="T2-6", picks=5, opp_picks=1, result="win"),

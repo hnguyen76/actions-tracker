@@ -33,7 +33,9 @@ def _et_date(start: str) -> str:
 
 def _mine_reason(m) -> str:
     how = "theo" if m.method == "follow" else "ngược"
-    return f"{MINE}: {how} đám đông {m.crowd} {int(m.votes)}/{int(m.total_votes)}"
+    stake = float(getattr(m, "stake_u", 0) or 0)
+    size = f" · đặt {stake:g}u" if stake else ""
+    return f"{MINE}: {how} đám đông {m.crowd} {int(m.votes)}/{int(m.total_votes)}{size}"
 
 
 def decisions(rule_plays: pd.DataFrame, rule_summary: pd.DataFrame, upcoming: pd.DataFrame, now: str,
@@ -75,7 +77,8 @@ def decisions(rule_plays: pd.DataFrame, rule_summary: pd.DataFrame, upcoming: pd
         m = mine.pop((int(game_id), market), None)
         if m is not None and m.bet_side != first["bet_side"]:
             # the user's own method decides the side shown; the opposite rule is only mentioned
-            rows.append(base | {"action": "mine", "pick": f"{m.pick}{_line(market, m.line)}", "stake_u": 0.0,
+            rows.append(base | {"action": "mine", "pick": f"{m.pick}{_line(market, m.line)}",
+                                "stake_u": float(getattr(m, "stake_u", 0) or 0),
                                 "bet_side": m.bet_side,
                                 "reason": f"{_mine_reason(m)} · quy tắc chọn ngược: {first['pick']}"
                                           f"{_line(market, first['line'])} ({names})"})
@@ -85,13 +88,17 @@ def decisions(rule_plays: pd.DataFrame, rule_summary: pd.DataFrame, upcoming: pd
             # A collecting/failed rule must not hide the user's weekday decision (especially a 2-expert total).
             # A passed rule remains a real bet because that is the stronger action.
             action = "bet" if action == "bet" else "mine"
+            if action == "mine":
+                states = [*states, "mine"]
         rows.append(base | {"action": action, "pick": f"{first['pick']}{_line(market, first['line'])}",
-                            "stake_u": max(STAKE.get(s, 0.0) for s in states), "reason": reason})
+                            "stake_u": (float(getattr(m, "stake_u", 0) or 0) if action == "mine"
+                                        else max(STAKE.get(s, 0.0) for s in states)), "reason": reason})
     for (game_id, market), m in mine.items():
         covered.add((game_id, market))
         rows.append({"et_date": m.et_date, "start_time": m.start_time, "league": m.league, "game_id": int(game_id),
                      "match": m.match, "market": market, "action": "mine",
-                     "pick": f"{m.pick}{_line(market, m.line)}", "stake_u": 0.0, "reason": _mine_reason(m),
+                     "pick": f"{m.pick}{_line(market, m.line)}",
+                     "stake_u": float(getattr(m, "stake_u", 0) or 0), "reason": _mine_reason(m),
                      "evidence": "", "rule_ids": "my_method", "bet_side": m.bet_side})
     if not upcoming.empty:
         for r in upcoming[upcoming["start_time"].astype(str) > now].itertuples():

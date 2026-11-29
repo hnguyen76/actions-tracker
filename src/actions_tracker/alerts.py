@@ -209,7 +209,9 @@ def _game_lines(game: dict, decisions: pd.DataFrame, experts: dict) -> tuple[lis
             bets += 1
             lines.append(f"✅ {market}: <b>{pick}</b> · {n} expert · ĐẶT {r.stake_u:g}u")
         elif r.action == "mine":
-            lines.append(f"⭐ {market}: <b>{pick}</b> · {n} expert")
+            stake = float(getattr(r, "stake_u", 0) or 0)
+            size = f" · ĐẶT {stake:g}u" if stake else ""
+            lines.append(f"⭐ {market}: <b>{pick}</b> · {n} expert{size}")
         elif r.action == "paper":
             lines.append(f"📝 {market}: {pick} · {n} expert")
         elif r.action == "conflict":
