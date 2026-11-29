@@ -68,7 +68,8 @@ def test_language_selector_supports_six_persisted_locales(tmp_path):
     assert 'I18N.bindSelector("language-select")' in html
     assert "I18N.translateDOM(document)" in html and "I18N.observe(document.body)" in html
     assert 'toLocaleString(localeTag()' in html
-    assert ".language-picker" in css and "appearance: none" in css
+    assert ".language-picker" in css and "justify-content: center" in css
+    assert ".language-picker select { position: absolute; inset: 0" in css and "opacity: 0" in css
 
 
 def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
