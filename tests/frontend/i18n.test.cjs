@@ -1,6 +1,22 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { createI18n } = require('../../src/actions_tracker/templates/static/i18n.js');
+
+const INDEX_PATH = path.join(__dirname, '../../src/actions_tracker/templates/index.html');
+
+function tabContract() {
+  const source = fs.readFileSync(INDEX_PATH, 'utf8');
+  const tabs = [...source.matchAll(
+    /<button\b(?=[^>]*\brole="tab")(?=[^>]*\bdata-tab="([^"]+)")[^>]*>([^<]+)<\/button>/g,
+  )].map((match) => ({ id: match[1], label: match[2].trim() }));
+  const helpMatch = source.match(/\bconst TAB_HELP = (\{[\s\S]*?\n  \});/);
+  assert.ok(helpMatch, 'index.html must expose the literal TAB_HELP contract');
+  const help = vm.runInNewContext(`(${helpMatch[1]})`, Object.create(null));
+  return { tabs, help };
+}
 
 function environment(saved) {
   const values = new Map(saved ? [['actions-language', saved]] : []);
@@ -27,6 +43,48 @@ test('six locales expose tags and complete matching core dictionaries', () => {
   }
 });
 
+test('every navigation tab and tab guide has a direct translation in all six locales', () => {
+  const i18n = createI18n({});
+  const { tabs, help } = tabContract();
+  assert.ok(tabs.length >= 15, 'the complete primary navigation is being audited');
+  assert.deepEqual(tabs.map((tab) => tab.id), Object.keys(help), 'every tab must have exactly one guide');
+
+  const phrases = [
+    ...tabs.map((tab) => [`tab:${tab.id}`, tab.label]),
+    ...Object.entries(help).flatMap(([id, values]) => values.slice(1).map((value, index) =>
+      [`guide:${id}:${['title', 'purpose', 'reading'][index]}`, value])),
+  ];
+  for (const locale of i18n.LOCALES) {
+    for (const [where, source] of phrases) {
+      assert.ok(Object.prototype.hasOwnProperty.call(i18n.dictionaries[locale], source),
+        `${locale} is missing ${where}: ${source}`);
+      const translated = i18n.dictionaries[locale][source];
+      assert.ok(typeof translated === 'string' && translated.trim(), `${locale} has an empty ${where}`);
+      if (locale !== 'vi') assert.notEqual(translated, source, `${locale} did not translate ${where}`);
+    }
+  }
+});
+
+test('translateDOM changes every navigation tab label for each non-Vietnamese locale', () => {
+  const { tabs } = tabContract();
+  for (const locale of ['en', 'zh', 'es', 'hi', 'ko']) {
+    const { root } = environment(locale);
+    const nodes = tabs.map((tab) => ({ nodeValue: tab.label, parentElement: { closest: () => null } }));
+    root.document.nodeType = 9;
+    root.document.querySelectorAll = () => [];
+    root.document.createTreeWalker = () => {
+      let index = 0; return { nextNode: () => nodes[index++] || null };
+    };
+    const i18n = createI18n(root);
+    assert.equal(i18n.translateDOM(root.document), tabs.length, `${locale} must update every tab node`);
+    for (let index = 0; index < tabs.length; index += 1) {
+      assert.equal(nodes[index].nodeValue, i18n.dictionaries[locale][tabs[index].label],
+        `${locale} tab ${tabs[index].id}`);
+      assert.notEqual(nodes[index].nodeValue, tabs[index].label, `${locale} tab ${tabs[index].id} stayed Vietnamese`);
+    }
+  }
+});
+
 test('text translates source phrases, interpolates variables and safely falls back', () => {
   const { root } = environment('en');
   const i18n = createI18n(root);
@@ -38,8 +96,22 @@ test('text translates source phrases, interpolates variables and safely falls ba
   assert.equal(i18n.text('Quét sau 02:15'), 'Refresh in 02:15');
   assert.equal(i18n.text('Ngày · Kết quả'), 'Date · Result');
   assert.equal(i18n.text('THEO BÊN ĐÔNG'), 'FOLLOW THE MAJORITY');
+  assert.equal(i18n.text('vào'), 'vào', 'short translation keys must not corrupt a longer word');
   for (const [locale, expected] of [['zh', '赢'], ['es', 'Ganada'], ['hi', 'जीत'], ['ko', '승']]) {
     i18n.setLocale(locale); assert.equal(i18n.text('Thắng'), expected);
+  }
+});
+
+test('every dynamic template prefers its most specific translation in all non-Vietnamese locales', () => {
+  const i18n = createI18n({});
+  const templateKeys = Object.keys(i18n.dictionaries.vi).filter((key) => key.includes('{'));
+  assert.ok(templateKeys.length >= 80);
+  const fill = (template) => template.replace(/\{([A-Za-z0-9_]+)\}/g, (_all, key) => `V_${key}`);
+  for (const locale of i18n.LOCALES.filter((code) => code !== 'vi')) {
+    i18n.setLocale(locale);
+    for (const key of templateKeys) {
+      assert.equal(i18n.text(fill(key)), fill(i18n.dictionaries[locale][key]), `${locale}: ${key}`);
+    }
   }
 });
 
@@ -206,4 +278,18 @@ test('observe batches mutation storms and disconnects while translating to preve
   assert.equal(queued.length, 0, 'translation mutations do not recursively schedule another flush');
   observer.disconnect();
   assert.equal(disconnectCalls, 2);
+});
+
+test('observe watches dynamic data-label changes', () => {
+  const { root } = environment('en');
+  let options;
+  root.MutationObserver = class {
+    constructor() {}
+    observe(_target, value) { options = value; }
+    disconnect() {}
+  };
+  root.document.body = { querySelectorAll: () => [] };
+  const observer = createI18n(root).observe();
+  assert.ok(options.attributeFilter.includes('data-label'), 'data-label must trigger translation');
+  observer.disconnect();
 });

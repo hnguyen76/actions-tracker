@@ -97,6 +97,24 @@ test('observe: a new touchdown for the bet side shows one overlay with the score
   assert.equal(vib.length, 1);
 });
 
+test('observe: generated alert copy uses the selected locale immediately', () => {
+  const env = fakeDom(), values = {
+    TOUCHDOWN: 'Touchdown translated', thắng: 'winning',
+    'Bạn đặt {pick} · đang {state}': 'Bet {pick} · {state}', 'Chạm để tắt': 'Tap to dismiss',
+  };
+  const localize = (key, vars) => String(values[key] || key).replace(/\{(\w+)\}/g,
+    (all, name) => vars && name in vars ? vars[name] : all);
+  const api = load({ document: env.document, ActionsI18n: { text: localize },
+    navigator: { vibrate() {} }, matchMedia: () => ({ matches: false }), requestAnimationFrame: () => 0,
+    setTimeout: () => 0, clearTimeout() {}, ActionsScoreboard: { betStatus: () => ({ state: 'win', pick: 'CIN -4,5' }) } });
+  api.observe([live()]); api.observe([live({ home_score: 21 })]);
+  const copy = env.find('bp-overlay')[0].textContent;
+  assert.match(copy, /Touchdown translated/);
+  assert.match(copy, /Bet CIN -4,5 · winning/);
+  assert.match(copy, /Tap to dismiss/);
+  assert.doesNotMatch(copy, /Bạn đặt|Chạm để tắt/);
+});
+
 test('observe: alerts queue one at a time; a turnover against the bet side is shown in the bad tone', () => {
   const { env, api } = page({ state: 'loss', pick: 'CIN -4,5' });
   api.observe([live()]);

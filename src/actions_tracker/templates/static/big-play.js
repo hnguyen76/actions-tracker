@@ -3,6 +3,13 @@
    (live-scores.js, drive.big_plays). Only plays the page sees happen are announced, each one once. */
 (function (root) {
   "use strict";
+  const tr = (value, vars) => {
+    const source = String(value === null || value === undefined ? "" : value);
+    const i18n = root.ActionsI18n;
+    if (i18n && typeof i18n.text === "function") return i18n.text(source, vars);
+    return source.replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) =>
+      vars && Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all);
+  };
   const STALE_MS = 60000;  // a look older than this (tab hidden, phone asleep) starts over without alerts
   const FRESH_DATA_MS = 30000;  // a card whose score is older than this (failed poll after a wake-up) is left alone
   const RED_ZONE_REPEAT_MS = 180000;  // the same team back in the red zone this soon (penalty out and in) is the same drive
@@ -66,17 +73,19 @@
   const LABEL = { touchdown: "TOUCHDOWN", field_goal: "FIELD GOAL", field_goal_missed: "FIELD GOAL MISSED",
     interception: "INTERCEPTION", fumble_lost: "FUMBLE" };
   const other = (side) => (side === "home" ? "away" : "home");
-  const abbr = (card, side) => String(card[side + "_abbr"] || (side === "home" ? "Đội nhà" : "Đội khách"));
+  const abbr = (card, side) => String(card[side + "_abbr"] || tr(side === "home" ? "Đội nhà" : "Đội khách"));
   function who(event, card) {
     const team = abbr(card, event.side), loser = abbr(card, other(event.side));
-    return { interception: team + " cướp banh", fumble_lost: loser + " mất banh", field_goal_missed: loser + " đá trượt" }[event.kind] || team;
+    return { interception: tr("{team} cướp banh", { team }), fumble_lost: tr("{team} mất banh", { team: loser }),
+      field_goal_missed: tr("{team} đá trượt", { team: loser }) }[event.kind] || team;
   }
   // green when the play helps the side the owner bet, red when it hurts
   const tone = (event, card) => (card.bet_side === "home" || card.bet_side === "away"
     ? (event.side === card.bet_side ? "bp-good" : "bp-bad") : "bp-neutral");
   function betLine(card) {
     const board = root.ActionsScoreboard, b = board && board.betStatus ? board.betStatus(card) : null;
-    return b ? `Bạn đặt ${b.pick} · đang ${{ win: "thắng", loss: "thua", push: "hòa" }[b.state] || ""}` : "";
+    const state = tr({ win: "thắng", loss: "thua", push: "hòa" }[b && b.state] || "");
+    return b ? tr("Bạn đặt {pick} · đang {state}", { pick: b.pick, state }) : "";
   }
   const el = (tag, cls, text) => {
     const n = root.document.createElement(tag);
@@ -170,11 +179,11 @@
       stop = fireworks(canvas, situation[event.side + "_color"] || "#ffd34d");
     }
     const box = el("div", "bp-card");
-    box.append(el("div", "bp-kind", LABEL[event.kind] || event.kind), el("div", "bp-team", who(event, card)),
+    box.append(el("div", "bp-kind", tr(LABEL[event.kind] || event.kind)), el("div", "bp-team", who(event, card)),
       el("div", "bp-score", `${abbr(card, "away")} ${card.away_score} – ${card.home_score} ${abbr(card, "home")}`));
     const bet = betLine(card);
     if (bet) box.append(el("div", "bp-bet", bet));
-    box.append(el("div", "bp-hint", "Chạm để tắt"));
+    box.append(el("div", "bp-hint", tr("Chạm để tắt")));
     overlay.append(box);
     let timer = null;
     const close = () => {
@@ -214,7 +223,7 @@
     const situation = card.situation || {};
     const parts = [event.side ? abbr(card, event.side) : null, situation.down_distance, situation.possession_text].filter(Boolean);
     toastNode = topLine("bp-toast", TOAST_MS, toastNode);
-    toastNode.append(el("b", "", "RED ZONE"), el("span", "", parts.length ? " · " + parts.join(" · ") : ""));
+    toastNode.append(el("b", "", tr("RED ZONE")), el("span", "", parts.length ? " · " + parts.join(" · ") : ""));
   }
   // "TD  PIT 11 – 31 CIN": the new score after a gap, the changed number flashing (green helps the bet, red hurts it)
   let catchNode = null;

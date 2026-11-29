@@ -1,6 +1,13 @@
-(function () {
+(function (root) {
   "use strict";
 
+  const tr = (value, vars) => {
+    const source = String(value === null || value === undefined ? "" : value);
+    const i18n = root.ActionsI18n;
+    if (i18n && typeof i18n.text === "function") return i18n.text(source, vars);
+    return source.replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) =>
+      vars && Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all);
+  };
   const text = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
   const integer = (value) => {
     if (typeof value !== "number" && (typeof value !== "string" || !/^\d+(?:\.0+)?$/.test(value.trim()))) return null;
@@ -71,7 +78,8 @@
     return result;
   };
   const league = (game) => String(game.league || "").toUpperCase();
-  const abbreviation = (game, side) => text(game[side + "_abbr"]) || text(game[side + "_name"]) || (side === "away" ? "Đội khách" : "Đội nhà");
+  const abbreviation = (game, side) => text(game[side + "_abbr"]) || text(game[side + "_name"])
+    || tr(side === "away" ? "Đội khách" : "Đội nhà");
   // Betting lines use the American decimal point on the live card (46.5, never 46,5).
   const usNumber = (value) => String(Math.round(Number(value) * 1000) / 1000);
   const signed = (value) => (Number(value) > 0 ? "+" : "") + usNumber(value);
@@ -85,8 +93,10 @@
   const periodLabel = (period) => period > 4 ? periodName(period) : ["1st", "2nd", "3rd", "4th"][period - 1];
   const halftimeLabel = (end, now = Date.now()) => {
     const remaining = Math.ceil((end - now) / 1000);
-    return remaining > 0 ? "Halftime · " + String(Math.floor(remaining / 60)).padStart(2, "0") + ":" + String(remaining % 60).padStart(2, "0")
-      : "Halftime · chờ 3rd";
+    return remaining > 0 ? tr("Halftime · {time}", {
+      time: String(Math.floor(remaining / 60)).padStart(2, "0") + ":" + String(remaining % 60).padStart(2, "0"),
+    })
+      : tr("Halftime · chờ 3rd");
   };
   let halftimeTicker = null;
   function updateHalftimeClocks() {
@@ -112,7 +122,9 @@
     const periods = Math.min(20, Math.max(4, available));
     const scroll = node("div", "asb-quarters");
     const table = node("table", "asb-quarter-table");
-    table.setAttribute("aria-label", "Điểm từng hiệp " + abbreviation(game, "away") + " và " + abbreviation(game, "home"));
+    table.setAttribute("aria-label", tr("Điểm từng hiệp {away} và {home}", {
+      away: abbreviation(game, "away"), home: abbreviation(game, "home"),
+    }));
     const head = node("tr");
     head.append(node("th", "", ""));
     for (let i = 1; i <= periods; i++) head.append(node("th", "", periodName(i)));
@@ -171,7 +183,7 @@
       const first = svgNode("line", "asb-first-down", { x1: +farX(drive.first_down_x).toFixed(2), y1: T,
         x2: +nearX(drive.first_down_x).toFixed(2), y2: N });
       const title = svgNode("title");
-      title.textContent = "Vạch first down";
+      title.textContent = tr("Vạch first down");
       first.append(title);
       svg.append(first);
     }
@@ -193,7 +205,7 @@
     const downText = text(situation.down_distance), distanceMatch = /&\s*(\d{1,2})\b/.exec(downText || '');
     const distance = distanceMatch ? Number(distanceMatch[1]) : null;
     const first = distance === null ? null : Math.max(0, Math.min(100, ball + (side === 'away' ? distance : -distance)));
-    return { team_side: side, team_abbr: abbreviation(game, side), description: 'Live position',
+    return { team_side: side, team_abbr: abbreviation(game, side), description: tr("Vị trí live"),
       down_distance: downText, spot, ball_x: ball, start_x: null, first_down_x: first, distance };
   }
   function driveField(game) {
@@ -203,7 +215,7 @@
     if (!drive || !["NFL", "NCAAF"].includes(league(game)) || !["away", "home"].includes(drive.team_side)
       || typeof drive.ball_x !== "number" || !Number.isFinite(drive.ball_x) || drive.ball_x < 0 || drive.ball_x > 100) return null;
     const section = node("section", "asb-drive");
-    section.setAttribute("aria-label", "Đợt tấn công hiện tại");
+    section.setAttribute("aria-label", tr("Đợt tấn công hiện tại"));
     const head = node("div", "asb-drive-head");
     // only the logo of the team with the ball (its abbreviation when there is no logo)
     const identity = node("div", "asb-drive-team");
@@ -211,18 +223,18 @@
     if (typeof drive.team_logo === "string" && /^https:\/\/[^/]*\.espncdn\.com\//i.test(drive.team_logo)) {
       const logo = node("img", "asb-drive-logo");
       logo.setAttribute("src", drive.team_logo);
-      logo.setAttribute("alt", offense + " cầm banh");
-      logo.setAttribute("title", offense + " cầm banh");
+      logo.setAttribute("alt", tr("{team} cầm banh", { team: offense }));
+      logo.setAttribute("title", tr("{team} cầm banh", { team: offense }));
       logo.setAttribute("loading", "lazy");
       logo.onerror = () => logo.replaceWith(node("strong", "", offense));
       identity.append(logo);
     } else identity.append(node("strong", "", offense));
-    head.append(identity, node("span", "asb-drive-summary", text(drive.description) || ""));
+    head.append(identity, node("span", "asb-drive-summary", tr(text(drive.description) || "")));
     section.append(head);
 
     const facts = node("div", "asb-drive-facts");
     const down = text(drive.down_distance), spot = text(drive.spot);
-    facts.append(node("strong", "", [down, spot].filter(Boolean).join(" · ") || "Đang cập nhật vị trí banh"));
+    facts.append(node("strong", "", [down, spot].filter(Boolean).join(" · ") || tr("Đang cập nhật vị trí banh")));
 
     const field = node("div", "asb-field");
     const situation = game.situation && typeof game.situation === "object" ? game.situation : {};
@@ -231,7 +243,8 @@
     const offenseColor = drive.team_side === "away" ? awayColor : homeColor;
     field.setAttribute("style", `--asb-away-color:${awayColor};--asb-home-color:${homeColor};--asb-offense-color:${offenseColor}`);
     field.setAttribute("role", "img");
-    field.setAttribute("aria-label", [drive.team_abbr && drive.team_abbr + " cầm banh", down, spot && "banh tại " + spot].filter(Boolean).join(", "));
+    field.setAttribute("aria-label", [drive.team_abbr && tr("{team} cầm banh", { team: drive.team_abbr }), down,
+      spot && tr("banh tại {spot}", { spot })].filter(Boolean).join(", "));
     const pitch = node("div", "asb-pitch");
     const turf = node("div", "asb-turf");
     turf.append(fieldSvg(drive));
@@ -244,7 +257,7 @@
     }
     const marker = node("span", "asb-ball-marker");
     marker.setAttribute("style", "left:" + fieldPct(ball));
-    marker.setAttribute("title", `${text(drive.team_abbr) || abbreviation(game, drive.team_side)} · ${spot || "vị trí banh"}`);
+    marker.setAttribute("title", `${text(drive.team_abbr) || abbreviation(game, drive.team_side)} · ${spot || tr("vị trí banh")}`);
     marker.append(node("span", "asb-football-icon"));
     turf.append(marker);
     const numbers = node("div", "asb-yard-numbers");
@@ -308,8 +321,10 @@
     const section = node("section", "asb-nba-visual " + (visual.made ? "asb-shot-made" : "asb-shot-missed"));
     const side = visual.team_side === "home" ? "home" : "away";
     const team = text(visual.team_abbr) || abbreviation(game, side);
-    const result = text(visual.label) || (visual.made ? "+ Points" : "Missed shot");
-    section.setAttribute("aria-label", [team, result, visual.clock && visual.clock + " hiệp " + visual.period,
+    const result = tr(text(visual.label) || (visual.made ? "+ Points" : "Missed shot"));
+    section.setAttribute("aria-label", [team, result, visual.clock && tr("{clock} hiệp {period}", {
+      clock: visual.clock, period: visual.period,
+    }),
       text(visual.text)].filter(Boolean).join(", "));
     const situation = game.situation && typeof game.situation === "object" ? game.situation : {};
     const tone = teamColor({ team: { color: String(situation[side + "_color"] || "").replace(/^#/, "") } }) || "#3978d4";
@@ -327,13 +342,13 @@
     const probability = visual.win_probability;
     if (probability && Number.isFinite(Number(probability.pct))) {
       const wp = node("span", "asb-nba-wp", `WP ${text(probability.team_abbr) || ""} ${Number(probability.pct).toFixed(1)}%`);
-      wp.setAttribute("title", "ESPN win probability"); head.append(wp);
+      wp.setAttribute("title", tr("ESPN win probability")); head.append(wp);
     }
     section.append(head);
 
     const court = node("div", "asb-court");
     court.setAttribute("role", "img");
-    court.setAttribute("aria-label", `${result} của ${team} tại vị trí cú ném do ESPN cung cấp`);
+    court.setAttribute("aria-label", tr("{result} của {team} tại vị trí cú ném do ESPN cung cấp", { result, team }));
     court.append(nbaCourtSvg(visual));
     section.append(court);
     const run = visual.run;
@@ -344,7 +359,7 @@
       const streak = node("div", "asb-nba-run");
       const trend = node("span", "asb-nba-trend", "↑ ");
       trend.setAttribute("aria-hidden", "true");
-      streak.append(trend, node("span", "", `${text(run.team_abbr) || "Đội"} ${Number(run.points)}–0${seconds}`));
+      streak.append(trend, node("span", "", `${text(run.team_abbr) || tr("Đội")} ${Number(run.points)}–0${seconds}`));
       section.append(streak);
     }
     const detail = node("div", "asb-nba-play");
@@ -391,7 +406,8 @@
     const b = betStatus(game);
     if (!b) return null;
     const final = game.state === "final";
-    const word = (final ? { win: "thắng", loss: "thua", push: "hòa" } : { win: "đang thắng", loss: "đang thua", push: "đang hòa" })[b.state];
+    const word = tr((final ? { win: "thắng", loss: "thua", push: "hòa" }
+      : { win: "đang thắng", loss: "đang thua", push: "đang hòa" })[b.state]);
     const strip = node("div", "asb-bet asb-bet-" + b.state);
     const label = b.pick + " " + word + (b.state === "push" ? "" : " " + b.margin);
     strip.setAttribute("aria-label", label);
@@ -443,7 +459,7 @@
       price = americanOdds(live.total[side + "_odds"]);
     } else return null;
     const row = node("div", "asb-live-odds");
-    const full = "Live odds " + pick + (price ? " " + price : "") + " qua ESPN";
+    const full = tr("Live odds {pick} qua ESPN", { pick: pick + (price ? " " + price : "") });
     row.setAttribute("aria-label", full);
     row.setAttribute("title", full);
     const icon = node("span", "asb-live-odds-label", "📡");
@@ -459,13 +475,15 @@
     const parts = [];
     if (Number.isFinite(h.away)) parts.push(abbreviation(game, "away") + " " + signed(h.away));
     if (Number.isFinite(h.home)) parts.push(abbreviation(game, "home") + " " + signed(h.home));
-    if (Number.isFinite(h.total)) parts.push("Total " + usNumber(h.total));
+    if (Number.isFinite(h.total)) parts.push(tr("Total") + " " + usNumber(h.total));
     if (!parts.length) return null;
     const row = node("div", "asb-2h");
     const implied = h.implied === true;
     const started = integer(game.situation && game.situation.period) >= 3;
-    row.setAttribute("title", started ? "Line hiệp 2 đã khóa lúc halftime" : implied ? "Line hiệp 2 suy ra từ live odds toàn trận của ESPN" : "Line hiệp 2 trực tiếp");
-    row.setAttribute("aria-label", (started ? "Line hiệp 2 đã khóa " : implied ? "Line hiệp 2 suy ra " : "Line hiệp 2 trực tiếp ") + parts.join(", "));
+    row.setAttribute("title", tr(started ? "Line hiệp 2 đã khóa lúc halftime"
+      : implied ? "Line hiệp 2 suy ra từ live odds toàn trận của ESPN" : "Line hiệp 2 trực tiếp"));
+    row.setAttribute("aria-label", tr(started ? "Line hiệp 2 đã khóa {lines}"
+      : implied ? "Line hiệp 2 suy ra {lines}" : "Line hiệp 2 trực tiếp {lines}", { lines: parts.join(", ") }));
     row.append(node("span", "asb-2h-label", started ? "🔒 2H" : implied ? "⏱ ≈2H" : "⏱ 2H"));
     for (const part of parts) row.append(node("span", "", " · "), node("span", "asb-2h-val", part));
     return row;
@@ -478,11 +496,13 @@
     const halftime = live && (period === null || period < 3) && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail || "")));
     const card = node("article", "asb-card");
     card.dataset.gameId = String(game.game_id);
-    card.setAttribute("aria-label", league(game) + " " + abbreviation(game, "away") + " tại " + abbreviation(game, "home"));
+    card.setAttribute("aria-label", tr("{league} {away} tại {home}", {
+      league: league(game), away: abbreviation(game, "away"), home: abbreviation(game, "home"),
+    }));
     const meta = node("div", "asb-meta");
     meta.append(node("span", "asb-league", league(game)));
-    let clock = text(game.detail) || (live ? "Đang đá" : "Chờ kết quả");
-    if (final) clock = game.graded ? "Hết trận" : "Hết trận · chờ chấm";
+    let clock = tr(text(game.detail) || (live ? "Đang đá" : "Chờ kết quả"));
+    if (final) clock = tr(game.graded ? "Hết trận" : "Hết trận · chờ chấm");
     else if (live && text(situation.clock) && integer(situation.period) !== null && situation.period > 0
       && (!text(game.detail) || String(game.detail).includes(situation.clock)
         || situation.period >= 3 && /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail)))) {
@@ -529,8 +549,8 @@
       if (possesses) {
         const dot = node("span", "asb-possession");
         dot.setAttribute("role", "img");
-        dot.setAttribute("aria-label", name + " đang cầm banh");
-        dot.title = name + " đang cầm banh";
+        dot.setAttribute("aria-label", tr("{team} đang cầm banh", { team: name }));
+        dot.title = tr("{team} đang cầm banh", { team: name });
         title.append(dot);
       }
       identity.append(title, node("span", "asb-abbr", abbreviation(game, side)));
@@ -556,11 +576,12 @@
     }
     if (live && !halftime) {
       const items = [];
-      if (situation.possession === "away" || situation.possession === "home") items.push(abbreviation(game, situation.possession) + " đang cầm banh");
+      if (situation.possession === "away" || situation.possession === "home")
+        items.push(tr("{team} đang cầm banh", { team: abbreviation(game, situation.possession) }));
       const down = text(situation.down_distance), spot = text(situation.possession_text);
       if (down) items.push(down);
-      if (spot && (!down || !down.includes(spot))) items.push("Banh tại " + spot);
-      if (situation.red_zone === true) items.push("Red zone");
+      if (spot && (!down || !down.includes(spot))) items.push(tr("Banh tại {spot}", { spot }));
+      if (situation.red_zone === true) items.push(tr("Red zone"));
       if (items.length) {
         const status = node("div", "asb-situation" + (situation.red_zone === true ? " asb-red-zone" : ""), items.join(" · "));
         card.append(status);
@@ -650,5 +671,5 @@
     updateHalftimeClocks();
   }
 
-  window.ActionsScoreboard = { parseSituation, render, betStatus, pulseDelay };
-})();
+  root.ActionsScoreboard = { parseSituation, render, betStatus, pulseDelay };
+})(typeof window !== "undefined" ? window : globalThis);

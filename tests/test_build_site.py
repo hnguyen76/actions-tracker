@@ -72,6 +72,17 @@ def test_language_selector_supports_six_persisted_locales(tmp_path):
     assert ".language-picker select { position: absolute; inset: 0" in css and "opacity: 0" in css
 
 
+def test_chart_only_text_is_localized_before_drawing(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    # Canvas text cannot be fixed by the DOM observer after Chart.js draws it; SVG accessibility labels
+    # likewise need to be correct as soon as the graphic is created.
+    assert '"aria-label": tr("Win% theo phong độ lúc pick")' in html
+    assert 'title: (items) => tr("Tuần từ {date}"' in html
+    assert '"aria-label": tr(opts.ariaLabel || "Kèo đã qua theo mức đồng thuận")' in html
+    assert 'tr("Dưới 75%: {record}"' in html and 'tr("Từ 75%: {record}"' in html
+
+
 def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
     out = build_site({}, [], tmp_path / "site", None, "t")
     html = out.read_text("utf-8")
@@ -326,7 +337,7 @@ def test_expert_form_leads_with_plain_language_summary(tmp_path):
 
 def test_consensus_leads_with_plain_language_actions(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
-    assert 'data-tab="consensus" aria-selected="false">Đám đông<' in html
+    assert re.search(r'data-tab="consensus"[^>]*data-i18n="Đám đông"[^>]*>Đám đông<', html)
     assert "Đám đông có đáng theo không?" in html
     assert 'id="consensus-verdict"' in html and 'id="consensus-guide"' in html
     assert "THEO BÊN ĐÔNG" in html and "ĐÁNH NGƯỢC" in html and "TRÁNH" in html
