@@ -131,7 +131,8 @@ def test_news_command_refreshes_and_rebuilds_without_collecting_picks(tmp_path, 
     assert 'id="news-ticker-badge"' in html and 'T("Sports_News")' in html
     assert 'BREAKING NEWS' in html and 'YAHOO SPORTS' not in html and '"Sports_News":[]' in html
     assert 'badge.hidden = !espn.length' in html
-    assert 'prefers-reduced-motion: reduce' in html and 'Chuyển sang giao diện ${target}' in html
+    assert 'prefers-reduced-motion: reduce' in html
+    assert 'target === "tối" ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng"' in html
     assert 'Donate for me' in html and 'https://venmo.com/u/H13unguyen' in html
     assert 'id="zelle-donate"' in html and 'https://enroll.zellepay.com/qr-codes?data=' in html
     assert '4708945321' in html and 'navigator.clipboard.writeText(number)' in html

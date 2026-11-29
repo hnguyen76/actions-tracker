@@ -42,6 +42,7 @@
     "Đóng bộ lọc": ["Close filters", "关闭筛选", "Cerrar filtros", "फ़िल्टर बंद करें", "필터 닫기"],
     "bộ lọc đang dùng": ["active filters", "个筛选条件", "filtros activos", "सक्रिय फ़िल्टर", "활성 필터"],
     "Mở bộ lọc, {count} bộ lọc đang dùng": ["Open filters, {count} active", "打开筛选，{count} 个筛选条件生效", "Abrir filtros, {count} activos", "फ़िल्टर खोलें, {count} सक्रिय", "필터 열기, {count}개 사용 중"],
+    "Đóng bộ lọc, {count} bộ lọc đang dùng": ["Close filters, {count} active", "关闭筛选，{count} 个筛选条件生效", "Cerrar filtros, {count} activos", "फ़िल्टर बंद करें, {count} सक्रिय", "필터 닫기, {count}개 사용 중"],
     "Tin thể thao mới nhất": ["Latest sports news", "最新体育新闻", "Últimas noticias deportivas", "नवीनतम खेल समाचार", "최신 스포츠 뉴스"],
     "Kèo hôm nay": ["Today's picks", "今日投注", "Jugadas de hoy", "आज के पिक्स", "오늘의 픽"],
     "Kèo hiệp hai": ["Second-half picks", "下半场投注", "Segundo tiempo", "दूसरे हाफ के पिक्स", "후반전 픽"],
@@ -693,14 +694,18 @@
   let current = (() => {
     try { return normalize(storage() && storage().getItem(STORAGE_KEY)) || "vi"; } catch (_) { return "vi"; }
   })();
+  // Bounded per-locale cache: live score strings change frequently, so never allow a 24/7 tab to grow it forever.
+  const translationCache = new Map(LOCALES.map((locale) => [locale, new Map()]));
+  const textSources = new WeakMap(), textRendered = new WeakMap(), elementRendered = new WeakMap();
+  const attributeSources = new WeakMap(), attributeRendered = new WeakMap();
+  const boundSelectors = new Set();
 
   const interpolate = (value, vars) => String(value).replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) =>
     vars && Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all);
   const preserveCase = (source, translated) => source === source.toLocaleUpperCase("vi") && source !== source.toLocaleLowerCase("vi")
     ? translated.toLocaleUpperCase(TAGS[current]) : translated;
-  function text(value, vars) {
-    const source = String(value === null || value === undefined ? "" : value);
-    if (current === "vi") return interpolate(source, vars);
+  const WORD_CHAR = /[\p{L}\p{N}_]/u;
+  function translateText(source, vars) {
     const direct = dictionaries[current][source] || dictionaries.vi[source];
     if (direct) return interpolate(direct, vars);
     const caseKey = sourceByLower.get(source.toLocaleLowerCase("vi"));
@@ -722,20 +727,75 @@
     for (const phrase of sourcePhrases) {
       if (!translated.toLocaleLowerCase("vi").includes(phrase.toLocaleLowerCase("vi"))) continue;
       const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      translated = translated.replace(new RegExp(escaped, "gi"), (found) =>
-        preserveCase(found, dictionaries[current][phrase] || phrase));
+      const startsWithWord = WORD_CHAR.test(phrase[0] || ""), endsWithWord = WORD_CHAR.test(phrase.at(-1) || "");
+      translated = translated.replace(new RegExp(escaped, "giu"), (found, offset, full) => {
+        if (startsWithWord && offset > 0 && WORD_CHAR.test(full[offset - 1])) return found;
+        if (endsWithWord && offset + found.length < full.length && WORD_CHAR.test(full[offset + found.length])) return found;
+        return preserveCase(found, dictionaries[current][phrase] || phrase);
+      });
     }
     return interpolate(translated, vars);
   }
+  function text(value, vars) {
+    const source = String(value === null || value === undefined ? "" : value);
+    if (current === "vi") return interpolate(source, vars);
+    if (vars) return translateText(source, vars);
+    const cache = translationCache.get(current);
+    if (cache.has(source)) return cache.get(source);
+    const translated = translateText(source);
+    if (cache.size >= 2048) cache.clear();
+    cache.set(source, translated);
+    return translated;
+  }
   function applyLang() {
     if (root.document && root.document.documentElement) root.document.documentElement.lang = current;
+  }
+  const attributeMap = (store, node) => {
+    let map = store.get(node);
+    if (!map) { map = new Map(); store.set(node, map); }
+    return map;
+  };
+  const rememberText = (node, source, rendered) => {
+    if (!node || typeof node !== "object") return;
+    textSources.set(node, source); textRendered.set(node, rendered);
+  };
+  const writeAttribute = (node, attr, source) => {
+    const next = text(source), sources = attributeMap(attributeSources, node);
+    const rendered = attributeMap(attributeRendered, node);
+    sources.set(attr, source); rendered.set(attr, next);
+    if (typeof node.getAttribute === "function" && node.getAttribute(attr) === next) return 0;
+    node.setAttribute(attr, next); return 1;
+  };
+  const selectorLabel = (select) => {
+    if (!select) return;
+    select.value = current;
+    writeAttribute(select, "aria-label", "Ngôn ngữ");
+    writeAttribute(select, "title", "Ngôn ngữ");
+  };
+  function dispatchLocaleChange() {
+    const detail = { locale: current, localeTag: TAGS[current] }, doc = root.document;
+    let event = null;
+    try {
+      if (typeof root.CustomEvent === "function") event = new root.CustomEvent("actions:localechange", { detail });
+      else if (doc && typeof doc.createEvent === "function") {
+        event = doc.createEvent("CustomEvent"); event.initCustomEvent("actions:localechange", false, false, detail);
+      }
+      const target = typeof root.dispatchEvent === "function" ? root
+        : doc && typeof doc.dispatchEvent === "function" ? doc : null;
+      if (event && target) target.dispatchEvent(event);
+    } catch (_) { /* An old browser must not block the locale switch. */ }
   }
   function setLocale(value) {
     const next = normalize(value);
     if (!next) return false;
     const changed = next !== current; current = next;
     try { if (storage()) storage().setItem(STORAGE_KEY, current); } catch (_) { /* private browsing */ }
-    applyLang(); return changed;
+    applyLang();
+    if (!changed) return false;
+    if (root.document) translateDOM(root.document);
+    for (const select of boundSelectors) selectorLabel(select);
+    dispatchLocaleChange();
+    return true;
   }
   const all = (scope, selector) => {
     if (!scope) return [];
@@ -748,13 +808,15 @@
     if (!target) return 0;
     let changed = 0;
     for (const node of all(target, "[data-i18n]")) {
-      const next = text(node.getAttribute("data-i18n"));
+      const source = node.getAttribute("data-i18n"), next = text(source);
+      elementRendered.set(node, next);
       if (node.textContent !== next) { node.textContent = next; changed += 1; }
+      const child = node.firstChild;
+      if (child && child.nodeType === 3) rememberText(child, source, next);
     }
     for (const [marker, attr] of [["data-i18n-aria", "aria-label"], ["data-i18n-title", "title"], ["data-i18n-placeholder", "placeholder"]]) {
       for (const node of all(target, `[${marker}]`)) {
-        const next = text(node.getAttribute(marker));
-        if (node.getAttribute(attr) !== next) { node.setAttribute(attr, next); changed += 1; }
+        changed += writeAttribute(node, attr, node.getAttribute(marker));
       }
     }
     const doc = target.ownerDocument || (target.nodeType === 9 ? target : root.document);
@@ -765,14 +827,25 @@
       while ((node = walker.nextNode())) {
         const parent = node.parentElement;
         if (!parent || (typeof parent.closest === "function" && parent.closest("script,style,noscript,code,pre,[data-i18n-skip]"))) continue;
-        const next = text(node.nodeValue);
+        if (typeof parent.closest === "function" && parent.closest("[data-i18n]")) continue;
+        const currentValue = String(node.nodeValue ?? ""), lastRendered = textRendered.get(node);
+        if (!textSources.has(node) || !textRendered.has(node) || currentValue !== lastRendered) textSources.set(node, currentValue);
+        const source = textSources.get(node), next = text(source);
+        textRendered.set(node, next);
         if (node.nodeValue !== next) { node.nodeValue = next; changed += 1; }
       }
       for (const node of all(target, "[aria-label],[title],[placeholder],[data-label]")) {
         if (typeof node.closest === "function" && node.closest("[data-i18n-skip]")) continue;
         for (const attr of ["aria-label", "title", "placeholder", "data-label"]) {
           if (!node.hasAttribute || !node.hasAttribute(attr)) continue;
-          const before = node.getAttribute(attr), next = text(before);
+          const marker = { "aria-label": "data-i18n-aria", title: "data-i18n-title",
+            placeholder: "data-i18n-placeholder" }[attr];
+          if (marker && node.hasAttribute(marker)) continue;
+          const before = node.getAttribute(attr), sources = attributeMap(attributeSources, node);
+          const rendered = attributeMap(attributeRendered, node), lastRendered = rendered.get(attr);
+          if (!sources.has(attr) || !rendered.has(attr) || before !== lastRendered) sources.set(attr, before);
+          const source = sources.get(attr), next = text(source);
+          rendered.set(attr, next);
           if (before !== next) { node.setAttribute(attr, next); changed += 1; }
         }
       }
@@ -789,14 +862,10 @@
         const option = doc.createElement("option"); option.value = code; option.textContent = NAMES[code]; select.append(option);
       }
     }
-    select.value = current;
-    select.setAttribute("aria-label", text("Ngôn ngữ")); select.setAttribute("title", text("Ngôn ngữ"));
-    const change = () => {
-      if (!setLocale(select.value)) return;
-      if (root.location && typeof root.location.reload === "function") root.location.reload();
-    };
+    boundSelectors.add(select); selectorLabel(select);
+    const change = () => { setLocale(select.value); };
     select.addEventListener("change", change);
-    return () => select.removeEventListener("change", change);
+    return () => { boundSelectors.delete(select); select.removeEventListener("change", change); };
   }
   function observe(scope) {
     const target = scope || (root.document && root.document.body);
@@ -837,8 +906,19 @@
     observer = new Observer((mutations) => {
       if (stopped) return;
       for (const mutation of mutations) {
-        if (["attributes", "characterData"].includes(mutation.type)) enqueue(mutation.target);
-        if (mutation.type === "childList" && mutation.target) enqueue(mutation.target);
+        if (mutation.type === "characterData") {
+          const node = mutation.target;
+          if (!textRendered.has(node) || String(node.nodeValue ?? "") !== textRendered.get(node)) enqueue(node);
+        }
+        if (mutation.type === "attributes") {
+          const node = mutation.target, attr = mutation.attributeName;
+          const rendered = attributeRendered.get(node), value = node && node.getAttribute ? node.getAttribute(attr) : null;
+          if (!rendered || !rendered.has(attr) || value !== rendered.get(attr)) enqueue(node);
+        }
+        if (mutation.type === "childList" && mutation.target
+            && (!elementRendered.has(mutation.target) || mutation.target.textContent !== elementRendered.get(mutation.target))) {
+          enqueue(mutation.target);
+        }
         for (const node of mutation.addedNodes || []) {
           if (!mutation.target) enqueue(node);
         }

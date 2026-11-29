@@ -83,6 +83,37 @@ def test_chart_only_text_is_localized_before_drawing(tmp_path):
     assert 'tr("Dưới 75%: {record}"' in html and 'tr("Từ 75%: {record}"' in html
 
 
+def test_locale_change_rerenders_locally_without_reset_or_fetch(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    assert 'window.addEventListener("actions:localechange", refreshLocaleUI)' in html
+    assert 'render({ refreshLive: false })' in html
+    assert 'options.refreshLive !== false && Date.now() - soccerLive.at' in html
+    assert 'options.refreshLive !== false && !browserLive.busy' in html
+    assert 'const left = Number(window.scrollX) || 0, top = Number(window.scrollY) || 0' in html
+    assert 'window.scrollTo({ left, top, behavior: "instant" })' in html
+    assert 'const emptyText = () => tr(EMPTY_TEXT)' in html
+    assert 'const resultLabel = (res) => tr(RESULT_LABEL[res]' in html
+    assert 'const series = SERIES.map((item) => ({ ...item, name: tr(item.name) }))' in html
+    assert 'tr("Quét sau {time}", { time })' in html
+    locale_block = html[html.index("function refreshLocaleUI()") : html.index('window.addEventListener("actions:localechange"')]
+    assert "refreshData(" not in locale_block and "refreshLiveScores(" not in locale_block and "refreshSoccerLive(" not in locale_block
+    assert "filters(" not in locale_block and "tabs(" not in locale_block
+    assert locale_block.count("I18N.translateDOM(document)") == 0
+
+
+def test_language_picker_keeps_globe_visible_above_native_select(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    css = (tmp_path / "site" / "dashboard.css").read_text("utf-8")
+    select_at = html.index('<select id="language-select"')
+    icon_at = html.index('<svg class="language-picker-icon"')
+    assert select_at < icon_at
+    assert ".language-picker > .language-picker-icon" in css
+    assert "z-index: 2" in css and "pointer-events: none" in css
+    assert ".language-picker select { position: absolute" in css and "z-index: 1" in css
+
+
 def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
     out = build_site({}, [], tmp_path / "site", None, "t")
     html = out.read_text("utf-8")
