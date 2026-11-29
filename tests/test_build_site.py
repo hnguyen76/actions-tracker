@@ -113,6 +113,21 @@ def test_language_picker_keeps_globe_visible_above_native_select(tmp_path):
     assert ".language-picker > .language-picker-icon" in css
     assert "z-index: 2" in css and "pointer-events: none" in css
     assert ".language-picker select { position: absolute" in css and "z-index: 1" in css
+    assert ".sr-only { position: absolute !important" in css and "clip: rect(0, 0, 0, 0)" in css
+    assert "#theme-toggle::before" not in css
+    assert ".theme-toggle { color: #ffd166" in css
+
+
+def test_christmas_logo_has_lightweight_distinctive_motion(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    css = (out.parent / "dashboard.css").read_text("utf-8")
+    assert 'class="christmas-lights"' in html
+    assert html.count('class="christmas-bulb ') == 6
+    assert 'class="brand-ball-bob"' in html
+    assert 'class="christmas-tag-bg"' in html
+    assert "@keyframes logo-ball-bob" in css and "@keyframes logo-light-twinkle" in css
+    assert ".season-christmas .brand-ball-bob, .season-christmas .christmas-hat-bob," in css
 
 
 def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
