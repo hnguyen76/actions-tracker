@@ -482,19 +482,28 @@ LIVE_GAME_COLS = ["game_id", "league", "start_time", "home_name", "away_name", "
                   "espn_event_id"]
 
 
-def live_games_table(conn: sqlite3.Connection, now: str) -> pd.DataFrame:
-    """Unfinished picked games the open dashboard may poll directly; never changes the database."""
+def live_games_table(conn: sqlite3.Connection, now: str, extra_game_ids=None) -> pd.DataFrame:
+    """Unfinished tracked games the open dashboard may poll directly; never changes the database.
+
+    Normally a game is tracked because Action Network has at least one pick for it. ``extra_game_ids``
+    lets an explicitly configured owner ticket opt in even when that external pick feed is empty.
+    """
     has_ids = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_game_ids'").fetchone()
     id_column = "i.espn_event_id" if has_ids else "NULL AS espn_event_id"
     join = "LEFT JOIN live_game_ids i ON i.game_id = g.id " if has_ids else ""
     t = pd.Timestamp(now)
+    owner_ids = sorted({int(game_id) for game_id in (extra_game_ids or [])})
+    placeholders = ",".join("?" for _ in owner_ids)
+    tracked = "EXISTS (SELECT 1 FROM picks p WHERE p.game_id = g.id)"
+    if owner_ids:
+        tracked = f"({tracked} OR g.id IN ({placeholders}))"
     rows = conn.execute(
         "SELECT g.id AS game_id, g.league, g.start_time, g.home_name, g.away_name, g.home_abbr, g.away_abbr, "
         f"{id_column} FROM games g {join}"
         "WHERE g.league IN ('nfl', 'ncaaf', 'nba') AND (g.status IS NULL OR g.status != 'complete') "
         "AND g.start_time > ? AND g.start_time <= ? "
-        "AND EXISTS (SELECT 1 FROM picks p WHERE p.game_id = g.id) ORDER BY g.start_time, g.id",
-        (_iso(t - pd.Timedelta(hours=GAME_HOURS)), _iso(t + pd.Timedelta(hours=LINE_LEAD_H))))
+        f"AND {tracked} ORDER BY g.start_time, g.id",
+        (_iso(t - pd.Timedelta(hours=GAME_HOURS)), _iso(t + pd.Timedelta(hours=LINE_LEAD_H)), *owner_ids))
     return pd.DataFrame([dict(r) for r in rows], columns=LIVE_GAME_COLS)
 
 

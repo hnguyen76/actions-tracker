@@ -1,12 +1,55 @@
 {
-  "bets": [
+  "tickets": [
     {
-      "game_id": 290997,
-      "market": "total",
-      "bet_side": "under",
-      "line": 47.5,
-      "line_source": "owner_pregame",
-      "basis": "Pregame · Total cả trận"
+      "ticket_id": "2026-11-29-parlay-4",
+      "ticket_type": "parlay",
+      "ticket_label": "Parlay 4 đội",
+      "risk_usd": 25.0,
+      "to_win_usd": 250.0,
+      "legs": [
+        {"game_id": 291001, "market": "spread", "bet_side": "home", "line": 3.5, "odds": -105},
+        {"game_id": 291002, "market": "spread", "bet_side": "away", "line": 6.0, "odds": -105},
+        {"game_id": 291004, "market": "spread", "bet_side": "home", "line": 6.5, "odds": -105},
+        {"game_id": 291005, "market": "spread", "bet_side": "away", "line": -1.0, "odds": -105}
+      ]
+    },
+    {
+      "ticket_id": "2026-11-29-no-cin-under-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 52.5,
+      "to_win_usd": 50.0,
+      "legs": [
+        {
+          "game_id": 290997,
+          "market": "total",
+          "bet_side": "under",
+          "line": 47.5,
+          "odds": -105,
+          "line_source": "owner_pregame",
+          "basis": "Pregame · Total cả trận"
+        }
+      ]
+    },
+    {
+      "ticket_id": "2026-11-29-reverse-ind-under",
+      "ticket_type": "reverse",
+      "ticket_label": "Reverse $25",
+      "amount_usd": 25.0,
+      "risk_usd": 52.5,
+      "to_win_usd": 100.0,
+      "legs": [
+        {"game_id": 291001, "market": "spread", "bet_side": "home", "line": 3.5, "odds": -105},
+        {
+          "game_id": 290997,
+          "market": "total",
+          "bet_side": "under",
+          "line": 47.5,
+          "odds": -105,
+          "line_source": "owner_pregame",
+          "basis": "Pregame · Total cả trận"
+        }
+      ]
     }
   ]
 }

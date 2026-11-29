@@ -170,7 +170,7 @@ def test_today_date_is_iso_on_ios_safari(tmp_path):
     assert 'new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York"' in html
     assert 'return `${parts.year}-${parts.month}-${parts.day}`' in html
     assert 'toLocaleDateString("en-CA", { timeZone: "America/New_York" })' not in html
-    assert 'const rows = methodRows.filter((r) => r.et_date === today' in html
+    assert 'const gradedMethod = methodRows.filter((r) => r.et_date === today' in html
     assert 'const rows = rawFilter(methodRows).filter((r) => r.et_date === today' not in html
 
 
@@ -429,21 +429,32 @@ def test_upcoming_has_prime_time_analysis_from_kickoff_window(tmp_path):
 
 def test_live_scores_include_every_tracked_pick_source(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
-    assert 'for (const r of T("In_Play"))' in html
-    assert 'const priority = (r) => isOwnerBet(r) ? 3' in html
-    assert 'if (!old || priority(r) > priority(old)) plays.set(k, r)' in html
-    assert 'if (plays.get(key(r))?.source === "Cách của bạn") plays.delete(key(r))' in html
-    assert 'for (const table of ["In_Play", "Upcoming"])' in html
+    assert 'const input = T("In_Play"), ownerSelections = new Set(input.filter(isOwnerBet).map(selectionKey))' in html
+    assert 'const mergeOwner = (old, row)' in html and 'owner_tickets: metas.filter' in html
+    assert 'if (!isOwnerBet(r) && ownerSelections.has(selectionKey(r))) return' in html
+    assert 'if (plays.get(baseKey(r))?.source === "Cách của bạn") plays.delete(baseKey(r))' in html
+    assert 'for (const table of ["In_Play", "Upcoming", "Owner_Bets"])' in html
     assert "groupLiveRows(rows).map((group)" in html and "plays: group.plays.map" in html
 
 
 def test_owner_bet_is_labeled_and_kept_in_daily_results_without_fake_units(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
-    assert 'const methodRows = [...T("Decision_Method"), ...T("Owner_Bets")];' in html
-    assert 'isOwnerBet(r) ? "Bet của bạn · "' in html
+    assert 'const methodRows = T("Decision_Method");' in html and 'const tickets = ownerTicketGroups(today);' in html
+    assert 'const owner = isOwnerBet(r) ? `Bet của bạn · ${ownerTicketNames(r).join(" + ")} · `' in html
     assert 'detail.prepend(detailBlock("Bet của bạn"' in html
     assert 'Bet của bạn · Line pregame cố định' in html
     assert 'owner ? ownerBetSnapshotDetail(p) : methodSnapshotDetail(p)' in html
+
+
+def test_owner_tickets_show_every_leg_and_refresh_with_live_scores(tmp_path):
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    assert 'id="owner-tickets-card"' in html and 'id="owner-tickets-list"' in html
+    assert 'function ownerTicketGroups(day = null)' in html and 'T("Owner_Tickets")' in html
+    assert 'function ownerTicketCard(ticket, expanded = false)' in html
+    assert 'ticket.rows.slice().sort' in html and 'ownerBetLineLabel(row)' in html
+    update = html[html.index("function updateLiveCard()") : html.index("async function refreshLiveScores()")]
+    assert "ownerTicketsCard();" in update
+    assert 'Risk {risk} · To win {win}' in html and 'result === "mixed" || result === "review"' in html
 
 
 def test_rules_tab_leads_with_plain_language_status_cards(tmp_path):

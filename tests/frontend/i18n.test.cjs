@@ -135,6 +135,10 @@ test('text translates source phrases, interpolates variables and safely falls ba
   assert.equal(i18n.text('Ngày · Kết quả'), 'Date · Result');
   assert.equal(i18n.text('Bet của bạn · Total · Under 47,5'), 'Your bet · Total · Under 47,5');
   assert.equal(i18n.text('Line pregame cố định'), 'Fixed pregame line');
+  assert.equal(i18n.text('Vé của bạn · Parlay'), 'Your ticket · Parlay');
+  assert.equal(i18n.text('Parlay 4 đội'), '4-leg Parlay');
+  assert.equal(i18n.text('3 vé · Risk $130.00 · To win $400.00'), '3 tickets · Risk $130.00 · To win $400.00');
+  assert.equal(i18n.text('Cần xem lại'), 'Review');
   assert.equal(i18n.text('THEO BÊN ĐÔNG'), 'FOLLOW THE MAJORITY');
   assert.equal(i18n.text('vào'), 'vào', 'short translation keys must not corrupt a longer word');
   for (const [locale, expected] of [['zh', '赢'], ['es', 'Ganada'], ['hi', 'जीत'], ['ko', '승']]) {
