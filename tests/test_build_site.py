@@ -43,7 +43,8 @@ def test_empty_tables_render(tmp_path):
 def test_footer_credits_dellwood_digital(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     assert 'Developed by <a href="https://dellwooddigital.com/index.html#services"' in html
-    assert 'target="_blank" rel="noopener noreferrer">Dellwood Digital</a>' in html
+    assert 'target="_blank" rel="noopener noreferrer"><img src="dellwood-digital-logo.svg"' in html
+    assert '>Dellwood Digital</a>' in html
 
 
 def test_live_score_assets_are_published_with_dashboard(tmp_path):
