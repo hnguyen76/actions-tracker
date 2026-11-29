@@ -204,7 +204,77 @@ test('translateDOM translates text, aria, title and placeholder with no-op loop 
   assert.equal(input.attrs.placeholder, 'No data yet');
 });
 
-test('bindSelector creates options, sets accessible labels, saves and reloads', () => {
+test('locale changes translate in place, preserve sources and accept later external content', () => {
+  const { root, values } = environment('vi');
+  const parent = { closest: () => null };
+  const textNode = { nodeType: 3, nodeValue: 'Kèo sắp tới', parentElement: parent };
+  const aria = {
+    attrs: { 'aria-label': 'Mở bộ lọc' }, closest: () => null,
+    hasAttribute(key) { return Object.prototype.hasOwnProperty.call(this.attrs, key); },
+    getAttribute(key) { return this.attrs[key]; }, setAttribute(key, value) { this.attrs[key] = value; },
+  };
+  root.document.nodeType = 9;
+  root.document.querySelectorAll = (selector) => selector === '[aria-label],[title],[placeholder],[data-label]' ? [aria] : [];
+  root.document.createTreeWalker = () => {
+    let sent = false; return { nextNode: () => sent ? null : (sent = true, textNode) };
+  };
+  const events = [];
+  root.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options.detail; } };
+  root.dispatchEvent = (event) => { events.push({ event, text: textNode.nodeValue, aria: aria.attrs['aria-label'] }); return true; };
+  const i18n = createI18n(root);
+  i18n.translateDOM(root.document); // record the original Vietnamese source
+
+  assert.equal(i18n.setLocale('en'), true);
+  assert.equal(textNode.nodeValue, 'Upcoming picks');
+  assert.equal(aria.attrs['aria-label'], 'Open filters');
+  assert.equal(i18n.setLocale('zh'), true);
+  assert.equal(textNode.nodeValue, '即将开始');
+  assert.equal(aria.attrs['aria-label'], '打开筛选');
+  assert.equal(i18n.setLocale('vi'), true);
+  assert.equal(textNode.nodeValue, 'Kèo sắp tới');
+  assert.equal(aria.attrs['aria-label'], 'Mở bộ lọc');
+  assert.equal(root.location.reloads, 0);
+  assert.deepEqual(events.map(({ event }) => event.detail.locale), ['en', 'zh', 'vi']);
+  assert.deepEqual(events.map(({ text }) => text), ['Upcoming picks', '即将开始', 'Kèo sắp tới'],
+    'localechange fires synchronously after the DOM is translated');
+  assert.equal(values.get('actions-language'), 'vi');
+
+  i18n.setLocale('en');
+  textNode.nodeValue = 'Thua'; aria.attrs['aria-label'] = 'Đóng bộ lọc';
+  i18n.translateDOM(root.document);
+  assert.equal(textNode.nodeValue, 'Loss');
+  assert.equal(aria.attrs['aria-label'], 'Close filters');
+  i18n.setLocale('zh');
+  assert.equal(textNode.nodeValue, '输');
+  assert.equal(aria.attrs['aria-label'], '关闭筛选');
+  i18n.setLocale('vi');
+  assert.equal(textNode.nodeValue, 'Thua');
+  assert.equal(aria.attrs['aria-label'], 'Đóng bộ lọc');
+});
+
+test('explicit i18n nodes never retranslate Experts into repeated suffixes', () => {
+  const { root } = environment('en');
+  let marked;
+  const child = { nodeType: 3, nodeValue: 'Expert', parentElement: null };
+  marked = {
+    attrs: { 'data-i18n': 'Expert' }, firstChild: child,
+    get textContent() { return child.nodeValue; }, set textContent(value) { child.nodeValue = value; },
+    getAttribute(key) { return this.attrs[key]; },
+  };
+  child.parentElement = { closest: (selector) => selector === '[data-i18n]' ? marked : null };
+  root.document.nodeType = 9;
+  root.document.querySelectorAll = (selector) => selector === '[data-i18n]' ? [marked] : [];
+  root.document.createTreeWalker = () => {
+    let sent = false; return { nextNode: () => sent ? null : (sent = true, child) };
+  };
+  const i18n = createI18n(root);
+  for (let pass = 0; pass < 25; pass += 1) i18n.translateDOM(root.document);
+  assert.equal(marked.textContent, 'Experts');
+  i18n.setLocale('zh'); assert.equal(marked.textContent, '专家');
+  i18n.setLocale('vi'); assert.equal(marked.textContent, 'Expert');
+});
+
+test('bindSelector creates options, updates accessible labels and switches without reload', () => {
   const { root, values } = environment('vi');
   values.set('actions-active-tab', 'second-half');
   values.set('actions-nav-mode', 'tab');
@@ -212,6 +282,7 @@ test('bindSelector creates options, sets accessible labels, saves and reloads', 
   const select = {
     options: [], value: '', attrs: {},
     append(option) { this.options.push(option); }, setAttribute(key, value) { this.attrs[key] = value; },
+    getAttribute(key) { return this.attrs[key]; },
     addEventListener(type, fn) { listeners[type] = fn; }, removeEventListener(type) { delete listeners[type]; },
   };
   root.document.getElementById = (id) => id === 'language-select' ? select : null;
@@ -226,7 +297,9 @@ test('bindSelector creates options, sets accessible labels, saves and reloads', 
   assert.equal(values.get('actions-language'), 'zh');
   assert.equal(values.get('actions-active-tab'), 'second-half');
   assert.equal(values.get('actions-nav-mode'), 'tab');
-  assert.equal(root.location.reloads, 1);
+  assert.equal(select.attrs['aria-label'], '语言');
+  assert.equal(select.attrs.title, '语言');
+  assert.equal(root.location.reloads, 0);
   dispose(); assert.equal(listeners.change, undefined);
 });
 
@@ -278,6 +351,35 @@ test('observe batches mutation storms and disconnects while translating to preve
   assert.equal(queued.length, 0, 'translation mutations do not recursively schedule another flush');
   observer.disconnect();
   assert.equal(disconnectCalls, 2);
+});
+
+test('observer treats an external live-text mutation as the new source for later locales', () => {
+  const { root } = environment('en');
+  let callback;
+  const queued = [];
+  root.queueMicrotask = (fn) => queued.push(fn);
+  root.MutationObserver = class {
+    constructor(fn) { callback = fn; }
+    observe() {}
+    disconnect() {}
+  };
+  const body = { nodeType: 1, querySelectorAll: () => [], closest: () => null };
+  const textNode = { nodeType: 3, nodeValue: 'Thắng', parentElement: body };
+  body.ownerDocument = root.document; root.document.body = body; root.document.nodeType = 9;
+  root.document.createTreeWalker = () => {
+    let sent = false; return { nextNode: () => sent ? null : (sent = true, textNode) };
+  };
+  const i18n = createI18n(root);
+  i18n.observe(body);
+  assert.equal(textNode.nodeValue, 'Win');
+
+  textNode.nodeValue = 'Thua';
+  callback([{ type: 'characterData', target: textNode, addedNodes: [] }]);
+  assert.equal(queued.length, 1);
+  queued.shift()();
+  assert.equal(textNode.nodeValue, 'Loss');
+  i18n.setLocale('zh'); assert.equal(textNode.nodeValue, '输');
+  i18n.setLocale('vi'); assert.equal(textNode.nodeValue, 'Thua');
 });
 
 test('observe watches dynamic data-label changes', () => {

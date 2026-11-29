@@ -680,8 +680,6 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     <div class="status" id="league-status"></div>
     <div class="actions">
       <label class="language-picker" title="Chọn ngôn ngữ">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9M12 3c-2.6 2.5-4 5.5-4 9s1.4 6.5 4 9"/></svg>
-        <span class="sr-only">Ngôn ngữ</span>
         <select id="language-select" aria-label="Chọn ngôn ngữ" data-i18n-skip>
           <option value="vi">VI · Tiếng Việt</option>
           <option value="en">EN · English</option>
@@ -690,6 +688,8 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
           <option value="hi">हिं · हिन्दी</option>
           <option value="ko">한 · 한국어</option>
         </select>
+        <svg class="language-picker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9M12 3c-2.6 2.5-4 5.5-4 9s1.4 6.5 4 9"/></svg>
+        <span class="sr-only">Ngôn ngữ</span>
       </label>
       <button class="btn icon-control theme-toggle" id="theme-toggle" type="button" aria-label="Chuyển sang giao diện sáng" title="Giao diện sáng">
         <svg class="theme-toggle-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -1176,7 +1176,8 @@ const DATA = /*__DATA__*/null;
   const I18N = window.ActionsI18n || null;
   const tr = (value, vars) => I18N ? I18N.text(value, vars) : String(value ?? "");
   const localeTag = () => I18N ? I18N.localeTag() : "vi-VN";
-  const EMPTY_TEXT = tr("Chưa có dữ liệu");
+  const EMPTY_TEXT = "Chưa có dữ liệu";
+  const emptyText = () => tr(EMPTY_TEXT);
   const BREAKEVEN = 0.5238;
   const BUCKETS = ["50-60", "60-75", "75-90", "90-100"];
   const MARKET_LABEL = { ALL: "Tất cả", spread: "Spread", ml: "Moneyline", total: "Total" };
@@ -1205,8 +1206,8 @@ const DATA = /*__DATA__*/null;
     forecast: ["⌁", "Dự báo xác suất", "Ước tính khả năng thắng dựa trên các tình huống cũ giống nhau.", "Chỉ đáng chú ý khi backtest vượt 52,4% và có đủ mẫu. Phần trăm là ước tính, không phải odds sportsbook."],
   };
   const SERIES = [
-    { key: "consensus_60plus", name: tr("Consensus ≥60%"), color: "--s1" },
-    { key: "top10_experts", name: tr("Top 10 expert"), color: "--s2" },
+    { key: "consensus_60plus", name: "Consensus ≥60%", color: "--s1" },
+    { key: "top10_experts", name: "Top 10 expert", color: "--s2" },
   ];
 
   let D = DATA || { generated_at: null, league_status: [], tables: {} };
@@ -1289,7 +1290,7 @@ const DATA = /*__DATA__*/null;
   function renderTable(target, rows, columns, onRow, opts) {
     const host = document.getElementById(target);
     host.replaceChildren();
-    if (!rows.length) { host.append(el("div", { class: "empty", text: EMPTY_TEXT })); return; }
+    if (!rows.length) { host.append(el("div", { class: "empty", text: emptyText() })); return; }
     const st = tableState[target] || (tableState[target] = { col: null, dir: 1, page: 0 });
     if (st.col !== null && st.col >= columns.length) st.col = null;
     const keyOf = (c, r) => { const v = c.sort ? c.sort(r) : c.value(r); return v instanceof Node ? v.textContent : v; };
@@ -1429,14 +1430,20 @@ const DATA = /*__DATA__*/null;
     dataHealth();
   }
 
+  function updateThemeControlLabel() {
+    const btn = document.getElementById("theme-toggle");
+    if (!btn) return;
+    const target = document.documentElement.getAttribute("data-theme") === "light" ? "tối" : "sáng";
+    btn.setAttribute("aria-label", tr(target === "tối" ? "Chuyển sang giao diện tối" : "Chuyển sang giao diện sáng"));
+    btn.setAttribute("title", tr(target === "tối" ? "Giao diện tối" : "Giao diện sáng"));
+  }
+
   function theme() {
     const btn = document.getElementById("theme-toggle");
     const apply = (t) => {
       if (t === "light") document.documentElement.setAttribute("data-theme", "light");
       else document.documentElement.removeAttribute("data-theme");
-      const target = t === "light" ? "tối" : "sáng";
-      btn.setAttribute("aria-label", `Chuyển sang giao diện ${target}`);
-      btn.setAttribute("title", `Giao diện ${target}`);
+      updateThemeControlLabel();
     };
     let saved = null;
     try { saved = localStorage.getItem("theme"); } catch (e) { /* storage blocked */ }
@@ -1588,6 +1595,18 @@ const DATA = /*__DATA__*/null;
     fm.addEventListener("change", () => { state.market = fm.value; render(); });
     const fr = document.getElementById("f-range");
     fr.addEventListener("change", () => { state.range = Number(fr.value); render(); });
+  }
+
+  function updateFilterControlLabels() {
+    const league = document.getElementById("f-league");
+    for (const option of league ? league.options : []) {
+      if (option.value === "ALL") option.textContent = tr("Tất cả");
+    }
+    const market = document.getElementById("f-market");
+    for (const option of market ? market.options : []) option.textContent = tr(MARKET_LABEL[option.value] || option.value);
+    const ranges = { "7": "7 ngày", "30": "30 ngày", "90": "90 ngày", "0": "Tất cả" };
+    const range = document.getElementById("f-range");
+    for (const option of range ? range.options : []) option.textContent = tr(ranges[option.value] || option.textContent);
   }
 
   function inRangeAhead(row) {
@@ -2016,8 +2035,8 @@ const DATA = /*__DATA__*/null;
     const result = r.method_result || r.side_result;
     const action = r.day_group === "T7-CN" ? `Đánh ngược side đa số ${r.pick}` : `Theo side đa số ${r.pick}`;
     const comparison = board
-      ? `${action} · expert ${num(r.votes)}/${num(r.total_votes)} (${num(r.majority_pct)}%) · kết quả: ${RESULT_LABEL[result] || result}`
-      : `${action} · kết quả: ${RESULT_LABEL[result] || result}`;
+      ? `${action} · expert ${num(r.votes)}/${num(r.total_votes)} (${num(r.majority_pct)}%) · kết quả: ${resultLabel(result)}`
+      : `${action} · kết quả: ${resultLabel(result)}`;
     return el("div", { class: "detail-grid" },
       detailBlock("So sánh trước trận → kết quả", comparison),
       detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${x.text || "–"}`)),
@@ -2036,7 +2055,7 @@ const DATA = /*__DATA__*/null;
     const d = saved.data || {};
     const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
       : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
-    const comparison = `Bạn đặt ${r.pick}${line} · ${r.method === "follow" ? "theo" : "ngược"} đám đông ${r.crowd} ${num(r.votes)}/${num(r.total_votes)} · kết quả: ${RESULT_LABEL[r.result] || r.result}`;
+    const comparison = `Bạn đặt ${r.pick}${line} · ${r.method === "follow" ? "theo" : "ngược"} đám đông ${r.crowd} ${num(r.votes)}/${num(r.total_votes)} · kết quả: ${resultLabel(r.result)}`;
     return el("div", { class: "detail-grid" },
       detailBlock("Pregame → kết quả", comparison),
       detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${x.text || "–"}`)),
@@ -2563,7 +2582,7 @@ const DATA = /*__DATA__*/null;
     const host = document.getElementById(target);
     host.replaceChildren();
     const got = FORM_ROWS.map(([dim, b, label]) => ({ label, dim, r: rows.find((x) => x.dim === dim && x.bucket === b) }));
-    if (!got.some((g) => g.r)) { host.append(el("div", { class: "empty", text: EMPTY_TEXT })); return; }
+    if (!got.some((g) => g.r)) { host.append(el("div", { class: "empty", text: emptyText() })); return; }
     const x0 = 150, x1 = 330, y0 = 34, rh = 26, gap = 26, W = 420;
     const yy = (i) => y0 + i * rh + (i >= 3 ? gap : 0), yEnd = yy(FORM_ROWS.length - 1) + 16;
     const xs = (p) => x0 + p * (x1 - x0);
@@ -2767,23 +2786,24 @@ const DATA = /*__DATA__*/null;
       rows = rows.filter((r) => new Date(r.week_start).getTime() >= cutoff);
     }
     const weeks = [...new Set(rows.map((r) => r.week_start))].sort();
+    const series = SERIES.map((item) => ({ ...item, name: tr(item.name) }));
     const ctx = document.getElementById("trend-chart");
     if (charts.trend) charts.trend.destroy();
     const opts = baseOptions();
     opts.interaction = { mode: "index", intersect: false };
     opts.plugins.legend = { display: true, position: "top", align: "start",
       labels: { color: css("--ink-2"), usePointStyle: true, pointStyle: "line", boxWidth: 18 } };
-    opts.plugins.refline = { directLabels: SERIES.length <= 4 };
+    opts.plugins.refline = { directLabels: series.length <= 4 };
     opts.plugins.tooltip.callbacks = {
       title: (items) => tr("Tuần từ {date}", { date: items[0].label }),
       label: (item) => {
-        const r = rows.find((x) => x.week_start === weeks[item.dataIndex] && x.series === SERIES[item.datasetIndex].key);
-        return r ? `${pct(r.win_pct)} · ${SERIES[item.datasetIndex].name} (n=${r.n})` : null;
+        const r = rows.find((x) => x.week_start === weeks[item.dataIndex] && x.series === series[item.datasetIndex].key);
+        return r ? `${pct(r.win_pct)} · ${series[item.datasetIndex].name} (n=${r.n})` : null;
       },
     };
     charts.trend = new Chart(ctx, {
       type: "line",
-      data: { labels: weeks, datasets: SERIES.map((s) => ({
+      data: { labels: weeks, datasets: series.map((s) => ({
         label: s.name,
         data: weeks.map((w) => { const r = rows.find((x) => x.week_start === w && x.series === s.key); return r && r.win_pct !== null ? r.win_pct * 100 : null; }),
         borderColor: css(s.color), backgroundColor: css(s.color), borderWidth: 2, pointRadius: 4, pointHoverRadius: 6,
@@ -2791,7 +2811,7 @@ const DATA = /*__DATA__*/null;
       })) },
       options: opts, plugins: [refLinePlugin],
     });
-    const name = Object.fromEntries(SERIES.map((s) => [s.key, s.name]));
+    const name = Object.fromEntries(series.map((s) => [s.key, s.name]));
     renderTable("trend-table", rows.slice().sort((a, b) => (b.week_start > a.week_start ? 1 : -1)), [
       { label: "Tuần từ", value: (r) => r.week_start },
       { label: "Nhóm", value: (r) => name[r.series] || r.series },
@@ -2808,15 +2828,16 @@ const DATA = /*__DATA__*/null;
     if (text !== undefined) e.textContent = typeof text === "string" ? tr(text) : text;
     return e;
   }
-  const RESULT_LABEL = { win: tr("Thắng"), loss: tr("Thua"), push: tr("Hòa") };
-  const resultPill = (res) => el("span", { class: "pill " + (res === "win" ? "win" : res === "loss" ? "loss" : ""), text: RESULT_LABEL[res] || res || "–" });
+  const RESULT_LABEL = { win: "Thắng", loss: "Thua", push: "Hòa" };
+  const resultLabel = (res) => tr(RESULT_LABEL[res] || res || "–");
+  const resultPill = (res) => el("span", { class: "pill " + (res === "win" ? "win" : res === "loss" ? "loss" : ""), text: resultLabel(res) });
   const pickLabel = (r) => `${r.match} · ${MARKET_LABEL[r.market] || r.market} · ${r.pick} (${num(r.votes)}/${num(r.total_votes)})`;
 
   // one row per play: dot at % of experts on the majority side, coloured by result, dashed line at 75%
   function lollipop(target, rows, opts = {}) {
     const host = document.getElementById(target);
     host.replaceChildren();
-    if (!rows.length) { host.append(el("div", { class: "empty", text: EMPTY_TEXT })); return; }
+    if (!rows.length) { host.append(el("div", { class: "empty", text: emptyText() })); return; }
     const sorted = rows.slice().sort((a, b) => (b.majority_pct - a.majority_pct) || (a.match < b.match ? -1 : 1));
     const label = opts.label || pickLabel;
     const x0 = opts.wide ? 390 : 290, x1 = opts.wide ? 940 : 720, y0 = 70, rh = 22, H = y0 + sorted.length * rh + 46;
@@ -2842,7 +2863,7 @@ const DATA = /*__DATA__*/null;
     sorted.forEach((r, i) => {
       const colour = r.side_result === "win" ? "var(--win)" : r.side_result === "loss" ? "var(--loss)" : "var(--muted)";
       const dot = svgEl("circle", { cx: xs(r.majority_pct), cy: yy(i), r: 6, fill: colour });
-      dot.append(svgEl("title", {}, `${r.et_date} · ${label(r)} · ${num(r.majority_pct)}% → ${RESULT_LABEL[r.side_result] || r.side_result}`));
+      dot.append(svgEl("title", {}, `${r.et_date} · ${label(r)} · ${num(r.majority_pct)}% → ${resultLabel(r.side_result)}`));
       svg.append(svgEl("text", { x: x0 - 12, y: yy(i) + 4, "text-anchor": "end", fill: "var(--ink-2)" }, label(r)),
                  svgEl("line", { x1: xs(50), x2: xs(r.majority_pct), y1: yy(i), y2: yy(i), stroke: "var(--axis)", "stroke-width": 2 }), dot);
     });
@@ -2936,7 +2957,7 @@ const DATA = /*__DATA__*/null;
             el("span", { text: `${MARKET_LABEL[r.market] || r.market} · ${action} · expert ${num(r.votes)}/${num(r.total_votes)}` })),
           resultPill(result));
       }));
-      if (!part.length) host.append(el("div", { class: "empty", text: EMPTY_TEXT }));
+      if (!part.length) host.append(el("div", { class: "empty", text: emptyText() }));
     };
     const wkRecord = record(weekday), weRecord = record(weekend);
     document.getElementById("past-summary-wk").textContent = `Kết quả theo bên đông: ${wkRecord.n ? recordText(wkRecord) : "chưa có dữ liệu"}`;
@@ -3146,11 +3167,11 @@ const DATA = /*__DATA__*/null;
         el("div", { class: "soccer-result-games" }, ...gameRows)));
     }
   }
-  function soccerTab() {
+  function soccerTab(options = {}) {
     renderSoccerLive();
     renderSoccer2H();
     renderSoccerDaily();
-    if (Date.now() - soccerLive.at > 25000) refreshSoccerLive();
+    if (options.refreshLive !== false && Date.now() - soccerLive.at > 25000) refreshSoccerLive();
     const S = window.ActionsSoccer, rows = T("Soccer_Board"), host = document.getElementById("soccer-list");
     if (!S || !host) return;
     const chip = (label, on, pick) => {
@@ -3193,7 +3214,7 @@ const DATA = /*__DATA__*/null;
     }));
   }
 
-  function secondHalfTab() {
+  function secondHalfTab(options = {}) {
     const host = document.getElementById("second-half-list"), note = document.getElementById("second-half-note");
     const A = window.ActionsSecondHalf, strategy = secondHalfStrategy();
     renderSecondHalfStrategy(strategy);
@@ -3293,7 +3314,7 @@ const DATA = /*__DATA__*/null;
         picks.length ? el("div", { class: "second-half-picks" }, ...picks) : waiting));
     }
     secondHalfReport(strategy);
-    if (!browserLive.busy) refreshLiveScores();
+    if (options.refreshLive !== false && !browserLive.busy) refreshLiveScores();
   }
 
   function secondHalfReport(strategy = secondHalfStrategy()) {
@@ -3517,7 +3538,7 @@ const DATA = /*__DATA__*/null;
         el("div", {}, el("b", { text: `${fmtTime(r.start_time)} · ${leagueName(r.league)} · ${vs(r.match)}` }),
           el("span", { text: `${r.method === "follow" ? "Theo" : "Ngược"} đám đông · đặt ${r.pick}` })),
         r.status === "graded" ? resultPill(r.result) : el("span", { class: "pill info", text: "Chờ" }))));
-    if (!minePlays.length) recentHost.append(el("div", { class: "empty", text: EMPTY_TEXT }));
+    if (!minePlays.length) recentHost.append(el("div", { class: "empty", text: emptyText() }));
     renderTable("mine-summary", sum, [
       { label: "Giải", value: (r) => leagueName(r.league), cls: (r) => (r.day_group === "ALL" ? "strong" : "") },
       { label: "Nhóm ngày", value: (r) => DG_LABEL[r.day_group] || r.day_group, cls: (r) => (r.day_group === "ALL" ? "strong" : "") },
@@ -3604,7 +3625,7 @@ const DATA = /*__DATA__*/null;
         el("div", {}, el("b", { text: `${graded ? r.et_date : fmtTime(r.start_time)} · ${leagueName(r.league)} · ${vs(r.match)}` }),
           el("span", { text: `${shortName(r)} · đặt ${r.pick}${r.entry_line == null ? "" : ` ${num(r.entry_line, 1)}`}` })),
         graded ? resultPill(r.result) : el("span", { class: "pill info", text: "Chờ" }))));
-      if (!list.length) host.append(el("div", { class: "empty", text: EMPTY_TEXT }));
+      if (!list.length) host.append(el("div", { class: "empty", text: emptyText() }));
     };
     simpleList("rules-pending-list", pending);
     renderTable("rules-pending", pending, [
@@ -4126,6 +4147,7 @@ const DATA = /*__DATA__*/null;
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
   }
+  let updateMobileFilterLabel = () => {};
   function mobileNav() {
     document.querySelectorAll("#bottombar button").forEach((b) => b.addEventListener("click", () => {
       const g = b.dataset.go;
@@ -4146,11 +4168,14 @@ const DATA = /*__DATA__*/null;
         + (document.getElementById("f-range").value !== "0" ? 1 : 0);
       count.hidden = !n;
       count.textContent = n || "";
-      const action = tb.classList.contains("open") ? "Đóng" : "Mở";
-      const active = n ? `, ${n} bộ lọc đang dùng` : "";
-      ft.setAttribute("aria-label", `${action} bộ lọc${active}`);
-      ft.setAttribute("title", n ? `Lọc · ${n}` : "Lọc");
+      const open = tb.classList.contains("open");
+      const labelKey = open
+        ? (n ? "Đóng bộ lọc, {count} bộ lọc đang dùng" : "Đóng bộ lọc")
+        : (n ? "Mở bộ lọc, {count} bộ lọc đang dùng" : "Mở bộ lọc");
+      ft.setAttribute("aria-label", tr(labelKey, { count: n }));
+      ft.setAttribute("title", n ? tr("Lọc · {count}", { count: n }) : tr("Lọc"));
     };
+    updateMobileFilterLabel = label;
     ft.addEventListener("click", () => { tb.classList.toggle("open"); ft.setAttribute("aria-expanded", String(tb.classList.contains("open"))); label(); });
     ["f-league", "f-market", "f-range"].forEach((id) => document.getElementById(id).addEventListener("change", label));
     label();
@@ -4319,7 +4344,8 @@ const DATA = /*__DATA__*/null;
   function updateRefreshCountdown() {
     const node = document.getElementById("refresh-countdown");
     const seconds = Math.max(0, Math.ceil((nextDataRefresh - Date.now()) / 1000));
-    node.textContent = dataRefreshing ? "Đang quét…" : `Quét sau ${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    const time = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+    node.textContent = dataRefreshing ? tr("Đang quét…") : tr("Quét sau {time}", { time });
   }
   async function refreshData() {
     if (dataRefreshing) return;
@@ -4361,7 +4387,7 @@ const DATA = /*__DATA__*/null;
     else { refreshData(); refreshLiveScores(); }
   });
 
-  function render() {
+  function render(options = {}) {
     kpis();
     renderLiveSummary(liveInPlayRows());
     const active = document.querySelector("nav.tabs button[aria-selected='true']");
@@ -4369,7 +4395,7 @@ const DATA = /*__DATA__*/null;
       "season-chart": seasonChartTab, consensus: consensusTab,
       experts: expertsTab, trend: trendTab, history: historyTab, nba: nbaTab, season: seasonTab,
       forecast: forecastTab, playoff: playoffTab, traffic: trafficTab };
-    (views[active ? active.dataset.tab : "upcoming"] || upcomingTab)();
+    (views[active ? active.dataset.tab : "upcoming"] || upcomingTab)(options);
     if (I18N) I18N.translateDOM(document);
   }
 
@@ -4405,9 +4431,36 @@ const DATA = /*__DATA__*/null;
     }
   }
 
+  function rebuildTabGuides() {
+    const open = new Set([...document.querySelectorAll("section.panel > .tab-guide[open]")]
+      .map((guide) => guide.parentElement && guide.parentElement.id).filter(Boolean));
+    document.querySelectorAll("section.panel > .tab-guide").forEach((guide) => guide.remove());
+    addTabGuides();
+    for (const panelId of open) {
+      const guide = document.querySelector(`#${panelId} > .tab-guide`);
+      if (guide) guide.open = true;
+    }
+  }
+
+  function refreshLocaleUI() {
+    const left = Number(window.scrollX) || 0, top = Number(window.scrollY) || 0;
+    // Rebuild only text-bearing UI from the current in-memory snapshot. Do not rerun setup functions or
+    // fetch data: tab/filter/table state and the existing live polling timers stay exactly where they are.
+    updateThemeControlLabel();
+    updateFilterControlLabels();
+    updateMobileFilterLabel();
+    header();
+    updateRefreshCountdown();
+    rebuildTabGuides();
+    render({ refreshLive: false });
+    requestAnimationFrame(() => window.scrollTo({ left, top, behavior: "instant" }));
+  }
+
+  window.addEventListener("actions:localechange", refreshLocaleUI);
+
   if (I18N) { I18N.bindSelector("language-select"); I18N.translateDOM(document); I18N.observe(document.body); }
   if (window.Chart) { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.font.size = 13; }
-  theme(); donate(); header(); filters(); addTabGuides(); tabs(); mobileNav(); restoreNavigation();
+  theme(); donate(); header(); filters(); updateFilterControlLabels(); addTabGuides(); tabs(); mobileNav(); restoreNavigation();
   // "EXPERT TRACKER" spans exactly the width of "Actions", whatever font the phone ends up using
   const fitTagline = () => {
     const word = document.querySelector(".brand-word"), tagline = document.querySelector(".brand-tag");
