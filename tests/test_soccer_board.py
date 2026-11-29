@@ -83,8 +83,13 @@ def test_board_ranks_upcoming_games_by_market_move_with_history(tmp_path):
     top = lee["signals"][0]
     assert top["market"] == "ml" and top["side"] == "home" and top["label"] == "LEE"
     assert top["delta"] == pytest.approx(6.1, abs=0.1)                  # 58.1% open -> 64.2% at -230
+    assert top["signal_kind"] == "ml_probability_move"
+    assert top["signal_args"] == {"side": "home", "label": "LEE", "delta": top["delta"]}
     assert any(s["market"] == "total" and s["label"] == "Over" and s["delta"] > 5 for s in lee["signals"])
-    assert any(s["market"] == "spread" and s["text"] == "LEE −0,5→−1,5" for s in lee["signals"])
+    spread_signal = next(s for s in lee["signals"] if s["market"] == "spread")
+    assert spread_signal["text"] == "LEE −0,5→−1,5"
+    assert spread_signal["signal_kind"] == "spread_line_move"
+    assert spread_signal["signal_args"] == {"team": "LEE", "open_line": -0.5, "current_line": -1.5}
     assert lee["tone"] == "strong" and man["tone"] == "weak"
     hist = lee["history"]["ml"]["home"]
     assert hist == [["open", -165], [NOW, -210], ["2026-11-25T21:00:00.000Z", -230]]
@@ -163,7 +168,11 @@ def test_a_total_moved_to_another_line_is_compared_at_the_same_line():
     sigs = soccer._signals(game, opened, same)
     total = next(s for s in sigs if s["market"] == "total" and s["delta"] is not None)
     assert total["delta"] < 6                                   # not 22 points for a one-goal step
+    assert total["signal_kind"] == "total_probability_move"
+    assert total["signal_args"] == {"side": "under", "delta": total["delta"]}
     assert any(s["text"] == "Total 3,5→2,5" and s["delta"] is None for s in sigs)
+    line_move = next(s for s in sigs if s["signal_kind"] == "total_line_move")
+    assert line_move["signal_args"] == {"open_line": 3.5, "current_line": 2.5}
     assert soccer.goals(2.5, soccer.no_vig({"o": -160, "u": 125})["o"]) == pytest.approx(2.9, abs=0.15)
 
 

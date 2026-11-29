@@ -1,6 +1,14 @@
 (function (root) {
   "use strict";
 
+  const tr = (value, vars) => {
+    const source = String(value === null || value === undefined ? "" : value);
+    const i18n = root.ActionsI18n;
+    if (i18n && typeof i18n.text === "function") return i18n.text(source, vars);
+    return source.replace(/\{([A-Za-z0-9_]+)\}/g, (all, key) =>
+      vars && Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all);
+  };
+
   const finite = (value) => {
     const number = Number(value);
     return value !== null && value !== "" && Number.isFinite(number) ? number : null;
@@ -67,6 +75,16 @@
       && (!opts.recommendedOnly || isRecommendation(play, opts.strategy)));
   }
 
+  function firstResultLabel(play) {
+    const row = play && typeof play === "object" ? play : {};
+    const code = String(row.first_result_code || "").toLowerCase();
+    if (code === "spread_loss") return tr("{team} thua ATS 1H", { team: row.first_result_team || row.pick || "–" });
+    if (code === "under") return tr("1H Under");
+    if (code === "over") return tr("1H Over");
+    if (code === "push") return tr("1H Push");
+    return tr(row.first_result || "–");
+  }
+
   function isHalftime(game) {
     const situation = game && game.situation || {};
     const period = finite(situation.period);
@@ -128,8 +146,17 @@
     const locked = {};
     for (const [key, column] of Object.entries(pairs)) if (finite(snapshot[column]) !== null) locked[key] = finite(snapshot[column]);
     if (!Object.keys(locked).length) return game;
-    if ("away" in locked || "home" in locked || "total" in locked) locked.implied = false;
-    return { ...game, second_half: { ...(game.second_half || {}), ...locked } };
+    const merged = { ...(game.second_half || {}) };
+    const spreadLocked = "away" in locked || "home" in locked, totalLocked = "total" in locked;
+    if (spreadLocked || totalLocked) {
+      // A snapshot is the exact board used by Telegram/history. Never combine its one locked market with an
+      // inferred or later browser-only market and then mark the whole object exact: that could manufacture a
+      // spread recommendation from a locked total (or a total pick from a locked spread).
+      if (!spreadLocked) { delete merged.away; delete merged.home; }
+      if (!totalLocked) delete merged.total;
+      locked.implied = false;
+    }
+    return { ...game, second_half: { ...merged, ...locked } };
   }
 
   // Live 2H win chance. The rest of the 2H is a normal variable: its mean comes from the 2H line itself (the
@@ -191,5 +218,6 @@
   }
 
   root.ActionsSecondHalf = { DEFAULT_STRATEGY, activeStrategy, strategyAllows, isRecommendation, signalState, filterPlays,
+    firstResultLabel,
     isHalftime, firstHalfScore, decide, withLockedLines, minutesLeft, winChance };
 })(globalThis);

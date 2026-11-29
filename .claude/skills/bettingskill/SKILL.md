@@ -169,6 +169,13 @@ quy tắc đó; khi đó nói rõ kết quả forward test cũ không còn so s�
 
 ### Nhật ký cách bet
 
+- 29/11/2026: không đổi chiến lược 0,5u; sửa thứ tự nguồn 2H. Trên S21 đã setup WagerHub,
+  kèo NFL spread chờ tối đa một chu kỳ quét 4 phút trước khi chốt ESPN fallback. Line WagerHub tươi,
+  match đúng away@home và game vẫn được ESPN xác nhận đang halftime trong chính lượt quét đó, được khóa
+  ngay ở line WagerHub đầu tiên riêng cho spread/total. Line này thay decision ESPN/BetMGM nếu Telegram
+  chưa gửi thành công; Telegram lỗi/tắt không làm line WagerHub đầu tiên trôi theo lần quét sau. Kèo đã
+  thông báo vẫn giữ nguyên line đã có thể được owner đặt; WagerHub
+  đến sau chỉ cập nhật current board/history, không viết lại forward record.
 - 29/11/2026: từ **00:00 ET**, kích hoạt duy nhất **NFL 2H spread**: chấm 1H bằng spread 1H đã lưu,
   chọn lại đúng đội vừa thua ATS hiệp một tại line 2H thật được khóa ở lần thấy đầu tiên lúc halftime; mỗi kèo
   **0,5u**. Total 2H và toàn bộ NBA/NCAAF 2H tiếp tục chỉ theo dõi, không đặt tiền. Dữ liệu 22–28/11 với

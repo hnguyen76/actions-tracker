@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const { createI18n } = require('../../src/actions_tracker/templates/static/i18n.js');
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/actions_tracker/templates/static/scoreboard.js'), 'utf8');
 const BASE = Date.parse('2026-11-15T16:10:00Z');
 
@@ -129,6 +130,19 @@ test('scoreboard localizes generated labels directly and a timestamp never refer
   assert.equal(h.nodes('asb-card')[0].attributes['aria-label'], 'NFL NE at DET');
   assert.equal(h.nodes('asb-quarter-table')[0].attributes['aria-label'], 'Period scores: NE and DET');
   assert.match(h.nodes('asb-updated')[0].textContent, /^ESPN · /);
+});
+test('structured live status, periods and total sides localize without ESPN detail prose', () => {
+  const i18n = createI18n({ navigator: { language: 'zh-CN' }, location: { search: '' } });
+  const h = harness(i18n);
+  const third = game({ detail: 'End of 3rd', situation: { period: 3, clock: '0:00' },
+    market: 'total', bet_side: 'under', line: 46.5, away_score: 20, home_score: 17 });
+  h.api.render(h.host, [third]);
+  assert.equal(h.nodes('asb-clock')[0].textContent, '0:00 · 第3节');
+  assert.equal(h.nodes('asb-bet-pick')[0].textContent, '小分 46.5');
+  assert.doesNotMatch(h.nodes('asb-card')[0].textContent, /End of 3rd/);
+  assert.equal(h.api.statusLabel({ state: 'scheduled', detail: 'Postponed' }), '延期');
+  assert.equal(i18n.text('TOUCHDOWN'), '达阵');
+  assert.equal(i18n.text('FIELD GOAL MISSED'), '射门未中');
 });
 test('live football renders an accessible drive field and hides it when drive data is absent', () => {
   const h = harness();

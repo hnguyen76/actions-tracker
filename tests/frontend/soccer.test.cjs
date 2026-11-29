@@ -45,6 +45,25 @@ test('line history localizes its generated opening label', () => {
   assert.equal(localized.history([['open', -165]], '2026-11-25'), 'Open −165');
 });
 
+test('structured soccer signals localize sportsbook terms without changing teams or lines', () => {
+  const dictionary = {
+    'Hòa +{delta}%': '平局 +{delta}%',
+    'Over +{delta}%': '大分 +{delta}%',
+    'Under +{delta}%': '小分 +{delta}%',
+    'Total {open}→{current}': '大小分 {open}→{current}',
+  };
+  const localized = load({ ActionsI18n: { text: (key, vars) => (dictionary[key] || key)
+    .replace(/\{([A-Za-z0-9_]+)\}/g, (_all, name) => String(vars?.[name] ?? `{${name}}`)) } });
+  assert.equal(localized.signalText({ signal_kind: 'ml_probability_move', side: 'draw',
+    signal_args: { side: 'draw', delta: 4.5 } }), '平局 +4,5%');
+  assert.equal(localized.signalText({ signal_kind: 'total_probability_move',
+    signal_args: { side: 'under', delta: 2.4 } }), '小分 +2,4%');
+  assert.equal(localized.signalText({ signal_kind: 'total_line_move',
+    signal_args: { open_line: 3.5, current_line: 2.5 } }), '大小分 3,5→2,5');
+  assert.equal(localized.signalText({ signal_kind: 'spread_line_move',
+    signal_args: { team: 'SLP', open_line: -0.5, current_line: -1.5 } }), 'SLP −0,5→−1,5');
+});
+
 test('the board sorts by kickoff or by signal rank, and filters by competition', () => {
   const rows = [
     { event_id: 'a', comp: 'eng.1', start_time: '2026-11-28T15:00:00.000Z', signal_rank: 2 },

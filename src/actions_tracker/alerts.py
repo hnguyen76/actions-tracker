@@ -593,11 +593,13 @@ def due_line_changes(conn: sqlite3.Connection, now: str) -> list[tuple]:
         "ORDER BY h.game_id, h.market, h.seen_at", (now,))]
 
 
-def line_change_message(plays: list[dict], history: dict[str, list[tuple]]) -> str:
+def line_change_message(plays: list[dict], history: dict[str, list[tuple]], current_source: str | None = None) -> str:
     """One game: per moved market, the announced line -> the line now, then every line seen with its ET time."""
     first = plays[0]
     head = (f"🔄 <b>Line 2H · {_LEAGUE.get(first['league'], str(first['league']).upper())} · "
             f"{html.escape(str(first['match']))}</b>")
+    if current_source:
+        head += f"\nNguồn hiện tại: <b>{html.escape(str(current_source))}</b>"
     lines = []
     for p in sorted(plays, key=lambda x: 0 if x["market"] == "spread" else 1):
         spread = p["market"] == "spread"
@@ -639,7 +641,10 @@ def notify_line_changes(conn: sqlite3.Connection, now: str, telegram: tuple[str 
             "SELECT line, seen_at FROM second_half_line_history WHERE game_id = ? AND market = ? "
             "AND julianday(seen_at) > julianday(?) ORDER BY julianday(seen_at)",
             (game_id, m, decisions[m]["decided_at"]))] for m in markets}
-        send_telegram(token, chat, line_change_message(rows, history), post=post)
+        source_row = conn.execute(
+            "SELECT second_source FROM second_half_snapshots WHERE game_id=?", (game_id,)).fetchone()
+        source = str(source_row[0]) if source_row and source_row[0] else None
+        send_telegram(token, chat, line_change_message(rows, history, source), post=post)
         conn.executemany("INSERT OR IGNORE INTO second_half_line_alerts(game_id, market, seen_at, sent_at) "
                          "VALUES (?, ?, ?, ?)", [(game_id, m, at, now) for m, seen in markets.items() for at in seen])
         conn.commit()

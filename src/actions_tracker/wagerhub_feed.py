@@ -18,6 +18,11 @@ from actions_tracker.matching import normalize
 MAX_AGE_MINUTES = 8
 LIVE_FILE = Path("data/private/wagerhub_live.json")
 PERIOD_LINES_FILE = Path("data/private/wagerhub_period_lines.json")
+PERIOD_LOCK_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS second_half_source_locks("
+    "game_id INTEGER NOT NULL, market TEXT NOT NULL CHECK(market IN ('spread','total')), "
+    "source TEXT NOT NULL, locked_at TEXT NOT NULL, PRIMARY KEY(game_id,market))"
+)
 
 
 def _field(row: dict, names: tuple[str, ...]):
@@ -163,12 +168,12 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
     from actions_tracker.analysis.second_half import ensure_decision_schema
     live._ensure_half_schemas(conn)
     conn.execute(live.LINE_HISTORY_SCHEMA)
+    conn.execute(PERIOD_LOCK_SCHEMA)
     ensure_decision_schema(conn)
     games = [dict(row) for row in conn.execute(
         "SELECT s.game_id,s.captured_at,s.second_spread_away,s.second_spread_home,s.second_total,s.second_source,"
         "g.away_name,g.home_name,g.away_abbr,g.home_abbr FROM second_half_snapshots s "
-        "JOIN games g ON g.id=s.game_id WHERE s.captured_at >= ?",
-        ((pd.Timestamp(now) - pd.Timedelta(hours=12)).isoformat().replace("+00:00", "Z"),))]
+        "JOIN games g ON g.id=s.game_id WHERE s.captured_at = ?", (now,))]
     aliases: dict[tuple[str, str], list[dict]] = {}
     for game in games:
         for away, home in ((game.get("away_name"), game.get("home_name")),
@@ -208,34 +213,67 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
         # numeric move; a repeated timestamp/line must never become a false Telegram line-change alert.
         seen = str(rows[0].get("_captured_at") or now)
         live._record_line_history(conn, game_id, seen, {"away": away, "home": home, "total": total})
-        # A materialized decision is immutable. WagerHub movement is still retained above, but it cannot
-        # replace the line/source used by a recommendation that was already created or announced.
-        decided = {str(r[0]) for r in conn.execute(
-            "SELECT market FROM second_half_decisions WHERE game_id=?", (game_id,))}
-        allow_spread, allow_total = "spread" not in decided, "total" not in decided
-        if game.get("second_source") != "WagerHub":
-            use_away, use_home = (away, home) if allow_spread else (None, None)
-            use_total = total if allow_total else None
-        else:
-            # WagerHub may publish spread and total a few seconds apart. Fill a missing market, but never move
-            # even an undecided line already locked from the first direct WagerHub sighting.
-            use_away = away if allow_spread and game.get("second_spread_away") is None else None
-            use_home = home if allow_spread and game.get("second_spread_home") is None else None
-            use_total = total if allow_total and game.get("second_total") is None else None
+        # ESPN/BetMGM is only the fallback. The first fresh WagerHub quote is the source lock for each market
+        # and may replace a provisional fallback decision. Telegram delivery is a separate commit point only
+        # for a fallback decision that was already announced: after that we preserve the announced decision
+        # for an auditable forward record, while the current board/history may show WagerHub evidence.
+        old_source = str(game.get("second_source") or "").strip()
+        locked = {str(row[0]) for row in conn.execute(
+            "SELECT market FROM second_half_source_locks WHERE game_id=? AND source='WagerHub'", (game_id,))}
+        # Legacy rows had one source label shared by both markets, and decisions copied that same ambiguous
+        # label. Do not infer per-market locks from either one: the next fresh exact WagerHub quote establishes
+        # the first reliable lock for each market.
+        first_spread = away is not None and "spread" not in locked
+        first_total = total is not None and "total" not in locked
+        use_away, use_home = (away, home) if first_spread else (None, None)
+        use_total = total if first_total else None
         if any(value is not None for value in (use_away, use_home, use_total)):
-            old_spread = game.get("second_spread_away") is not None or game.get("second_spread_home") is not None
-            retained_spread = old_spread and (not allow_spread or use_away is None or use_home is None)
-            retained_total = game.get("second_total") is not None and (not allow_total or use_total is None)
-            old_source = str(game.get("second_source") or "").strip()
-            retained = retained_spread or retained_total
-            source = (old_source if retained and "WagerHub" in old_source
-                      else f"WagerHub + {old_source}" if retained and old_source else "WagerHub")
+            if first_spread:
+                conn.execute("INSERT OR IGNORE INTO second_half_source_locks VALUES (?,?,?,?)",
+                             (game_id, "spread", "WagerHub", seen))
+                locked.add("spread")
+            if first_total:
+                conn.execute("INSERT OR IGNORE INTO second_half_source_locks VALUES (?,?,?,?)",
+                             (game_id, "total", "WagerHub", seen))
+                locked.add("total")
+            present_spread = first_spread or game.get("second_spread_away") is not None \
+                or game.get("second_spread_home") is not None
+            present_total = first_total or game.get("second_total") is not None
+            retained_fallback = (present_spread and "spread" not in locked) or \
+                (present_total and "total" not in locked)
+            fallback = " + ".join(part.strip() for part in old_source.split("+")
+                                  if part.strip() and part.strip() != "WagerHub")
+            source = f"WagerHub + {fallback or 'ESPN'}" if retained_fallback else "WagerHub"
             conn.execute(
                 "UPDATE second_half_snapshots SET captured_at=?,"
                 "second_spread_away=COALESCE(?,second_spread_away),"
                 "second_spread_home=COALESCE(?,second_spread_home),"
                 "second_total=COALESCE(?,second_total),second_source=? WHERE game_id=?",
                 (now, use_away, use_home, use_total, source, game_id))
+
+            # Replace only provisional fallback decisions. If Telegram already announced a market, changing
+            # it would silently rewrite the line the owner may have actually bet. Failed/disabled alerts leave
+            # no row, so the retry naturally upgrades to WagerHub first.
+            alerted = set()
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='second_half_alerts'").fetchone():
+                alerted = {str(row[0]) for row in conn.execute(
+                    "SELECT market FROM second_half_alerts WHERE game_id=?", (game_id,))}
+            if first_spread and use_away is not None and "spread" not in alerted:
+                decision = conn.execute(
+                    "SELECT pick_side FROM second_half_decisions WHERE game_id=? AND market='spread'",
+                    (game_id,)).fetchone()
+                if decision:
+                    own_line = use_away if str(decision[0]) == "away" else use_home
+                    if own_line is not None:
+                        conn.execute(
+                            "UPDATE second_half_decisions SET line=?,second_source='WagerHub',decided_at=? "
+                            "WHERE game_id=? AND market='spread'",
+                            (own_line, seen, game_id))
+            if first_total and use_total is not None and "total" not in alerted:
+                conn.execute(
+                    "UPDATE second_half_decisions SET line=?,second_source='WagerHub',decided_at=? "
+                    "WHERE game_id=? AND market='total'",
+                    (use_total, seen, game_id))
             updated += 1
     conn.commit()
     return {"available": len(records), "matched": len(grouped), "updated": updated}

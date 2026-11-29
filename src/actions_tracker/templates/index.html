@@ -1329,7 +1329,7 @@ const DATA = /*__DATA__*/null;
         const x = keyOf(c, a), y = keyOf(c, b);
         if (x === null || x === undefined) return 1;
         if (y === null || y === undefined) return -1;
-        return st.dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "vi", { numeric: true }));
+        return st.dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), localeTag(), { numeric: true }));
       });
     }
     const size = opts && opts.pageSize, pages = size ? Math.ceil(list.length / size) : 1;
@@ -1800,6 +1800,71 @@ const DATA = /*__DATA__*/null;
   // One vote per named expert; team totals retain the different lines each expert selected.
   // signals for the side the user bets (line move, key numbers, rest, QB, experts, same situation, public money)
   let signalMap = null;
+  const SIGNAL_TEMPLATES = Object.freeze({
+    key_number_exact: "Đúng số then chốt {number} — dễ hòa (push)",
+    key_number_receive_clear: "Nhận {line}: qua được số then chốt {number}",
+    key_number_receive_short: "Nhận {line}: thiếu nửa điểm so với số then chốt {number}",
+    key_number_lay_safe: "Chấp {line}: dưới số then chốt {number}",
+    key_number_lay_risky: "Chấp {line}: phải thắng qua số then chốt {number}",
+    playoff_hot: "PLAYOFF NÓNG · Đội bạn {mine_abbr} {mine_record} · {mine_place}{mine_chance} | Đối thủ {opponent_abbr} {opponent_record} · {opponent_place}{opponent_chance}",
+    green_consensus: "ĐÁM ĐÔNG ĐANG XANH · {bucket}% expert cùng phía · {wins}-{losses} · Win {rate} · ROI {roi}",
+    cover_forecast: "Dự báo cover {pick}{line}: {chance} ({count} kèo tương tự) — chưa kiểm chứng",
+    line_move_toward: "Line chạy về phía bạn: mở {opened} → nay {current}",
+    line_move_away: "Line chạy ngược bạn: mở {opened} → nay {current}",
+    rest_own_bye: "Đội bạn sau tuần nghỉ ({own} ngày, đối thủ {opponent})",
+    rest_opponent_bye: "Đối thủ sau tuần nghỉ ({opponent} ngày, đội bạn {own})",
+    rest_more: "Đội bạn nghỉ nhiều hơn: {own} so với {opponent} ngày",
+    rest_less: "Đội bạn nghỉ ít hơn: {own} so với {opponent} ngày",
+    key_player: "CẦU THỦ CHỦ CHỐT · {label}: {detail}",
+    key_player_team_qb: "CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}",
+    expert_same_side_form: "Expert cùng bên bạn: {count} người · {hot} đang lời, {cold} đang lỗ (30 ngày)",
+    public_money: "{label}: vé {tickets} · tiền {money}",
+  });
+  const signalArgs = (value) => {
+    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+    if (typeof value !== "string" || !value.trim()) return null;
+    try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null; }
+    catch (_) { return null; }
+  };
+  function signalText(signal) {
+    const fallback = tr(signal && signal.text || ""), kind = signal && signal.signal_kind;
+    const args = signalArgs(signal && signal.signal_args);
+    if (!kind || !args) return fallback;
+    if (kind === "weekly_ratio_record" || kind === "season_ratio_record") {
+      const prefix = kind === "season_ratio_record"
+        ? "Lịch sử mùa NFL/NCAAF ({period}, pick_count) · " : "{period} · pick tương đương ";
+      const suffix = Number(args.pushes)
+        ? "{bucket}%: {games} trận · {wins} thắng · {losses} thua · {pushes} hòa"
+        : "{bucket}%: {games} trận · {wins} thắng · {losses} thua";
+      return tr(prefix + suffix, { ...args, period: tr(args.period) });
+    }
+    if (kind === "expert_day_cold" || kind === "expert_day_hot") {
+      const start = kind === "expert_day_cold"
+        ? "EXPERT THEO NGÀY · {name} đang thua {streak} liên tiếp"
+        : "EXPERT THEO NGÀY · {name} cuối tuần đang xanh {units}";
+      return tr(start + (args.rate ? " · lịch sử {rate} (n={sample})" : ""), args);
+    }
+    if (kind === "trend_radar") {
+      const verdicts = { up_profit: "đang tăng và có lời → hỗ trợ pick", down_loss: "đang giảm và đang lỗ → cảnh báo",
+        new: "tín hiệu mới, chưa có 7 ngày trước để so", recovering: "đang hồi phục nhưng ROI vẫn chưa dương",
+        slowing: "đang chậm lại nhưng ROI hiện tại vẫn còn dương", flat: "chưa thay đổi rõ" };
+      const values = { ...args, group: tr(args.group),
+        prior: args.prior_roi ? tr(" · 7 ngày trước ROI {roi}", { roi: args.prior_roi }) : "",
+        change: args.delta ? tr(" · đổi {delta} điểm ROI", { delta: args.delta }) : "",
+        freshness: args.as_of ? tr(" · đến {date}", { date: args.as_of }) : "",
+        verdict: tr(verdicts[args.verdict] || verdicts.flat) };
+      return tr("TREND RADAR · {group} {record} · ROI {roi}{prior}{change}{freshness} · {verdict}", values);
+    }
+    const template = SIGNAL_TEMPLATES[kind];
+    if (!template) return fallback;
+    const values = { ...args };
+    if (kind === "playoff_hot") {
+      values.mine_place = tr(args.mine_place); values.opponent_place = tr(args.opponent_place);
+    } else if (kind === "key_player") {
+      values.label = tr(args.label); values.detail = tr(args.detail);
+    } else if (kind === "public_money") values.label = tr(args.label);
+    return tr(template, values);
+  }
   function signalsCell(r) {
     if (!signalMap) {
       signalMap = new Map();
@@ -1812,7 +1877,7 @@ const DATA = /*__DATA__*/null;
     const list = (signalMap.get(`${r.game_id}|${r.market}|${r.bet_side}`) || []).slice().sort((a, b) => a.order - b.order);
     if (!list.length) return el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
     return el("ul", { class: "signals" }, ...list.map((x) => el("li", { class: "sig " + ({ "🟢": "good", "🔴": "bad" }[x.tone] || "info") + (x.highlight ? " key-player" : "") },
-      el("span", { class: "sig-dot", text: x.tone }), el("span", { text: x.text }))));
+      el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) }))));
   }
 
   // game-time weather and a rough read of what it means for the side the user bets
@@ -2098,7 +2163,7 @@ const DATA = /*__DATA__*/null;
       : `${action} · kết quả: ${resultLabel(result)}`;
     return el("div", { class: "detail-grid" },
       detailBlock("So sánh trước trận → kết quả", comparison),
-      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${x.text || "–"}`)),
+      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${signalText(x) || "–"}`)),
       detailBlock("Tin tức trước trận", archivedNews(d.news)),
       detailBlock("Playoff trước trận", playoffRowsCell(d.playoff)),
       detailBlock("Comment của expert", archivedList(d.comments, (x) => el("span", {},
@@ -2117,7 +2182,7 @@ const DATA = /*__DATA__*/null;
     const comparison = `Bạn đặt ${r.pick}${line} · ${r.method === "follow" ? "theo" : "ngược"} đám đông ${r.crowd} ${num(r.votes)}/${num(r.total_votes)} · kết quả: ${resultLabel(r.result)}`;
     return el("div", { class: "detail-grid" },
       detailBlock("Pregame → kết quả", comparison),
-      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${x.text || "–"}`)),
+      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${signalText(x) || "–"}`)),
       detailBlock("Tin tức trước trận", archivedNews(d.news)),
       detailBlock("Chuyên gia chọn spread", archivedATS(d.ats)),
       detailBlock("Thời tiết giờ đá", archivedWeather(d.weather)),
@@ -2131,7 +2196,7 @@ const DATA = /*__DATA__*/null;
     const blocks = [detailBlock("Pregame → kết quả", comparison)];
     if (!saved) blocks.push(detailBlock("Thông tin trước trận", "Game này chưa có snapshot trước trận."));
     else blocks.push(
-      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${x.text || "–"}`)),
+      detailBlock("Tín hiệu trước trận", archivedList(d.signals, (x) => `${x.tone || "•"} ${signalText(x) || "–"}`)),
       detailBlock("Tin tức trước trận", archivedNews(d.news)),
       detailBlock("Chuyên gia chọn spread", archivedATS(d.ats)),
       detailBlock("Thời tiết giờ đá", archivedWeather(d.weather)),
@@ -2700,7 +2765,9 @@ const DATA = /*__DATA__*/null;
     const verdict = document.getElementById("consensus-verdict");
     verdict.className = `verdict ${best ? "go" : "hold"}`;
     verdict.replaceChildren(el("div", { class: "verdict-main", text: best
-      ? `Dễ dùng nhất: ${best.r.bucket}% expert cùng phía → ${best.a.action.toLowerCase()}`
+      ? tr("Dễ dùng nhất: {pct}% expert cùng phía → {action}", {
+        pct: best.r.bucket, action: tr(best.a.action),
+      })
       : "Chưa có nhóm nào đủ dữ liệu và có lời" }),
       el("div", { class: "note", text: best ? best.a.reason : "Không nên dùng Consensus làm tín hiệu riêng lúc này." }));
     document.getElementById("consensus-guide").replaceChildren(...ordered.map((r) => {
@@ -3128,8 +3195,12 @@ const DATA = /*__DATA__*/null;
       if (!part.length) host.append(el("div", { class: "empty", text: emptyText() }));
     };
     const wkRecord = record(weekday), weRecord = record(weekend);
-    document.getElementById("past-summary-wk").textContent = `Kết quả theo bên đông: ${wkRecord.n ? recordText(wkRecord) : "chưa có dữ liệu"}`;
-    document.getElementById("past-summary-we").textContent = `Kết quả đánh ngược bên đông: ${weRecord.n ? recordText(weRecord) : "chưa có dữ liệu"}`;
+    document.getElementById("past-summary-wk").textContent = tr("Kết quả theo bên đông: {record}", {
+      record: wkRecord.n ? recordText(wkRecord) : tr("Chưa có dữ liệu"),
+    });
+    document.getElementById("past-summary-we").textContent = tr("Kết quả đánh ngược bên đông: {record}", {
+      record: weRecord.n ? recordText(weRecord) : tr("Chưa có dữ liệu"),
+    });
     recent("past-recent-wk", weekday, false); recent("past-recent-we", weekend, true);
     const columns = [
       { label: "Ngày", value: (r) => r.et_date },
@@ -3176,7 +3247,8 @@ const DATA = /*__DATA__*/null;
       el("div", { class: "soccer-top" },
         el("span", { class: `soccer-rank ${r.tone}`, text: `#${r.signal_rank}`, title: "Xếp hạng tín hiệu" }),
         el("span", { class: "soccer-meta", text: `${time} · ${S.short(r.comp)}` }),
-        el("span", { class: "soccer-signals" }, ...(r.signals || []).slice(0, 2).map((x) => el("b", { class: "soccer-signal", text: x.text })))),
+        el("span", { class: "soccer-signals" }, ...(r.signals || []).slice(0, 2)
+          .map((x) => el("b", { class: "soccer-signal", text: S.signalText(x) })))),
       el("div", { class: "soccer-match", text: `${r.away_abbr} @ ${r.home_abbr}`, title: `${r.away_name} @ ${r.home_name}` }),
       el("div", { class: "soccer-prices" }, price(r.home_abbr, "home"), price("X", "draw"), price(r.away_abbr, "away")),
       el("div", { class: "soccer-lines" },
@@ -3474,7 +3546,8 @@ const DATA = /*__DATA__*/null;
       host.append(el("article", { class: "second-half-game", "data-game-id": String(game.game_id) },
         el("div", { class: "second-half-game-head" },
           el("span", { class: "second-half-match", text: `${leagueName(game.league)} · ${away} @ ${home}` }),
-          el("span", { class: "second-half-score", text: `${num(game.away_score)}–${num(game.home_score)} · ${game.detail || "Live"}` })),
+          el("span", { class: "second-half-score", text: `${num(game.away_score)}–${num(game.home_score)} · ${
+            window.ActionsScoreboard && window.ActionsScoreboard.statusLabel ? window.ActionsScoreboard.statusLabel(game) : tr("Đang đá")}` })),
         el("div", { class: "second-half-live-meta" },
           el("span", { text: half ? `1H ${num(half[0])}–${num(half[1])}` : "1H –" }),
           el("span", { text: `ESPN · ${liveSpread}` }), el("span", { text: liveTotal }),
@@ -3537,7 +3610,8 @@ const DATA = /*__DATA__*/null;
       { label: "Hành động", value: (r) => A && strategy && A.isRecommendation(r, strategy)
         ? tr("Đề xuất · {stake}u", { stake: num(r.stake_u || strategy.stake_u, 1) }) : tr("Theo dõi nghiên cứu") },
       { label: "2H", value: (r) => `${r.pick} ${Number(r.line) > 0 && r.market === "spread" ? "+" : ""}${num(r.line, 1)}` },
-      { label: "Nguồn", value: (r) => r.second_source || "ESPN" }, { label: "1H", value: (r) => `${r.score_1h} · ${r.first_result}` },
+      { label: "Nguồn", value: (r) => r.second_source || "ESPN" },
+      { label: "1H", value: (r) => `${r.score_1h} · ${A ? A.firstResultLabel(r) : tr(r.first_result || "–")}` },
       { label: "2H điểm", value: (r) => r.score_2h || "–" },
       { label: "Kết quả", value: (r) => r.result === "pending" ? "⏳" : resultPill(r.result), sort: (r) => r.result },
     ]);

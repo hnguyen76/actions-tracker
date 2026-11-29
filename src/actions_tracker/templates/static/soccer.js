@@ -52,7 +52,34 @@
       ? (a, b) => Number(a.signal_rank) - Number(b.signal_rank)
       : (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time) || Number(a.signal_rank) - Number(b.signal_rank));
   }
+  function signalText(signal) {
+    const s = signal || {}, args = s.signal_args || {};
+    const decimal = (value) => {
+      const n = finite(value);
+      return n === null ? "–" : comma(n);
+    };
+    if (s.signal_kind === "ml_probability_move") {
+      const delta = decimal(args.delta ?? s.delta);
+      if ((args.side || s.side) === "draw") return tr("Hòa +{delta}%", { delta });
+      return `${args.label || s.label || "–"} +${delta}%`;
+    }
+    if (s.signal_kind === "total_probability_move") {
+      const source = (args.side || s.side) === "under" ? "Under +{delta}%" : "Over +{delta}%";
+      return tr(source, { delta: decimal(args.delta ?? s.delta) });
+    }
+    if (s.signal_kind === "total_line_move") {
+      return tr("Total {open}→{current}", {
+        open: line(args.open_line, false), current: line(args.current_line, false),
+      });
+    }
+    if (s.signal_kind === "spread_line_move") {
+      return `${args.team || s.label || "–"} ${line(args.open_line)}→${line(args.current_line)}`;
+    }
+    // Old published snapshots do not have signal_kind yet. Translate known sportsbook words while
+    // retaining team abbreviations, numbers and the original text as a safe fallback.
+    return tr(s.text || "–");
+  }
   const short = (comp) => SHORT[comp] || comp;
 
-  root.ActionsSoccer = { price, line, tone, history, arrange, short, ORDER };
+  root.ActionsSoccer = { price, line, tone, history, arrange, signalText, short, ORDER };
 })(globalThis);

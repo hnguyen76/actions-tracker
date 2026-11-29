@@ -251,9 +251,10 @@ def _ungraded_past_games(conn, league: str, now: str) -> int:
 def _prepare_second_half_decisions(conn, db_path: Path, now: str) -> int:
     """Apply the private exact 2H board first, then freeze any newly eligible decisions."""
     changed = 0
+    root = Path(db_path).parent.parent
     try:
         from actions_tracker.wagerhub_feed import apply_period_lines
-        result = apply_period_lines(conn, Path(db_path).parent.parent, now)
+        result = apply_period_lines(conn, root, now)
         if result["available"]:
             print(f"[WagerHub] 2H: match {result['matched']}/{result['available']}, luu {result['updated']} game")
         changed += result["updated"]
@@ -261,7 +262,8 @@ def _prepare_second_half_decisions(conn, db_path: Path, now: str) -> int:
         print(f"[WagerHub] 2H: loi {type(e).__name__}; giu line fallback.")
     try:
         from actions_tracker.analysis.second_half import sync_second_half_decisions
-        frozen = sync_second_half_decisions(conn, now)
+        frozen = sync_second_half_decisions(
+            conn, now, prefer_wagerhub=(root / ".wagerhub_credentials.json").is_file())
         if frozen:
             print(f"[2H] khoa {frozen} decision.")
         changed += frozen

@@ -1,7 +1,8 @@
-"""Immutable forward tracking for the user's halftime 2H method.
+"""Auditable forward tracking for the user's halftime 2H method.
 
-Raw halftime snapshots remain evidence. A decision is materialized once with the strategy, score and exact
-line available at that moment, so later strategy or sportsbook-source changes cannot rewrite history.
+Raw halftime snapshots remain evidence. A decision is materialized with the strategy, score and exact line
+available at that moment. A fresh WagerHub line may replace an ESPN/BetMGM fallback before Telegram commits
+the play; an announced decision is immutable so later source or strategy changes cannot rewrite history.
 """
 
 import sqlite3
@@ -12,7 +13,8 @@ from actions_tracker.config import TZ
 from actions_tracker.live import second_half_table
 
 PLAY_COLS = ["game_id", "et_date", "league", "start_time", "match", "market", "pick_side", "pick",
-             "line", "first_line", "score_1h", "score_2h", "first_result", "result", "units",
+             "line", "first_line", "score_1h", "score_2h", "first_result", "first_result_code",
+             "first_result_team", "result", "units",
              "captured_at", "decided_at", "first_source", "second_source", "strategy_id", "action", "stake_u",
              "recommended"]
 SUMMARY_COLS = ["scope", "et_date", "league", "market", "tracked", "pending", "wins", "losses",
@@ -26,6 +28,7 @@ ACTIVE_STRATEGY_ID = "nfl_spread_ats_rebound_v1"
 LEGACY_STRATEGY_ID = "legacy_reverse_1h_v1"
 ACTIVE_STAKE_U = 0.5
 ACTIVE_STRATEGY_LABEL = "NFL spread · đội thua ATS 1H bật lại 2H"
+WAGERHUB_FALLBACK_GRACE = pd.Timedelta(minutes=4)
 
 DECISION_SCHEMA = (
     "CREATE TABLE IF NOT EXISTS second_half_decisions("
@@ -49,6 +52,24 @@ def _units(result: str, stake_u: float = 1.0) -> float | None:
     """Return at -110; active rows use their fixed stake, track-only rows retain the one-unit research scale."""
     base = 10 / 11 if result == "win" else -1.0 if result == "loss" else 0.0 if result == "push" else None
     return None if base is None else base * stake_u
+
+
+def _first_result_metadata(decision: dict) -> tuple[str, str | None]:
+    """Return locale-neutral display data while preserving the original audit text.
+
+    Old decisions stored human-readable Vietnamese/English text in ``first_result``.  The dashboard now renders
+    from this stable code, so a language switch never has to parse or translate an archived sentence.
+    """
+    if decision.get("market") == "spread":
+        return "spread_loss", str(decision.get("pick") or "") or None
+    raw = str(decision.get("first_result") or "").strip().lower()
+    if raw.endswith("under"):
+        return "under", None
+    if raw.endswith("over"):
+        return "over", None
+    if raw.endswith("push"):
+        return "push", None
+    return "unknown", None
 
 
 def ensure_decision_schema(conn: sqlite3.Connection) -> None:
@@ -127,7 +148,8 @@ def _strategy(league: str, market: str, decided_at: str) -> tuple[str, str, floa
     return ACTIVE_STRATEGY_ID, "bet" if active else "track", ACTIVE_STAKE_U if active else 0.0
 
 
-def _materialize(conn: sqlite3.Connection, now: str, legacy_only: bool) -> int:
+def _materialize(conn: sqlite3.Connection, now: str, legacy_only: bool,
+                 prefer_wagerhub: bool = False) -> int:
     ensure_decision_schema(conn)
     snapshots = second_half_table(conn)
     if snapshots.empty:
@@ -150,6 +172,15 @@ def _materialize(conn: sqlite3.Connection, now: str, legacy_only: bool) -> int:
             if legacy_only and pd.Timestamp(decided_at) >= pd.Timestamp(STRATEGY_EFFECTIVE_AT):
                 continue
             strategy_id, action, stake_u = _strategy(game.get("league"), candidate["market"], decided_at)
+            # On an S21 that has WagerHub configured, let its private 2H board get one collection cycle before
+            # committing a real-money NFL spread to the ESPN fallback. The first ESPN line stays visible as
+            # reference data; if WagerHub remains absent after the grace window, ESPN is still eligible.
+            source = str(candidate.get("second_source") or "")
+            if prefer_wagerhub and action == "bet" and "WagerHub" not in source:
+                first_seen = pd.Timestamp(inferred)
+                current_seen = pd.Timestamp(current)
+                if current_seen - first_seen < WAGERHUB_FALLBACK_GRACE:
+                    continue
             values = {**candidate, "strategy_id": strategy_id, "action": action, "stake_u": stake_u,
                       "decided_at": decided_at}
             cur = conn.execute(
@@ -167,13 +198,14 @@ def backfill_legacy_decisions(conn: sqlite3.Connection) -> int:
     return _materialize(conn, STRATEGY_EFFECTIVE_AT, legacy_only=True)
 
 
-def sync_second_half_decisions(conn: sqlite3.Connection, now: str) -> int:
-    """Materialize missing candidates once; existing decisions are never updated.
+def sync_second_half_decisions(conn: sqlite3.Connection, now: str, prefer_wagerhub: bool = False) -> int:
+    """Materialize missing candidates once; this function never updates an existing decision.
 
     Old candidates are backfilled as legacy track-only rows. For a fresh halftime poll, providers have already
-    run before this function, so the stored line is the exact line eligible for the recommendation.
+    run before this function, so the stored line is the exact line eligible for the recommendation. When the
+    private feed is configured, a real-money ESPN fallback waits one short poll cycle for WagerHub.
     """
-    return _materialize(conn, now, legacy_only=False)
+    return _materialize(conn, now, legacy_only=False, prefer_wagerhub=prefer_wagerhub)
 
 
 def second_half_plays(conn: sqlite3.Connection) -> pd.DataFrame:
@@ -209,6 +241,7 @@ def second_half_plays(conn: sqlite3.Connection) -> pd.DataFrame:
                 if valid_final else None
         result = _result(margin) if margin is not None else "pending"
         result_stake = float(decision["stake_u"]) if decision["action"] == "bet" else 1.0
+        first_result_code, first_result_team = _first_result_metadata(decision)
         rows.append({"game_id": int(decision["game_id"]), "et_date": et_date,
                      "league": str(game.get("league") or ""), "start_time": game["start_time"],
                      "match": f"{away} @ {home}", "market": decision["market"],
@@ -216,7 +249,9 @@ def second_half_plays(conn: sqlite3.Connection) -> pd.DataFrame:
                      "line": float(decision["line"]), "first_line": float(decision["first_line"]),
                      "score_1h": f"{away_1h}-{home_1h}",
                      "score_2h": f"{away_2h}-{home_2h}" if valid_final else None,
-                     "first_result": decision["first_result"], "result": result,
+                     "first_result": decision["first_result"],
+                     "first_result_code": first_result_code, "first_result_team": first_result_team,
+                     "result": result,
                      "units": _units(result, result_stake),
                      "captured_at": decision["decided_at"], "decided_at": decision["decided_at"],
                      "first_source": decision.get("first_source") or "ESPN",

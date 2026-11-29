@@ -1,5 +1,7 @@
 """Signals for the side being bet: line move, key numbers, rest, QBs, experts, same situation, public money."""
 
+import json
+
 import pandas as pd
 
 from actions_tracker.analysis.signals import SIGNAL_COLS, expert_sides, include_live_decisions, signals
@@ -8,6 +10,12 @@ from actions_tracker.game_context import key_player_injuries, parse_open, parse_
 
 def _df(rows, cols):
     return pd.DataFrame(rows, columns=cols)
+
+
+def _signal_args(row):
+    value = json.loads(row.signal_args)
+    assert isinstance(value, dict) and row.signal_kind
+    return value
 
 
 FC_COLS = ["game_id", "match", "pick", "line", "p_win", "basis_n"]
@@ -53,6 +61,9 @@ def test_signals_for_the_side_bet():
     forecast = _df([dict(game_id=1, match="AAA@BBB", pick="BBB", line=3.5, p_win=0.57, basis_n=36)], FC_COLS)
     s = signals(decisions, games, current, opening, context, public, experts, forecast)
     assert list(s.columns) == SIGNAL_COLS
+    assert set(s.signal_kind) >= {"cover_forecast", "line_move_toward", "key_number_receive_clear",
+                                  "rest_own_bye", "key_player", "expert_same_side_form", "public_money"}
+    assert all(isinstance(_signal_args(row), dict) for row in s.itertuples())
     one = list(zip(s[s.game_id == 1].tone, s[s.game_id == 1].text))
     assert ("🟢", "Line chạy về phía bạn: mở +4,5 → nay +3,5") in one
     assert ("🟢", "Nhận +3,5: qua được số then chốt 3") in one
@@ -78,6 +89,8 @@ def test_playoff_picture_is_a_highlighted_supporting_signal_not_a_rule():
     got = signals(decisions, **_NO, forecast=pd.DataFrame(), playoff=playoff)
     [row] = got.to_dict("records")
     assert row["tone"] == "🔴" and row["highlight"] is True
+    assert row["signal_kind"] == "playoff_hot"
+    assert json.loads(row["signal_args"])["mine_abbr"] == "WSH"
     assert row["text"] == ("PLAYOFF NÓNG · Đội bạn WSH 4-5-1 · seed #11 · 18% | "
                            "Đối thủ CIN 7-3 · seed #4 · 82%")
 
@@ -104,6 +117,8 @@ def test_weekday_signal_shows_this_weeks_graded_similar_pick_bucket_only():
     ])
     got = signals(decisions, **_NO, forecast=pd.DataFrame(), method_plays=plays)
     [row] = got.to_dict("records")
+    assert row["signal_kind"] == "weekly_ratio_record"
+    assert json.loads(row["signal_args"])["pushes"] == 0
     assert (row["tone"], row["text"]) == (
         "🟢", "Tuần này Mon–Fri · pick tương đương 75–90%: 3 trận · 2 thắng · 1 thua")
 
@@ -124,6 +139,7 @@ def test_weekend_signal_uses_prior_graded_weekend_method_plays_only():
     ])
     got = signals(decisions, **_NO, forecast=pd.DataFrame(), method_plays=weekend)
     [row] = got.to_dict("records")
+    assert row["signal_kind"] == "weekly_ratio_record"
     assert (row["tone"], row["text"]) == (
         "⚪", "Cuối tuần này Sat–Sun · pick tương đương 75–90%: 2 trận · 1 thắng · 1 thua")
 
@@ -163,6 +179,8 @@ def test_history_signal_keeps_pick_count_separate_and_follows_on_weekdays():
     got = signals(decisions, **_NO, forecast=pd.DataFrame(), method_plays=plays,
                   history_plays=history)
     [row] = got.to_dict("records")
+    assert row["signal_kind"] == "season_ratio_record"
+    assert json.loads(row["signal_args"])["period"] == "Mon–Fri · follow"
     assert (row["tone"], row["text"]) == (
         "🔴", "Lịch sử mùa NFL/NCAAF (Mon–Fri · follow, pick_count) · 60–75%: 3 trận · 1 thắng · 2 thua")
 
@@ -316,6 +334,7 @@ def test_expert_day_signals_use_weekday_losing_streak_and_weekend_hot_form():
     texts = got[got.highlight].text.tolist()
     assert "EXPERT THEO NGÀY · Ryan đang thua 4 liên tiếp · lịch sử 77.1% (n=35)" in texts
     assert "EXPERT THEO NGÀY · Mia cuối tuần đang xanh +5.5u · lịch sử 55.0% (n=240)" in texts
+    assert set(got[got.highlight].signal_kind) == {"expert_day_cold", "expert_day_hot"}
 
 
 def test_profitable_consensus_bucket_is_highlighted_only_when_play_follows_crowd():
@@ -335,6 +354,7 @@ def test_profitable_consensus_bucket_is_highlighted_only_when_play_follows_crowd
     assert green.game_id.tolist() == [1]
     assert "60–75% expert cùng phía · 48-27 · Win 64.0% · ROI +21.9%" in green.iloc[0].text
     assert green.iloc[0].highlight
+    assert green.iloc[0].signal_kind == "green_consensus"
 
 
 def test_trend_radar_signal_explains_support_and_warning_for_the_matching_pick_group():
@@ -357,6 +377,8 @@ def test_trend_radar_signal_explains_support_and_warning_for_the_matching_pick_g
     assert "đổi +40.0 điểm ROI · đến 2026-11-25 · đang tăng và có lời → hỗ trợ pick" in rows.loc[1].text
     assert rows.loc[2].tone == "🔴" and "đang giảm và đang lỗ → cảnh báo" in rows.loc[2].text
     assert rows.highlight.all()
+    assert set(rows.signal_kind) == {"trend_radar"}
+    assert json.loads(rows.loc[1].signal_args)["verdict"] == "up_profit"
 
 
 def test_live_plays_remain_signal_inputs_after_kickoff():

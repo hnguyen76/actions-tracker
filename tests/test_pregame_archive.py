@@ -14,7 +14,11 @@ def _tables(votes=5):
             "b_side": "away", "b_votes": 2, "total_votes": votes + 2,
         }]),
         "Decisions": pd.DataFrame([{"game_id": 7, "market": "spread", "bet_side": "home", "pick": "DET -3"}]),
-        "Signals": pd.DataFrame([{"game_id": 7, "market": "spread", "side": "home", "tone": "🟢", "text": "Line tốt"}]),
+        "Signals": pd.DataFrame([{
+            "game_id": 7, "market": "spread", "side": "home", "tone": "🟢", "text": "Line tốt",
+            "signal_kind": "line_move_toward",
+            "signal_args": '{"opened":"+4,5","current":"+3,5"}',
+        }]),
         "Match_News": pd.DataFrame([{"game_id": 7, "team_abbr": "DET", "sentiment": "positive", "summary": "QB trở lại"}]),
         "Media_ATS": pd.DataFrame([{"game_id": 7, "expert": "A", "pick_team": "DET", "line": -3}]),
         "Media_Picks": pd.DataFrame([{"game_id": 7, "expert": "B", "pick_team": "DET"}]),
@@ -44,6 +48,8 @@ def test_snapshot_updates_before_kickoff_and_freezes_after(tmp_path):
     saved = load_snapshots(conn).iloc[0]
     snapshot = json.loads(saved.snapshot_json)
     assert snapshot["board"][0]["a_votes"] == 6
+    assert snapshot["signals"][0]["signal_kind"] == "line_move_toward"
+    assert json.loads(snapshot["signals"][0]["signal_args"])["current"] == "+3,5"
     assert [(x["expert_name"], x["expert_note"]) for x in snapshot["comments"]] == [("A", "Matchup tốt")]
     assert [(x["abbr"], x["seed"]) for x in snapshot["playoff"]] == [("NE", 5), ("DET", 2)]
 
