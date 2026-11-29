@@ -14,7 +14,7 @@ import json
 import pandas as pd
 
 from actions_tracker.analysis.consensus import bucket_of
-from actions_tracker.analysis.my_method import MIN_PICKS
+from actions_tracker.analysis.my_method import MIN_PICKS, WEEKEND_FOLLOW_FROM
 from actions_tracker.config import FORM_UNITS, TZ
 
 SIGNAL_COLS = ["game_id", "market", "side", "order", "tone", "text", "highlight"]
@@ -100,6 +100,9 @@ def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str] | N
         & (method_plays["et_date"].astype(str) <= str(play.et_date))
         & (method_plays["start_time"].astype(str) < str(play.start_time))
     ].copy()
+    method = getattr(play, "method", None)
+    if method in ("follow", "fade") and "method" in graded:
+        graded = graded[graded["method"] == method]
     if graded.empty:
         return None
     shares = 100.0 * pd.to_numeric(graded["votes"], errors="coerce") / pd.to_numeric(
@@ -121,8 +124,9 @@ def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str] | N
 def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str] | None:
     """Season record for this share bucket, never mixed with the live expert count.
 
-    Weekdays follow the majority across the markets available in the NFL/NCAAF
-    history.  Weekends use the user's method: spread only and fade the majority.
+    Weekdays follow the majority. Weekend plays before 2026-11-29 fade the spread majority; newer weekend
+    plays follow only a 75%+ majority containing at least five experts. The label always states which record
+    is being used so a current follow pick can never inherit the old fade result.
     """
     day_group = getattr(play, "day_group", None)
     if play is None or history_plays is None or history_plays.empty or day_group not in ("T2-6", "T7-CN"):
@@ -134,13 +138,24 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str] |
     if pd.isna(votes) or pd.isna(total) or total <= 0:
         return None
     bucket = bucket_of(100.0 * float(votes) / float(total))
+    method = getattr(play, "method", None)
+    if method not in ("follow", "fade"):
+        method = "follow" if day_group == "T2-6" or str(getattr(play, "et_date", "")) >= WEEKEND_FOLLOW_FROM else "fade"
     graded = history_plays[
         (history_plays["day_group"] == day_group)
         & history_plays["side_result"].isin(["win", "loss", "push"])
     ].copy()
     if day_group == "T7-CN":
-        graded = graded[(graded["market"] == "spread")
-                        & (pd.to_numeric(graded["total_votes"], errors="coerce") >= MIN_PICKS)]
+        graded = graded[graded["market"] == "spread"]
+        if method == "follow":
+            if "votes" not in graded:
+                return None
+            history_votes = pd.to_numeric(graded["votes"], errors="coerce")
+            history_total = pd.to_numeric(graded["total_votes"], errors="coerce")
+            graded = graded[(history_votes >= MIN_PICKS) & (history_total > 0)
+                            & (history_votes / history_total >= .75)]
+        else:
+            graded = graded[pd.to_numeric(graded["total_votes"], errors="coerce") >= MIN_PICKS]
     if graded.empty:
         return None
     if "bucket" in graded.columns:
@@ -152,7 +167,7 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str] |
     if graded.empty:
         return None
     results = graded["side_result"]
-    if day_group == "T7-CN":
+    if day_group == "T7-CN" and method == "fade":
         results = results.map({"win": "loss", "loss": "win", "push": "push"})
     wins = int((results == "win").sum())
     losses = int((results == "loss").sum())
@@ -160,7 +175,8 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str] |
     tone = "🟢" if wins > losses else "🔴" if losses > wins else "⚪"
     push_text = f" · {pushes} hòa" if pushes else ""
     label = bucket.replace("-", "–")
-    period = "Mon–Fri · follow" if day_group == "T2-6" else "Sat–Sun · fade spread"
+    period = ("Mon–Fri · follow" if day_group == "T2-6" else
+              "Sat–Sun · follow ≥75%, ≥5 expert" if method == "follow" else "Sat–Sun · fade spread")
     return tone, (f"Lịch sử mùa NFL/NCAAF ({period}, pick_count) · {label}%: {len(graded)} trận"
                   f" · {wins} thắng · {losses} thua{push_text}")
 
@@ -279,6 +295,9 @@ def _trend_radar_signal(play, radar: pd.DataFrame | None) -> tuple[str, str] | N
     rows = radar[(radar["league"] == getattr(play, "league", None))
                  & (radar["market"] == getattr(play, "market", None))
                  & (radar["day_group"] == getattr(play, "day_group", None))]
+    method = getattr(play, "method", None)
+    if method in ("follow", "fade") and "method" in rows:
+        rows = rows[rows["method"] == method]
     if rows.empty:
         return None
     r = rows.iloc[0]

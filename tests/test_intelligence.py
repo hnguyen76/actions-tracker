@@ -21,12 +21,13 @@ def _plays():
 
 
 def test_trend_radar_compares_latest_completed_seven_days():
-    rows = trend_radar(_plays()).set_index(["league", "market", "day_group"])
-    overall = rows.loc[("ALL", "ALL", "ALL")]
-    assert (overall.current_start, overall.as_of, overall.prior_start, overall.prior_end) == \
+    rows = trend_radar(_plays()).set_index(["league", "market", "day_group", "method"])
+    current = rows.loc[("ALL", "ALL", "ALL", "follow")]
+    prior = rows.loc[("ALL", "ALL", "ALL", "fade")]
+    assert (current.current_start, current.as_of, current.prior_start, current.prior_end) == \
         ("2026-11-16", "2026-11-22", "2026-11-09", "2026-11-15")
-    assert (overall.current_wins, overall.current_losses, overall.prior_wins, overall.prior_losses) == (7, 0, 0, 7)
-    assert overall.trend == "up" and overall.delta_roi > 1
+    assert (current.current_wins, current.current_losses, current.prior_n, current.trend) == (7, 0, 0, "new")
+    assert (prior.current_n, prior.prior_wins, prior.prior_losses, prior.trend) == (0, 0, 7, "gone")
 
 
 def test_ratio_matrix_and_equity_use_recorded_odds():

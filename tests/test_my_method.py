@@ -142,3 +142,15 @@ def test_sensitivity_by_pick_threshold_and_crowd_type():
     assert (s.loc[("ncaaf", 5, "unanimous", "ALL"), "wins"], s.loc[("ncaaf", 5, "mixed", "ALL"), "losses"]) == (2, 1)
     assert (s.loc[("ncaaf", 9, "mixed", "T7-CN"), "losses"], s.loc[("ncaaf", 10, "unanimous", "T2-6"), "wins"]) == (1, 1)
     assert s.loc[("nfl", 8, "ALL", "ALL"), "n"] == 0
+
+
+def test_half_unit_weekend_play_has_half_unit_profit_and_weighted_roi():
+    plays = pd.DataFrame([
+        dict(league="nfl", week=12, day_group="T7-CN", votes=5, total_votes=6,
+             result="win", odds=-110, stake_u=.5),
+        dict(league="nfl", week=12, day_group="T7-CN", votes=6, total_votes=6,
+             result="loss", odds=-110, stake_u=1.0),
+    ])
+    row = season_summary(plays).query("league == 'nfl' and week == 12 and day_group == 'T7-CN'").iloc[0]
+    assert round(row.units, 4) == round(100 / 110 * .5 - 1, 4)
+    assert round(row.roi, 4) == round((100 / 110 * .5 - 1) / 1.5, 4)

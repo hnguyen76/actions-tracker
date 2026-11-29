@@ -2646,7 +2646,7 @@ const DATA = /*__DATA__*/null;
     radarNote.textContent = period ? `${period.current_start} – ${period.as_of} so với ${period.prior_start} – ${period.prior_end} · chỉ dữ liệu đã chấm` : "Chưa có hai giai đoạn để so sánh.";
     const trendMark = (r) => ({ up: "↗ Tăng", down: "↘ Giảm", flat: "→ Ngang", new: "● Mới", gone: "○ Hết" })[r.trend] || r.trend;
     renderTable("trend-radar", radar.slice().sort((a, b) => (b.current_n || 0) - (a.current_n || 0)), [
-      { label: "Nhóm", value: (r) => r.day_group === "ALL" ? "Tất cả ngày" : r.day_group === "T2-6" ? "Mon–Fri" : "Sat–Sun" },
+      { label: "Nhóm", value: (r) => `${r.day_group === "ALL" ? "Tất cả ngày" : r.day_group === "T2-6" ? "Mon–Fri" : "Sat–Sun"} · ${r.method === "fade" ? "ngược" : "theo"}` },
       { label: "7 ngày", num: true, value: (r) => `${num(r.current_wins)}-${num(r.current_losses)}-${num(r.current_pushes)}`, sort: (r) => r.current_n },
       { label: "Win%", num: true, value: (r) => pct(r.current_win_pct), cls: (r) => roiCls(r.current_win_pct - BREAKEVEN), sort: (r) => r.current_win_pct },
       { label: "ROI", num: true, value: (r) => signed(r.current_roi), cls: (r) => roiCls(r.current_roi), sort: (r) => r.current_roi },
@@ -3956,7 +3956,7 @@ const DATA = /*__DATA__*/null;
       moreBlock("Chuyên gia chọn winner", expertsFor(r), "Chưa có chuyên gia nào chọn winner cho trận này.")] : [],
   });
   const COMPACT = {
-    "trend-radar": (r) => ({ title: r.day_group === "ALL" ? "Tất cả ngày" : r.day_group === "T2-6" ? "Mon–Fri" : "Sat–Sun",
+    "trend-radar": (r) => ({ title: `${r.day_group === "ALL" ? "Tất cả ngày" : r.day_group === "T2-6" ? "Mon–Fri" : "Sat–Sun"} · ${r.method === "fade" ? "ngược" : "theo"}`,
       right: el("b", { class: roiCls(r.delta_roi), text: ({ up: "↗", down: "↘", flat: "→", new: "●", gone: "○" })[r.trend] || "" }),
       sub: `${r.current_wins}-${r.current_losses}-${r.current_pushes} · ${pct(r.current_win_pct)} · ROI ${signed(r.current_roi)}` }),
     "ratio-matrix": (r) => ({ title: `${r.ratio} · ${r.day_group === "T2-6" ? "Mon–Fri theo" : "Sat–Sun ngược"}`,

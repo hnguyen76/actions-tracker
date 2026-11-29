@@ -42,16 +42,26 @@ def with_all(df, cols: list[str]):
     return pd.concat(parts, ignore_index=True) if parts else df
 
 
-def summarize(results: Sequence[str], odds: Sequence[int | None]) -> dict:
+def summarize(results: Sequence[str], odds: Sequence[int | None], stakes: Sequence[float] | None = None) -> dict:
+    """Win/loss counts plus profit on the supplied risk per play (1u each when stakes are omitted)."""
     wins = losses = pushes = 0
-    units = 0.0
-    for result, o in zip(results, odds):
+    units = risked = 0.0
+    sizes = stakes if stakes is not None else [1.0] * len(results)
+    for result, o, raw_stake in zip(results, odds, sizes):
+        try:
+            stake = float(raw_stake)
+        except (TypeError, ValueError):
+            stake = 1.0
+        if not math.isfinite(stake) or stake <= 0:
+            stake = 1.0
         if result == "win":
             wins += 1
-            units += american_profit(o)
+            units += american_profit(o) * stake
+            risked += stake
         elif result == "loss":
             losses += 1
-            units -= 1
+            units -= stake
+            risked += stake
         elif result == "push":
             pushes += 1
     n = wins + losses
@@ -65,6 +75,6 @@ def summarize(results: Sequence[str], odds: Sequence[int | None]) -> dict:
         "ci_low": lo,
         "ci_high": hi,
         "units": units,
-        "roi": units / n if n else math.nan,
+        "roi": units / risked if risked else math.nan,
         "low_sample": n < MIN_SAMPLE,
     }
