@@ -58,6 +58,11 @@
   --shadow-soft: 0 1px 2px rgba(60, 64, 67, .08), 0 4px 14px rgba(60, 64, 67, .06);
 }
 
+/* Accessible labels must never take up visual space.  The language control uses one of these labels; without
+   this rule its text wrapped inside the 40px button and covered the globe icon on mobile. */
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+
 html { background: var(--page); }
 body {
   min-height: 100vh;
@@ -77,7 +82,8 @@ body {
   backdrop-filter: saturate(140%) blur(18px);
 }
 .topbar .wrap { min-height: 72px; padding-top: 12px; padding-bottom: 12px; }
-.brand-mark { height: 46px; }  /* no CSS filter: it boxed the logo in light mode and clipped the pass arc */
+.brand-mark { height: 52px; }  /* no CSS filter: it boxed the logo in light mode and clipped the pass arc */
+.brand-word { font-size: 30px; font-weight: 850; letter-spacing: -.04em; }
 .logo-play { opacity: 0; }
 .logo-play-ground { fill: none; stroke: var(--border-strong); stroke-width: 1.5; stroke-linecap: round; }
 /* the quarterback: helmet with stripe and face mask, #7 jersey, pants, gloves, cleats */
@@ -101,7 +107,7 @@ body {
 .logo-turkey-wattle { fill: var(--tg-3); }
 .logo-turkey-leg { fill: none; stroke: var(--tg-2); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .logo-caught-ball { opacity: 0; }
-.black-friday-mark, .christmas-hat { display: none; }
+.black-friday-mark, .christmas-hat, .christmas-lights, .christmas-tag-bg { display: none; }
 .black-friday-mark rect { fill: #080808; stroke: #f7c948; stroke-width: 1; }
 .black-friday-mark text { fill: #f7c948; font: 900 8px system-ui, sans-serif; letter-spacing: 1.4px; text-anchor: middle; }
 .season-black-friday .brand-tag { display: none; }
@@ -112,12 +118,40 @@ body {
   radial-gradient(760px 260px at 18% -80px, rgba(247, 201, 72, .11), transparent 70%), var(--page); }
 .christmas-hat path { fill: #d72638; }
 .christmas-hat rect, .christmas-hat circle { fill: #fff; }
-.season-christmas .christmas-hat { display: inline; }
-.season-christmas .brand-word .b1, .season-christmas .brand-word .b3,
-.season-christmas .brand-word .b5, .season-christmas .brand-word .b7 { fill: #d72638; }
-.season-christmas .brand-word .b2, .season-christmas .brand-word .b4,
-.season-christmas .brand-word .b6 { fill: #16834b; }
+.season-christmas .christmas-hat, .season-christmas .christmas-lights,
+.season-christmas .christmas-tag-bg { display: inline; }
+.season-christmas .brand-word .b1, .season-christmas .brand-word .b7 { fill: #ff4f62; }
+.season-christmas .brand-word .b2, .season-christmas .brand-word .b3,
+.season-christmas .brand-word .b5, .season-christmas .brand-word .b6 { fill: var(--ink); }
+.season-christmas .brand-word .b4 { fill: #35c978; }
+.season-christmas .brand-tag { fill: #f8fafc; font-weight: 750; }
+.christmas-tag-bg { fill: #0b4d31; stroke: #e6bd54; stroke-width: .7; }
+.christmas-wire { fill: none; stroke: color-mix(in srgb, var(--ink-2) 72%, transparent); stroke-width: .75;
+  stroke-linecap: round; }
+.christmas-bulb { stroke: rgba(255, 255, 255, .78); stroke-width: .42; transform-box: fill-box;
+  transform-origin: center; animation: logo-light-twinkle 2.8s ease-in-out infinite; }
+.christmas-light-red { fill: #ff5263; animation-delay: -.3s; }
+.christmas-light-gold { fill: #ffd166; animation-delay: -1.2s; }
+.christmas-light-green { fill: #41d17d; animation-delay: -2s; }
+.christmas-light-blue { fill: #7db7ff; animation-delay: -2.5s; }
+.season-christmas .brand-ball-bob { transform-box: fill-box; transform-origin: center;
+  animation: logo-ball-bob 3.6s ease-in-out infinite; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .28)); }
+.season-christmas .christmas-hat-bob { transform-box: fill-box; transform-origin: center;
+  animation: logo-ball-bob 3.6s ease-in-out infinite; }
+.season-christmas .topbar { background:
+  radial-gradient(520px 90px at 11% 0, rgba(215, 38, 56, .08), transparent 70%),
+  radial-gradient(420px 90px at 32% 100%, rgba(22, 131, 75, .07), transparent 72%),
+  color-mix(in srgb, var(--page) 82%, transparent); }
 .season-christmas .logo-snow { display: inline; animation: logo-air-gust 11.5s -2.8s ease-in-out infinite; }
+
+@keyframes logo-ball-bob {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-1.8px) rotate(-2deg); }
+}
+@keyframes logo-light-twinkle {
+  0%, 100% { opacity: .46; transform: scale(.82); }
+  48%, 62% { opacity: 1; transform: scale(1.16); }
+}
 
 /* A short Thanksgiving doodle every 24 s: throw, catch, then the turkey runs the ball out. */
 .season-thanksgiving .brand-static { animation: logo-static-cycle 24s ease-in-out infinite; }
@@ -219,11 +253,12 @@ body {
 }
 .actions { align-items: center; }
 .language-picker { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px;
-  min-width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-strong); border-radius: 999px;
-  color: var(--ink-2); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; isolation: isolate; }
+  min-width: 44px; height: 44px; padding: 0; border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-radius: 14px; color: var(--accent); background: color-mix(in srgb, var(--surface) 88%, var(--accent) 12%);
+  box-shadow: var(--shadow); overflow: hidden; isolation: isolate; }
 .language-picker > .language-picker-icon { position: relative; z-index: 2; display: block; flex: none;
-  width: 20px; height: 20px; fill: none; stroke: currentColor; opacity: 1;
-  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  width: 22px; height: 22px; fill: none; stroke: currentColor; opacity: 1;
+  stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .language-picker:focus-within { color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 .language-picker select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0;
   z-index: 1; border: 0; outline: 0; opacity: 0; cursor: pointer; appearance: none; -webkit-appearance: none; }
@@ -239,8 +274,8 @@ body {
 }
 .btn:hover { background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .btn:active { transform: scale(.98); }
-#theme-toggle::before { content: "☀"; font-size: 15px; line-height: 1; }
-:root[data-theme="light"] #theme-toggle::before { content: "☾"; }
+.theme-toggle { color: #ffd166; background: color-mix(in srgb, var(--surface) 88%, #ffd166 12%); }
+:root[data-theme="light"] .theme-toggle { color: #5367c9; background: color-mix(in srgb, var(--surface) 88%, #5367c9 12%); }
 
 /* Navigation and controls */
 .toolbar { align-items: center; margin-top: 20px; gap: 14px 20px; }
@@ -623,9 +658,9 @@ tr.playoff-bubble > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   .wrap { padding: 0 12px; }
   .topbar { position: static; box-shadow: 0 1px 0 var(--border); }
   .topbar .wrap { min-height: 66px; padding: 10px 14px; }
-  .brand-mark { height: 40px; max-width: min(220px, 64vw); }
+  .brand-mark { height: 42px; max-width: min(230px, 64vw); }
   .language-picker { width: 40px; min-width: 40px; height: 40px; }
-  #theme-toggle { min-height: 38px; padding: 7px 12px; font-size: 12.5px; }
+  #theme-toggle { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; }
 
   .toolbar { margin: 12px 2px 0; }
   .filter-toggle { min-height: 38px; padding: 8px 14px; }
@@ -714,6 +749,8 @@ tr.playoff-bubble > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   .season-thanksgiving .logo-turkey-leg-a, .season-thanksgiving .logo-turkey-leg-b { animation: none; }
   .season-thanksgiving .logo-play, .season-thanksgiving .logo-fall, .season-thanksgiving .logo-snow { display: none; }
   .season-christmas .logo-snow, .season-christmas .logo-snowflake { animation: none; }
+  .season-christmas .brand-ball-bob, .season-christmas .christmas-hat-bob,
+  .season-christmas .christmas-bulb { animation: none; }
 }
 
 
