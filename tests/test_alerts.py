@@ -59,6 +59,18 @@ def test_weekday_user_decision_keeps_a_small_total_in_telegram():
     assert "⭐ Total: <b>Under 221,5</b> · 3 expert" in msg
 
 
+def test_locked_decision_alert_distinguishes_issued_from_current_expert_count():
+    games = [dict(id=2, league="nfl", start_time=SOON, home_abbr="CLE", away_abbr="LV")]
+    decisions = pd.DataFrame([dict(game_id=2, market="spread", action="mine", pick="LV +6",
+                                   stake_u=.5, reason="Cách của bạn: theo đám đông LV 7/9")])
+    board = pd.DataFrame([dict(game_id=2, market="spread", total_votes=11)])
+    method = pd.DataFrame([dict(game_id=2, market="spread", votes=7, total_votes=9)])
+    [msg] = alerts.build_messages(games, {
+        "Decisions": decisions, "Upcoming_Board": board, "Decision_Method": method,
+    }, NOW)
+    assert "⭐ Spread: <b>LV +6</b> · 9 expert lúc phát · 11 hiện tại · ĐẶT 0.5u" in msg
+
+
 def _last_game_tables(final_start=SOON, late_detail="2:00 - 4th"):
     prior = "2026-11-14T22:00:00.000Z"
     tables = _tables()

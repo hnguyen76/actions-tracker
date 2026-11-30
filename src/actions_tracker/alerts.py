@@ -194,7 +194,8 @@ def _last_game_note(start: str, group_size: int, tables: dict) -> list[str]:
     return lines
 
 
-def _game_lines(game: dict, decisions: pd.DataFrame, experts: dict) -> tuple[list[str], int]:
+def _game_lines(game: dict, decisions: pd.DataFrame, experts: dict,
+                issued: dict[tuple[int, str], tuple[int, int]] | None = None) -> tuple[list[str], int]:
     """Text lines for one game and how many of them are bets."""
     gid = int(game["id"])
     mine = decisions[decisions["game_id"].astype(int) == gid] if not decisions.empty else decisions
@@ -211,7 +212,10 @@ def _game_lines(game: dict, decisions: pd.DataFrame, experts: dict) -> tuple[lis
         elif r.action == "mine":
             stake = float(getattr(r, "stake_u", 0) or 0)
             size = f" · ĐẶT {stake:g}u" if stake else ""
-            lines.append(f"⭐ {market}: <b>{pick}</b> · {n} expert{size}")
+            locked = (issued or {}).get((gid, r.market))
+            count = (f"{locked[1]} expert lúc phát · {n} hiện tại"
+                     if locked and n and locked[1] != n else f"{locked[1] if locked else n} expert")
+            lines.append(f"⭐ {market}: <b>{pick}</b> · {count}{size}")
         elif r.action == "paper":
             lines.append(f"📝 {market}: {pick} · {n} expert")
         elif r.action == "conflict":
@@ -233,13 +237,17 @@ def build_messages(games: list[dict], tables: dict, now: str) -> list[str]:
     board = tables.get("Upcoming_Board", pd.DataFrame())
     experts = ({(int(r.game_id), r.market): int(r.total_votes) for r in board.itertuples()}
                if board is not None and not board.empty else {})
+    method = tables.get("Decision_Method", pd.DataFrame())
+    issued = ({(int(r.game_id), r.market): (int(r.votes), int(r.total_votes)) for r in method.itertuples()}
+              if method is not None and not method.empty and {"game_id", "market", "votes", "total_votes"}
+              .issubset(method.columns) else {})
     messages = []
     for start, group in pd.DataFrame(games).groupby("start_time", sort=True):
         local = _local(start)
         mins = max(0, round((pd.Timestamp(start) - pd.Timestamp(now)).total_seconds() / 60))
         blocks, bets = [], 0
         for game in group.to_dict("records"):
-            lines, b = _game_lines(game, decisions, experts)
+            lines, b = _game_lines(game, decisions, experts, issued)
             bets += b
             title = f"<b>{_LEAGUE.get(game['league'], game['league'].upper())} · " \
                     f"{html.escape(game['away_abbr'])} @ {html.escape(game['home_abbr'])}</b>"

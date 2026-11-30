@@ -77,6 +77,8 @@
     "Bet của bạn": ["Your bet", "你的投注", "Tu apuesta", "आपकी बेट", "내 베팅"],
     "Vé của bạn": ["Your tickets", "您的投注单", "Tus boletos", "आपके टिकट", "내 베팅 티켓"],
     "Vé của bạn · {type}": ["Your ticket · {type}", "您的投注单 · {type}", "Tu boleto · {type}", "आपका टिकट · {type}", "내 베팅 티켓 · {type}"],
+    "{result} · còn {count} kèo chờ": ["{result} · {count} pending leg(s)", "{result} · 还有 {count} 项待结算", "{result} · {count} selección pendiente", "{result} · {count} लेग लंबित", "{result} · 대기 {count}개"],
+    "{issued} lúc phát · {current} hiện tại": ["{issued} when issued · {current} now", "发出时 {issued} · 当前 {current}", "{issued} al emitir · {current} ahora", "जारी होते समय {issued} · अभी {current}", "발행 시 {issued} · 현재 {current}"],
     "Parlay 4 đội": ["4-leg Parlay", "4 串 1", "Parlay de 4 selecciones", "4-लेग पार्ले", "4폴드 팔레이"],
     "Line pregame cố định": ["Fixed pregame line", "固定赛前盘口", "Línea pregame fija", "फिक्स्ड प्रीगेम लाइन", "고정 프리게임 라인"],
     "Risk": ["Risk", "风险", "Riesgo", "जोखिम", "위험"],

@@ -1,9 +1,11 @@
-"""The user's spread method: follow the crowd Mon-Fri, fade it Sat-Sun, spreads with at least 5 picks."""
+"""The user's method, including the legacy weekend fade and current 75% weekend follow threshold."""
 
 import pandas as pd
 
+from actions_tracker import db
 from actions_tracker.analysis.my_method import (DECISION_PLAY_COLS, PLAY_COLS, SEASON_COLS, SUMMARY_COLS,
-                                                decision_method_plays, my_method_plays, my_method_summary,
+                                                decision_method_plays, lock_decision_method_plays,
+                                                merge_locked_weekend_method, my_method_plays, my_method_summary,
                                                 season_plays, season_sensitivity, season_summary)
 
 
@@ -86,6 +88,61 @@ def test_new_weekend_rule_follows_75_percent_with_five_majority_experts_only():
     assert (method.loc[20, "method"], method.loc[20, "pick"], method.loc[20, "line"]) == \
         ("follow", "HOM", -3.5)
     assert method.loc[20, "stake_u"] == .5 and decision.loc[20, "stake_u"] == .5
+
+
+def test_decision_is_locked_at_first_line_and_survives_late_consensus_drop(tmp_path):
+    conn = db.connect(tmp_path / "locks.db")
+    first = pd.DataFrame([{
+        "game_id": 20, "league": "nfl", "market": "spread", "start_time": "2026-11-30T01:20:00Z",
+        "et_date": "2026-11-29", "day_group": "T7-CN", "match": "LV@CLE", "crowd": "LV",
+        "votes": 7, "total_votes": 9, "method": "follow", "bet_side": "away", "pick": "LV",
+        "line": 6.5, "odds": -105, "stake_u": .5, "status": "pending", "result": None,
+    }], columns=DECISION_PLAY_COLS)
+    locked = lock_decision_method_plays(conn, first, pd.DataFrame(), "2026-11-30T00:00:00Z")
+    assert (locked.iloc[0]["pick"], locked.iloc[0]["line"], locked.iloc[0]["votes"],
+            locked.iloc[0]["total_votes"]) == ("LV", 6.5, 7, 9)
+
+    # Two late CLE picks drop LV below 75%, so the dynamic method has no row. The issued play remains.
+    still_locked = lock_decision_method_plays(
+        conn, pd.DataFrame(columns=DECISION_PLAY_COLS), pd.DataFrame(), "2026-11-30T01:00:00Z")
+    assert len(still_locked) == 1 and still_locked.iloc[0]["line"] == 6.5
+    assert still_locked.iloc[0]["stake_u"] == .5 and still_locked.iloc[0]["status"] == "pending"
+
+    final = pd.DataFrame([{
+        "game_id": 20, "status": "complete", "home_score": 17, "away_score": 14,
+    }])
+    graded = lock_decision_method_plays(
+        conn, pd.DataFrame(columns=DECISION_PLAY_COLS), final, "2026-11-30T04:30:00Z")
+    assert (graded.iloc[0]["status"], graded.iloc[0]["result"], graded.iloc[0]["line"]) == \
+        ("graded", "win", 6.5)
+    conn.close()
+
+
+def test_unpriced_spread_is_not_issued_or_locked(tmp_path):
+    conn = db.connect(tmp_path / "unpriced.db")
+    candidate = pd.DataFrame([{
+        "game_id": 21, "league": "nfl", "market": "spread", "start_time": "2026-11-30T02:00:00Z",
+        "et_date": "2026-11-29", "day_group": "T7-CN", "match": "A@B", "crowd": "A",
+        "votes": 5, "total_votes": 5, "method": "follow", "bet_side": "away", "pick": "A",
+        "line": None, "odds": -110, "stake_u": 1.0, "status": "pending", "result": None,
+    }], columns=DECISION_PLAY_COLS)
+    out = lock_decision_method_plays(conn, candidate, pd.DataFrame(), "2026-11-30T01:00:00Z")
+    assert out.empty
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 0
+    conn.close()
+
+
+def test_frozen_modern_weekend_decision_stays_in_method_record():
+    locked = pd.DataFrame([{
+        "game_id": 22, "league": "nfl", "market": "spread", "start_time": "2026-11-30T01:20:00Z",
+        "et_date": "2026-11-29", "day_group": "T7-CN", "match": "LV@CLE", "crowd": "LV",
+        "votes": 7, "total_votes": 9, "method": "follow", "bet_side": "away", "pick": "LV",
+        "line": 6.0, "odds": -105, "stake_u": .5, "status": "pending", "result": None,
+    }], columns=DECISION_PLAY_COLS)
+    out = merge_locked_weekend_method(pd.DataFrame(columns=PLAY_COLS), locked)
+    assert list(out.columns) == PLAY_COLS and len(out) == 1
+    assert (out.iloc[0]["pick"], out.iloc[0]["line"], out.iloc[0]["votes"], out.iloc[0]["total_votes"]) == \
+        ("LV", 6.0, 7, 9)
 
 
 def test_summary_live_and_season_lookback():
