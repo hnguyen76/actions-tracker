@@ -156,6 +156,11 @@ def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
     assert 'A.winChance(play,' in html and 'T("Second_Half_Plays").filter' in html
     assert 'rows.filter(({ game }) => A.isHalftime(game)' in html
     assert 'const pending = liveRows(game);' in html and 'if (pending.length) picks.push(...pending)' in html
+    assert 'const pendingOwnerGames = new Set(T("Owner_Bets").filter((r) => r.status === "pending")' in html
+    assert 'const waitingForScore = (!score || score.state === "scheduled") && pendingOwnerGames.has(Number(g.game_id))' in html
+    assert 'state: "waiting", detail: tr("Đang cập nhật")' in html
+    assert 'waitingForScore ? tr("Đang cập nhật")' in html
+    assert 'const waitingScores = rows.length - live' in html and 'tr("{count} chờ điểm"' in html
     report = html.split("function secondHalfReport", 1)[1].split("const seasonChartState", 1)[0]
     assert 'league: state.league, market: state.market' in report
     assert 'const A = window.ActionsSecondHalf, today = etDate(Date.now())' in report
