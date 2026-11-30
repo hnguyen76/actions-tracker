@@ -2203,7 +2203,7 @@ const DATA = /*__DATA__*/null;
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
     return el("div", { class: "detail-grid" }, ...blocks);
   }
-  const ownerTicketOpen = new Set();
+  const ownerTicketOpen = new Set(), ownerTicketClosed = new Set();
   function ownerTicketGroups(day = null) {
     const groups = new Map(T("Owner_Tickets").map((ticket) => [String(ticket.ticket_id), { ...ticket, rows: [] }]));
     for (const row of T("Owner_Bets")) {
@@ -2229,8 +2229,15 @@ const DATA = /*__DATA__*/null;
     if (results.some((x) => x === "loss")) return "loss";
     return results.some((x) => x === "win") ? "win" : "push";
   }
+  const ownerTicketPendingCount = (ticket) => ticket.rows.filter((row) => row.status !== "graded").length;
   const ownerTicketPill = (ticket) => {
-    const result = ownerTicketResult(ticket);
+    const result = ownerTicketResult(ticket), pending = ownerTicketPendingCount(ticket);
+    // A parlay can already be lost while a later leg is still waiting to start. Keep that remaining leg
+    // explicit instead of making the final-looking parent result hide it.
+    if (pending && ["win", "loss", "push"].includes(result)) return el("span", {
+      class: `pill ${result === "win" ? "win" : result === "loss" ? "loss" : ""}`,
+      text: tr("{result} · còn {count} kèo chờ", { result: resultLabel(result), count: pending }),
+    });
     if (["win", "loss", "push"].includes(result)) return resultPill(result);
     const review = result === "mixed" || result === "review";
     return el("span", { class: `pill ${review ? "info" : "dim"}`,
@@ -2246,8 +2253,10 @@ const DATA = /*__DATA__*/null;
       || OWNER_TICKET_TYPE[String(ticket.ticket_type || first.ticket_type || "").toLowerCase()] || "Straight";
     const risk = ticket.risk_usd ?? first.risk_usd, toWin = ticket.to_win_usd ?? first.to_win_usd;
     const net = ticket.net_usd ?? first.ticket_net_usd;
-    const details = el("details", { class: "today-result owner-ticket-result", "data-ticket-id": String(ticket.ticket_id) });
-    details.open = expanded || ownerTicketOpen.has(String(ticket.ticket_id));
+    const ticketId = String(ticket.ticket_id);
+    const details = el("details", { class: "today-result owner-ticket-result", "data-ticket-id": ticketId });
+    details.open = expanded || (!ownerTicketClosed.has(ticketId)
+      && (ownerTicketPendingCount(ticket) > 0 || ownerTicketOpen.has(ticketId)));
     const legs = ticket.rows.slice().sort((a, b) => Number(a.leg_no || 0) - Number(b.leg_no || 0));
     details.append(el("summary", {},
       el("span", { class: "today-result-title", text: tr("Vé của bạn · {type}", { type: tr(type) }) }),
@@ -2268,7 +2277,10 @@ const DATA = /*__DATA__*/null;
           el("small", { text: `${ownerBetLineLabel(row)} · ${fmtTime(row.start_time)}${score ? ` · ${num(score.away_score)}–${num(score.home_score)}${clock}` : ""}` }));
       })));
     details.append(body);
-    details.addEventListener("toggle", () => details.open ? ownerTicketOpen.add(String(ticket.ticket_id)) : ownerTicketOpen.delete(String(ticket.ticket_id)));
+    details.addEventListener("toggle", () => {
+      if (details.open) { ownerTicketOpen.add(ticketId); ownerTicketClosed.delete(ticketId); }
+      else { ownerTicketOpen.delete(ticketId); if (ownerTicketPendingCount(ticket) > 0) ownerTicketClosed.add(ticketId); }
+    });
     return details;
   }
   function ownerTicketsCard() {
@@ -2277,7 +2289,8 @@ const DATA = /*__DATA__*/null;
     const oldHeight = card.offsetHeight, oldY = window.scrollY;
     const preserveViewport = !card.hidden && oldY > card.offsetTop + oldHeight + 20;
     const tickets = ownerTicketGroups().filter((ticket) =>
-      ownerTicketResult(ticket) === null || ticket.rows.some((row) => row.et_date === etDate(Date.now())));
+      ownerTicketPendingCount(ticket) > 0 || ownerTicketResult(ticket) === null
+      || ticket.rows.some((row) => row.et_date === etDate(Date.now())));
     card.hidden = !tickets.length;
     const risk = tickets.reduce((sum, ticket) => sum + Number((ticket.risk_usd ?? ticket.rows[0]?.risk_usd) || 0), 0);
     const toWin = tickets.reduce((sum, ticket) => sum + Number((ticket.to_win_usd ?? ticket.rows[0]?.to_win_usd) || 0), 0);
@@ -2331,7 +2344,21 @@ const DATA = /*__DATA__*/null;
     const boardRows = board.filter((r) => etDate(r.start_time) === state.day);
     // experts with a pick on that game x market (the board counts every expert, also on split markets)
     const experts = new Map(board.map((r) => [`${r.game_id}|${r.market}`, Number(r.total_votes) || 0]));
+    const issued = new Map(T("Decision_Method").map((r) => [`${r.game_id}|${r.market}`, r]));
+    const issuedOf = (r) => r.action === "mine" ? issued.get(`${r.game_id}|${r.market}`) : null;
     const nExp = (r) => experts.get(`${r.game_id}|${r.market}`) || 0;
+    const issuedExperts = (r) => {
+      const saved = issuedOf(r), current = nExp(r), atIssue = Number(saved && saved.total_votes) || 0;
+      return saved && current && current !== atIssue
+        ? tr("{issued} lúc phát · {current} hiện tại", { issued: atIssue, current }) : atIssue || current;
+    };
+    const issuedRatio = (r) => {
+      const saved = issuedOf(r), current = crowdCount(r);
+      if (!saved) return current;
+      const atIssue = `${num(saved.votes)}/${num(saved.total_votes)}`;
+      return current !== atIssue
+        ? tr("{issued} lúc phát · {current} hiện tại", { issued: atIssue, current }) : atIssue;
+    };
     // a total with >= TOTAL_MIN_EXPERTS experts is always listed in the Total section, even with no rule behind it
     const bigTotal = (r) => r.market === "total" && nExp(r) >= TOTAL_MIN_EXPERTS;
     const act = rows.filter((r) => r.action === "mine"
@@ -2357,10 +2384,10 @@ const DATA = /*__DATA__*/null;
     const cols = [
       { label: "Giờ đá", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
       { label: "Trận", value: (r) => `${leagueName(r.league)} · ${r.match}` },
-      { label: "Expert", value: (r) => nExp(r), sort: (r) => nExp(r) },
+      { label: "Expert", value: (r) => issuedExperts(r), sort: (r) => nExp(r) },
       { label: "Đặt bên", value: (r) => el("b", { text: r.pick }) },
       { label: "Vì sao", value: (r) => el("span", { class: "decision-reason" },
-        el("span", { text: crowdCount(r) }), lineFlipRuleBadge(r), threePickTrendBadge(r)), sort: (r) => crowdShare(r) },
+        el("span", { text: issuedRatio(r) }), lineFlipRuleBadge(r), threePickTrendBadge(r)), sort: (r) => crowdShare(r) },
     ];
     // a market with no play shrinks to its heading line ("Spread 0 kèo"); the table comes back when there is one
     const section = (market) => {

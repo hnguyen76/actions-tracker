@@ -452,9 +452,21 @@ def test_owner_tickets_show_every_leg_and_refresh_with_live_scores(tmp_path):
     assert 'function ownerTicketGroups(day = null)' in html and 'T("Owner_Tickets")' in html
     assert 'function ownerTicketCard(ticket, expanded = false)' in html
     assert 'ticket.rows.slice().sort' in html and 'ownerBetLineLabel(row)' in html
+    assert 'const ownerTicketPendingCount = (ticket)' in html
+    assert 'tr("{result} · còn {count} kèo chờ"' in html
+    assert 'details.open = expanded || (!ownerTicketClosed.has(ticketId)' in html
+    assert 'if (ownerTicketPendingCount(ticket) > 0) ownerTicketClosed.add(ticketId)' in html
+    assert 'ownerTicketPendingCount(ticket) > 0 || ownerTicketResult(ticket) === null' in html
     update = html[html.index("function updateLiveCard()") : html.index("async function refreshLiveScores()")]
     assert "ownerTicketsCard();" in update
     assert 'Risk {risk} · To win {win}' in html and 'result === "mixed" || result === "review"' in html
+
+
+def test_issued_pick_shows_frozen_and_current_expert_counts(tmp_path):
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    assert 'const issued = new Map(T("Decision_Method")' in html
+    assert 'const issuedExperts = (r)' in html and 'const issuedRatio = (r)' in html
+    assert 'tr("{issued} lúc phát · {current} hiện tại"' in html
 
 
 def test_rules_tab_leads_with_plain_language_status_cards(tmp_path):

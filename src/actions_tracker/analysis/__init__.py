@@ -24,8 +24,10 @@ from actions_tracker.soccer import half_lines_table as soccer_half_lines
 from actions_tracker.soccer import results_table as soccer_results
 from actions_tracker.soccer import second_half_summary as soccer_second_half_summary
 from actions_tracker.soccer import second_half_table as soccer_second_half
-from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision_method_plays, my_method_plays,
-                                                my_method_summary, season_plays, season_sensitivity, season_summary)
+from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision_method_plays,
+                                                lock_decision_method_plays, merge_locked_weekend_method,
+                                                my_method_plays, my_method_summary, season_plays,
+                                                season_sensitivity, season_summary)
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
 from actions_tracker.analysis.owner_bets import owner_bets, owner_tickets
 from actions_tracker.analysis.form import expert_form, expert_form_now
@@ -67,6 +69,8 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     hp = history_plays(sides)
     mm = my_method_plays(cg, picks)
     dm = decision_method_plays(consensus_games(picks, min_experts=WEEKDAY_DECISION_VOTES), picks)
+    dm = lock_decision_method_plays(conn, dm, picks, now)
+    mm = merge_locked_weekend_method(mm, dm)
     scores = scores_table(conn, now)
     half_plays = second_half_plays(conn)
     soccer_history = soccer_results(conn)

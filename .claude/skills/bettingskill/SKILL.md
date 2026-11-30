@@ -169,6 +169,10 @@ quy tắc đó; khi đó nói rõ kết quả forward test cũ không còn so s�
 
 ### Nhật ký cách bet
 
+- 30/11/2026: không đổi ngưỡng hay stake; sửa tính nhất quán của kèo đã phát. Một kèo trong
+  **Cách của bạn** chỉ xuất hiện khi có line thật, rồi khóa pick/line/odds/tỷ lệ expert/stake ở lần đầu đủ
+  điều kiện trước kickoff. Pick expert hoặc line đến muộn không được làm kèo đã phát biến mất hay đổi giá;
+  tỷ số cuối chấm đúng line đã khóa. Các kèo trước thay đổi này vẫn giữ cách tính lịch sử cũ.
 - 29/11/2026: không đổi chiến lược 0,5u; sửa thứ tự nguồn 2H. Trên S21 đã setup WagerHub,
   kèo NFL spread chờ tối đa một chu kỳ quét 4 phút trước khi chốt ESPN fallback. Line WagerHub tươi,
   match đúng away@home và game vẫn được ESPN xác nhận đang halftime trong chính lượt quét đó, được khóa

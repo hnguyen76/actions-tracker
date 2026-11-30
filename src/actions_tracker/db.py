@@ -39,6 +39,25 @@ CREATE TABLE IF NOT EXISTS rule_plays(
     rule_id TEXT, game_id INTEGER, market TEXT, bet_side TEXT, line REAL, odds INTEGER, basis TEXT,
     first_logged_at TEXT, logged_at TEXT,
     PRIMARY KEY(rule_id, game_id, market));
+CREATE TABLE IF NOT EXISTS decision_method_locks(
+    game_id INTEGER NOT NULL,
+    market TEXT NOT NULL,
+    league TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    et_date TEXT NOT NULL,
+    day_group TEXT NOT NULL,
+    match TEXT NOT NULL,
+    crowd TEXT NOT NULL,
+    votes INTEGER NOT NULL,
+    total_votes INTEGER NOT NULL,
+    method TEXT NOT NULL,
+    bet_side TEXT NOT NULL,
+    pick TEXT NOT NULL,
+    line REAL,
+    odds INTEGER,
+    stake_u REAL NOT NULL,
+    locked_at TEXT NOT NULL,
+    PRIMARY KEY(game_id, market));
 CREATE TABLE IF NOT EXISTS playoff_cache(
     league TEXT PRIMARY KEY, payload TEXT NOT NULL, captured_at TEXT NOT NULL, source_at TEXT);
 CREATE INDEX IF NOT EXISTS picks_game ON picks(game_id, market);

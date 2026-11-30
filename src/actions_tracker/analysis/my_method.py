@@ -6,10 +6,13 @@ experts. Live data counts one vote per expert (latest pick before kickoff); hist
 that was active on their date.
 """
 
+import sqlite3
+
 import pandas as pd
 
 from actions_tracker.analysis.stats import SUMMARY_KEYS, summarize
 from actions_tracker.config import TZ
+from actions_tracker.grading import grade_side
 
 MIN_PICKS = 5
 WEEKEND_FOLLOW_FROM = "2026-11-29"
@@ -23,13 +26,14 @@ _FLIP = {"win": "loss", "loss": "win", "push": "push"}
 _OTHER = {"home": "away", "away": "home", "over": "under", "under": "over"}
 
 # The Decision card is deliberately broader on weekdays than the season method above: every market in all
-# three leagues is shown once at least two distinct experts are on the majority side.  The weekend keeps the
-# established spread-only, >= 5-expert fade method.
+# three leagues is shown once at least two distinct experts are on the majority side. From 2026-11-29 the
+# weekend is spread-only NFL/NCAAF and follows a >= 75% majority containing at least five experts.
 WEEKDAY_DECISION_VOTES = 2
 WEEKDAY_DECISION_LEAGUES = ("nfl", "ncaaf", "nba")
 WEEKDAY_DECISION_MARKETS = ("spread", "total", "ml")
 DECISION_PLAY_COLS = ["game_id", "league", "market", "start_time", "et_date", "day_group", "match", "crowd",
                       "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result"]
+_DECISION_LOCK_COLS = DECISION_PLAY_COLS[:-2]
 
 
 def _num(v):
@@ -116,8 +120,8 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
     """Selections shown on the Decision card and in live/Telegram views.
 
     Monday-Friday ET: follow the majority for spread, total and moneyline in NFL/NCAAF/NBA once the majority
-    side itself has at least two distinct experts. Saturday-Sunday: retain the user's existing spread-only,
-    >= 5-expert NFL/NCAAF fade method.
+    side itself has at least two distinct experts. From 2026-11-29, Saturday-Sunday follows spread consensus
+    in NFL/NCAAF only when one side has at least five experts and at least 75% of all expert votes.
     """
     if cg.empty:
         return pd.DataFrame(columns=DECISION_PLAY_COLS)
@@ -160,6 +164,109 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
     out = pd.DataFrame(rows, columns=DECISION_PLAY_COLS)
     return out.sort_values(["start_time", "market"], ascending=[False, True], kind="stable") \
         .reset_index(drop=True).astype(object)
+
+
+def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, picks: pd.DataFrame,
+                               now: str) -> pd.DataFrame:
+    """Freeze a recommendation the first time it qualifies, until it can be graded at that exact line.
+
+    Expert picks can arrive or change minutes before kickoff. Recomputing the method on every refresh used
+    to make a recommendation disappear (or move its line) after it had already been shown. Only pending
+    pregame recommendations are inserted; old rows remain the historical calculation used before this lock
+    existed. ``INSERT OR IGNORE`` makes every later refresh idempotent.
+    """
+    now_dt = pd.to_datetime(now, utc=True, errors="coerce")
+    if pd.isna(now_dt):
+        raise ValueError(f"invalid current time: {now}")
+
+    inserted = False
+    if current is not None and not current.empty:
+        for row in current.itertuples(index=False):
+            start = pd.to_datetime(row.start_time, utc=True, errors="coerce")
+            if row.status == "graded" or pd.isna(start) or start <= now_dt:
+                continue
+            if row.market != "ml" and (row.line is None or pd.isna(row.line)):
+                continue
+            values = []
+            for col in _DECISION_LOCK_COLS:
+                value = getattr(row, col)
+                if value is None or (not isinstance(value, str) and pd.isna(value)):
+                    value = None
+                elif col in {"game_id", "votes", "total_votes", "odds"}:
+                    value = int(value)
+                elif col in {"line", "stake_u"}:
+                    value = float(value)
+                else:
+                    value = str(value)
+                values.append(value)
+            conn.execute(
+                f"INSERT OR IGNORE INTO decision_method_locks ({', '.join(_DECISION_LOCK_COLS)}, locked_at) "
+                f"VALUES ({', '.join('?' for _ in range(len(_DECISION_LOCK_COLS) + 1))})",
+                (*values, now),
+            )
+            inserted = True
+    if inserted:
+        conn.commit()
+
+    locked = pd.read_sql_query(
+        f"SELECT {', '.join(_DECISION_LOCK_COLS)} FROM decision_method_locks",
+        conn,
+    )
+
+    results = []
+    for row in locked.itertuples(index=False):
+        game = picks[pd.to_numeric(picks["game_id"], errors="coerce") == int(row.game_id)] \
+            if picks is not None and not picks.empty else pd.DataFrame()
+        result = None
+        if not game.empty:
+            rep = game.iloc[-1]
+            if (rep.get("status") == "complete" and pd.notna(rep.get("home_score"))
+                    and pd.notna(rep.get("away_score")) and (row.market == "ml" or pd.notna(row.line))):
+                result = grade_side(row.market, row.bet_side, None if row.market == "ml" else float(row.line),
+                                    int(rep["home_score"]), int(rep["away_score"]))
+        results.append(result)
+    locked["status"] = ["graded" if result else "pending" for result in results]
+    locked["result"] = results
+    locked = locked[DECISION_PLAY_COLS].astype(object)
+
+    keys = set(zip(locked["game_id"].astype(int), locked["market"].astype(str)))
+    dynamic = current if current is not None else pd.DataFrame(columns=DECISION_PLAY_COLS)
+    if not dynamic.empty:
+        dynamic = dynamic[[
+            (int(row.game_id), str(row.market)) not in keys for row in dynamic.itertuples(index=False)
+        ]]
+        # An unpriced spread/total is not an actionable issued play. Keep old graded rows for legacy stats,
+        # but do not let a current recommendation appear until it can be frozen at a real line.
+        starts = pd.to_datetime(dynamic["start_time"], utc=True, errors="coerce")
+        unpriced_upcoming = ((starts > now_dt) & (dynamic["market"] != "ml")
+                             & pd.to_numeric(dynamic["line"], errors="coerce").isna())
+        dynamic = dynamic[~unpriced_upcoming]
+    out = pd.concat([dynamic, locked], ignore_index=True)[DECISION_PLAY_COLS]
+    return out.sort_values(["start_time", "market"], ascending=[False, True], kind="stable") \
+        .reset_index(drop=True).astype(object)
+
+
+def merge_locked_weekend_method(plays: pd.DataFrame, decisions: pd.DataFrame) -> pd.DataFrame:
+    """Keep the weekend spread ledger aligned with the frozen rows used by Decisions/live/alerts.
+
+    Weekday ``Decision_Method`` has a deliberately broader threshold than ``My_Method`` and must not leak
+    into that record. The modern weekend criteria are identical, so those frozen rows are the authoritative
+    version of the play for both views.
+    """
+    if decisions is None or decisions.empty:
+        return plays
+    weekend = decisions[(decisions["market"] == "spread") & decisions["league"].isin(LEAGUES)
+                        & (decisions["day_group"] == "T7-CN")
+                        & (decisions["et_date"].astype(str) >= WEEKEND_FOLLOW_FROM)]
+    if weekend.empty:
+        return plays
+    frozen = weekend.drop(columns=["market"])[PLAY_COLS].copy()
+    dynamic = plays if plays is not None else pd.DataFrame(columns=PLAY_COLS)
+    if not dynamic.empty:
+        ids = set(pd.to_numeric(frozen["game_id"], errors="coerce").dropna().astype(int))
+        dynamic = dynamic[~pd.to_numeric(dynamic["game_id"], errors="coerce").isin(ids)]
+    out = frozen.copy() if dynamic.empty else pd.concat([dynamic, frozen], ignore_index=True)[PLAY_COLS]
+    return out.sort_values("start_time", ascending=False, kind="stable").reset_index(drop=True).astype(object)
 
 
 def _hist(sides: pd.DataFrame, league: str, day_group: str) -> tuple[int, int, int]:

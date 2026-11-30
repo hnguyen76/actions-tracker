@@ -42,8 +42,9 @@ keeping established betting terms in English (spread, total, moneyline, favorite
 - Rules in `src/actions_tracker/rules.py` are forward tests. Do not change their thresholds unless the owner
   explicitly asks to remove, replace, or modify a rule. Do not present unvalidated rules as real-money advice.
 - The Decision card's "Cách của bạn" uses every market in NFL/NCAAF/NBA Monday–Friday ET: follow a majority
-  side once it has at least 2 distinct expert picks. Saturday–Sunday retains the spread-only NFL/NCAAF method:
-  at least 5 total picks and fade the majority, including unanimous crowds.
+  side once it has at least 2 distinct expert picks. From 2026-11-29, Saturday–Sunday is spread-only NFL/NCAAF:
+  follow a side with at least 5 expert picks only when it has at least 75% of all votes (0.5u at 75–89%, 1u at
+  90%+). Once shown, a recommendation and its line remain locked through grading.
 - The owner may change "Cách của bạn" at any time. For betting analysis or a requested method change, read
   `.claude/skills/bettingskill/SKILL.md` completely and follow its "Sửa Cách của bạn" workflow: back-test the
   proposed method first, then change code and tests, and update the method log described there.
