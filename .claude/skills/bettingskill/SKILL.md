@@ -21,6 +21,52 @@ Thu thập chỉ chạy trong mạng nhà người dùng: shortcut "Actions - Ca
 
 **Ranh giới đã thống nhất:** không lấy picks Action Network từ cloud (GitHub Actions bị chặn), không dùng API nội bộ/ứng dụng di động của Action Network hay Apify để vượt cơ chế chặn đó. Lịch sử picks cũ hơn vài ngày không lấy lại được — nói thẳng như vậy khi được hỏi.
 
+## Mô hình tâm lý trap bắt buộc phải xét (giả thuyết của owner)
+
+Khi phân tích một kèo có dấu hiệu trap, **luôn xét cả chuỗi hành vi của bettor trong tuần**, không chỉ một line
+riêng lẻ. Owner gọi mô hình khái niệm này là **“Bookie là mafia — biết câu cá và bắt cá”**: nhà cái không cần
+mọi bettor thua ngay; những lần thắng trước có thể làm bettor tin hệ thống, tăng stake và dễ bị tổn thương ở
+game cuối tuần/prime game. Đây là **cách tư duy nghiên cứu của owner**, không phải cáo buộc thực tế đã được
+chứng minh về một sportsbook cụ thể.
+
+Chuỗi giả thuyết cần kiểm tra:
+
+1. **Trust building:** đầu tuần hoặc các bet đầu, bettor thắng những kèo đơn giản và hình thành niềm tin rằng
+   mình đã hiểu một trend hay một hệ thống.
+2. **Pattern conditioning:** cùng một side, kiểu favorite/underdog, over/under hoặc cách đọc 1H lặp lại đủ
+   nhiều để bettor kỳ vọng nó tiếp tục.
+3. **Capital/emotional pressure:** bettor đã thua vài game, bankroll còn ít hoặc sắp hết tuần nên muốn gỡ;
+   stake dễ tăng 2–3 lần và quyết định trở nên cảm tính hơn.
+4. **Prime-game concentration:** game cuối ngày/cuối tuần, national window, đội nổi tiếng/top team, champion,
+   star debut/return hoặc sự kiện nhiều người xem làm đám đông tập trung vào cùng một câu chuyện.
+5. **Perceived-safety line:** line tạo một phía trông “quá an toàn” và dễ giải thích — ví dụ đội thắng/đè hoàn
+   toàn 1H lại còn được cộng điểm 2H, trong khi đội vừa chơi rất yếu phải chấp một cách khó hiểu.
+6. **Trust exploitation candidate:** phía “an toàn” đồng thời khớp với trend đã thắng trước đó; bettor tin vào
+   pattern, consensus hoặc chính kinh nghiệm đầu tuần và tăng stake.
+7. **Failure without explanation:** phía dễ chọn thua theo một kịch bản khiến bettor cảm thấy vô lý và không
+   biết giải thích. Cảm giác này là dữ liệu tâm lý cần ghi nhận, **nhưng tự nó không chứng minh có trap**.
+
+Khi đánh giá, tách ba nhãn, không gộp:
+
+- `psychological_trap_candidate`: choice architecture làm một phía đặc biệt hấp dẫn; gắn nhãn **trước khi có
+  kết quả**.
+- `market_confirmed_trap`: có ticket/handle, juice hoặc line movement xác nhận đám đông thật sự đổ vào phía
+  dễ chọn. Nếu thiếu dữ liệu này, phải ghi “chưa xác nhận dòng tiền”.
+- `outcome_confirmed_failure`: phía dễ chọn thua ATS; chỉ dùng chấm sau trận, không được dùng để quay lại tạo
+  nhãn trap.
+
+Các biến nên lưu/đọc khi có dữ liệu: `trust_sequence` (kết quả các tín hiệu cùng kiểu từ đầu tuần),
+`trend_repetition`, `bettor_recent_result`, `bankroll_pressure`/`stake_escalation` nếu owner tự nhập,
+`prime_reasons`, `first_half_visual_dominance`, `pregame_to_2h_sign_flip`, `book_contradiction`,
+`perceived_safe_side`, `expert_consensus`, `public_tickets`, `public_handle`, `open_line`, `current_line`,
+`juice_history` và thời điểm snapshot. Không suy đoán bankroll hay stake của public khi không có dữ liệu.
+
+**Guardrail vô điều kiện:** luôn kiểm tra mô hình này khi owner hỏi về trap, prime game, game cuối tuần hoặc 2H;
+nhưng không được mặc định nhà cái điều khiển kết quả, không retro-label chỉ vì kèo thua và không nâng thành
+real-money rule nếu chưa đủ forward sample. Phân tích phải so với control cùng league, giờ, prime level,
+pregame spread và cách biệt 1H; ở giá −110 dùng hòa vốn 52,38%, báo n/W-L-P/ROI và chờ tối thiểu 100 kèo đã
+đóng băng trước giờ đặt để đánh giá.
+
 ## Quy trình phân tích một ngày / một cuối tuần
 
 1. Đảm bảo dữ liệu mới: nếu lần chạy cuối > vài giờ, điện thoại sẽ tự quét trong ≤ 15 phút. **Phiên cloud (app Claude trên iPhone) không được chạy `run`** — Action Network chặn cloud và không được lách; chỉ đọc `data/actions.db` đã có trên GitHub (`git pull` trước để lấy bản mới nhất).
