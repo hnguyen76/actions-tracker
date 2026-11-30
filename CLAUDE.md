@@ -5,11 +5,12 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 
 ## How the live system runs
 - An Android phone at home (Termux, `scripts/auto_update.sh update|alert|live`, data cron 11:00–23:00) pulls
-  `main`, collects data, commits `data/actions.db` as "data: update … (phone …)", rebuilds the site and
-  force-pushes `gh-pages` (`scripts/publish_site.py`). A separate `sync` cron runs every 5 minutes 24/7; it
-  only pulls, rebuilds from existing data and publishes when HEAD changed. The laptop tasks are a backup.
+  `main`, collects data, commits `data/actions.db` as "data: update … (phone …)", rebuilds the site and uploads
+  `site/` directly to Cloudflare Pages (`scripts/publish_site.py`). GitHub stores source/data only. A separate
+  `sync` cron runs every 5 minutes 24/7; it only pulls, rebuilds and publishes when HEAD changed. The laptop
+  tasks are a backup.
 - So a code change merged into `main` goes live by itself within ~5–15 minutes. Do not publish from here.
-- Dashboard: https://hnguyen76.github.io/actions-tracker/ — template `src/actions_tracker/templates/index.html`,
+- Dashboard: https://trapradar.pages.dev/ — template `src/actions_tracker/templates/index.html`,
   static JS/CSS in `src/actions_tracker/templates/static/`, built by `src/actions_tracker/build_site.py`.
 - Soccer tab: `soccer.py` polls ESPN (EPL, La Liga, MLS since #108; older leagues stay as history) in the phone's
   update run: DraftKings 1X2/spread/total, every line move (`soccer_line_history`), market-move signals ranked.

@@ -1,9 +1,9 @@
-﻿# Nut "Actions - Cap nhat": lay picks moi, phan tich, xuat Excel + dashboard, day len GitHub.
+﻿# Nut "Actions - Cap nhat": lay picks moi, phan tich, xuat Excel + dashboard, day len Cloudflare Pages.
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
-$dashboard = 'https://hnguyen76.github.io/actions-tracker/'
+$dashboard = 'https://trapradar.pages.dev/'
 $python = Join-Path $repo '.venv\Scripts\python.exe'
 $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm'
 
@@ -57,7 +57,7 @@ if (-not $changes) {
     }
 }
 
-# the website lives on the gh-pages branch (replaced on every publish, so the repo does not grow)
+# Upload site/ directly to Cloudflare Pages; GitHub stores code/data only.
 if ($onMain) { & $python (Join-Path $repo 'scripts\publish_site.py') }
 
 switch ($code) {

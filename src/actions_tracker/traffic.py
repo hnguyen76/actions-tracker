@@ -18,7 +18,7 @@ from actions_tracker import alerts
 
 SITE_CODE = "hieumercer"
 TOKEN_FILE = ".goatcounter_api_token"
-DASHBOARD = "https://hnguyen76.github.io/actions-tracker/"
+DASHBOARD = "https://trapradar.pages.dev/"
 ET = ZoneInfo("America/New_York")
 SCHEMA = ("CREATE TABLE IF NOT EXISTS traffic_snapshots("
           "hour_utc TEXT PRIMARY KEY, captured_at TEXT, visitors INTEGER, events INTEGER, current_hour INTEGER, "

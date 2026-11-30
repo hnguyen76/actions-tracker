@@ -6,7 +6,7 @@ ESPN miễn phí (dữ liệu cũ có The Odds API) và phân tích:
 - **Consensus** — khi đa số expert chọn cùng một side, side đó thắng bao nhiêu %, đánh theo hay đánh ngược có lời.
 - **Expert** — thành tích và thói quen chọn side (favorite/underdog, nhà/khách, over/under) của từng expert.
 
-Dashboard: https://hnguyen76.github.io/actions-tracker/
+Dashboard: https://trapradar.pages.dev/
 
 Mục **Đang đá & chờ kết quả** lấy điểm trực tiếp từ scoreboard công khai của ESPN mỗi **5 giây**
 khi trang đang mở, độc lập với lịch quét/đăng website 5 phút. Hiển thị đội cầm banh, down & distance,
@@ -34,8 +34,17 @@ Nguồn thời lượng: [NFL Rule 4-1-3](https://operations.nfl.com/game-operat
 ## Cập nhật dữ liệu
 
 Bấm shortcut **Actions - Cap nhat** trên Desktop **ít nhất mỗi ngày** (trang picks chỉ hiện picks vài ngày gần nhất).
-Nút này lấy picks mới, chấm kết quả, xuất `reports/actions_report.xlsx`, dựng `site/index.html` rồi push lên GitHub;
-workflow `pages` tự đăng dashboard.
+Nút này lấy picks mới, chấm kết quả, xuất `reports/actions_report.xlsx`, dựng `site/index.html`, lưu dữ liệu/code
+trên GitHub rồi upload trực tiếp website lên Cloudflare Pages. Dashboard không còn phục vụ từ GitHub Pages.
+
+Mỗi thiết bị được phép publish cần setup Cloudflare một lần (không lưu token trong repo):
+
+```bash
+pkg install -y nodejs-lts   # chỉ cần trên Termux nếu chưa có Node.js
+python scripts/publish_site.py --setup
+```
+
+Sau setup, `auto_update.sh` tự đưa bản build mới lên `https://trapradar.pages.dev/`.
 
 Mặc định lấy điểm và line ESPN, không dùng credit The Odds API. Nếu chủ động chạy `run --odds-api`,
 đặt key trong `.odds_api_key` ở thư mục repo (đã gitignore) hoặc biến môi trường `ODDS_API_KEY`;
