@@ -5,12 +5,13 @@ keeping established betting terms in English (spread, total, moneyline, favorite
 
 ## Repository and deployment
 
-- Dashboard: https://hnguyen76.github.io/actions-tracker/
+- Dashboard: https://trapradar.pages.dev/
 - Site template: `src/actions_tracker/templates/index.html`.
 - Frontend assets: `src/actions_tracker/templates/static/`.
 - Site builder: `src/actions_tracker/build_site.py`.
-- The Android/Termux collector pulls `main`, updates `data/actions.db`, rebuilds the site, and publishes
-  `gh-pages` with `scripts/publish_site.py`. Its lightweight `sync` job runs every 5 minutes, 24/7, and rebuilds
+- The Android/Termux collector pulls `main`, updates `data/actions.db`, rebuilds the site, and uploads `site/`
+  directly to the Cloudflare Pages project `trapradar` with `scripts/publish_site.py`. GitHub stores source/data
+  only; it does not serve the dashboard. The lightweight `sync` job runs every 5 minutes, 24/7, and rebuilds
   from existing data without calling sports APIs, so a merged code change normally appears in 5–15 minutes
   even overnight. Do not publish from a Codex Cloud task.
 
@@ -19,7 +20,7 @@ keeping established betting terms in English (spread, total, moneyline, favorite
 - Start from the latest `origin/main` and make code changes on a separate branch.
 - Create a pull request for every change. After the required checks pass and GitHub reports the PR mergeable,
   merge Codex-created PRs and delete their head branches automatically unless the owner explicitly asks to
-  leave a PR open for review. Never push code directly to `main` or `gh-pages`.
+  leave a PR open for review. Never push code directly to `main`; the old `gh-pages` branch is not a deploy target.
 - Keep commits focused. Do not include unrelated local or generated files.
 - The phone writes frequently to `main`. Refresh from `origin/main` before finalizing a pull request.
 - If a conflict involves `data/actions.db`, preserve the phone's newest version; never replace it with the

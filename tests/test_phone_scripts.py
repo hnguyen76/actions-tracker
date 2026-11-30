@@ -51,6 +51,8 @@ def test_live_commit_rebuilds_before_publish_so_old_html_cannot_return(tmp_path)
 
 def test_termux_setup_installs_always_on_sync_and_overnight_news_crons():
     setup = (ROOT / "scripts" / "termux_setup.sh").read_text("utf-8")
+    assert "pkg install -y python git cronie termux-services nodejs-lts" in setup
+    assert "python scripts/publish_site.py --setup" in setup
     assert '2-59/5 * * * * $J sync $L' in setup
     assert '7-52/15 0-10,23 * * * $J news $L' in setup
 

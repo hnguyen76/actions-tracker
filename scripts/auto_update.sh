@@ -7,7 +7,8 @@
 #   auto_update.sh traffic  hourly: cookieless traffic summary + health/anomaly alert to Telegram
 #   auto_update.sh bookscan every 5 min: private read-only WagerHub/WCSports scan
 #   auto_update.sh sync     every 5 min, 24/7: pull code, rebuild locally and publish only when HEAD changed
-# Collection jobs: pull -> run -> commit data/actions.db (only when it changed) -> push -> publish the site.
+# Collection jobs: pull -> run -> commit data/actions.db (only when it changed) -> push -> publish site/ directly
+# to Cloudflare Pages. GitHub stores code/data; it no longer serves the dashboard.
 # Commits are tagged "(phone <mode>)" so the PC tasks step aside while the phone is active.
 # The cron lines are installed by scripts/termux_setup.sh.
 set -u
@@ -214,7 +215,7 @@ if [ "$COMMITTED" = 1 ] || [ "$MODE" = update ] || published_head_changed; then
   rebuild=0
   # Only `update` always rebuilds as part of its command. A live/news/alert run may commit a schema/cache
   # migration without rebuilding (for example when no game is live), so publishing its old site/ would
-  # put stale HTML back on gh-pages after new code was pulled.
+    # put stale HTML back on Cloudflare Pages after new code was pulled.
   if [ "$MODE" != update ]; then
     rebuild=1
   fi

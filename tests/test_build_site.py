@@ -31,6 +31,9 @@ def test_embeds_json_and_copies_xlsx(tmp_path):
     assert "fonts.googleapis.com" not in html and "fonts.gstatic.com" not in html
     assert 'data-goatcounter="https://hieumercer.goatcounter.com/count"' in html
     assert (tmp_path / "site" / "robots.txt").read_text("utf-8") == "User-agent: *\nDisallow: /\n"
+    headers = (tmp_path / "site" / "_headers").read_text("utf-8")
+    assert "X-Robots-Tag: noindex, nofollow, noarchive" in headers
+    assert "X-Content-Type-Options: nosniff" in headers
 
 
 def test_empty_tables_render(tmp_path):

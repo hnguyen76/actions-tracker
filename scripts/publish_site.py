@@ -1,51 +1,127 @@
-"""Publish site/ to the gh-pages branch as one fresh commit (force push).
+"""Publish ``site/`` directly to Cloudflare Pages.
 
-GitHub Pages serves that branch. Because every publish replaces the branch instead of adding to it,
-repeated updates never grow the repository. Used by scripts/update.ps1 (Desktop button) and
-scripts/auto_update.sh (phone collection plus 24/7 code sync).
+The public dashboard is https://trapradar.pages.dev. The phone and PC build
+the static site locally, then Wrangler uploads that directory to the existing
+``trapradar`` Pages project. GitHub remains the source/data repository, but the
+website is no longer served from or pushed to the ``gh-pages`` branch.
 
-Usage: python scripts/publish_site.py
+One-time setup on each publishing device::
+
+    python scripts/publish_site.py --setup
+
+Normal publish::
+
+    python scripts/publish_site.py
 """
 
+from __future__ import annotations
+
+import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+DASHBOARD = "https://trapradar.pages.dev"
+DEFAULT_PROJECT = "trapradar"
+WRANGLER_PACKAGE = "wrangler@4.169.1"
 
 
-def git(*args: str, cwd: Path = REPO) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+def _npx() -> str | None:
+    """Return the platform-specific npx executable when Node.js is installed."""
+    return shutil.which("npx") or shutil.which("npx.cmd")
 
 
-def main() -> int:
+def _command(npx: str, *args: str) -> list[str]:
+    package = os.environ.get("CLOUDFLARE_WRANGLER_PACKAGE", WRANGLER_PACKAGE)
+    return [npx, "--yes", package, *args]
+
+
+def _run(command: list[str], *, capture: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(command, cwd=REPO, capture_output=capture, text=True)
+
+
+def _missing_node() -> int:
+    print("Chua co Node.js/npx de publish Cloudflare Pages.")
+    print("S21 Termux: pkg install -y nodejs-lts")
+    print("Sau do chay: python scripts/publish_site.py --setup")
+    return 1
+
+
+def setup() -> int:
+    """Authorize this device and verify access to the existing Pages project."""
+    npx = _npx()
+    if not npx:
+        return _missing_node()
+    print("Dang nhap Cloudflare tren thiet bi nay (khong dan token vao repo).")
+    login = _run(_command(npx, "login", "--device"))
+    if login.returncode:
+        print("Chua dang nhap duoc Cloudflare.")
+        return login.returncode
+    project = os.environ.get("CLOUDFLARE_PAGES_PROJECT", DEFAULT_PROJECT)
+    check = _run(_command(npx, "pages", "project", "list"), capture=True)
+    output = f"{check.stdout}\n{check.stderr}"
+    if check.returncode:
+        print(output.strip())
+        print("Dang nhap xong nhung chua doc duoc danh sach Cloudflare Pages.")
+        return check.returncode
+    if project.lower() not in output.lower():
+        print(f"Tai khoan Cloudflare nay khong co project '{project}'.")
+        print("Hay dang nhap dung tai khoan da tao trapradar.pages.dev.")
+        return 1
+    print(f"Cloudflare Pages OK: {DASHBOARD}")
+    return 0
+
+
+def publish() -> int:
     site = REPO / "site"
     if not (site / "index.html").exists():
         print("Chua co site/index.html - chay `python -m actions_tracker run` truoc.")
         return 1
-    url = git("remote", "get-url", "origin").stdout.strip()
-    name = git("config", "user.name").stdout.strip() or "actions-tracker"
-    email = git("config", "user.email").stdout.strip() or "actions-tracker@users.noreply.github.com"
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        out = Path(tmp)
-        for f in site.iterdir():
-            if f.is_file():
-                shutil.copy2(f, out / f.name)
-        (out / ".nojekyll").write_text("", "utf-8")  # serve files as-is
-        for step in (("init", "-q", "-b", "gh-pages"), ("add", "-A"),
-                     ("-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q", "-m", "site: publish")):
-            r = git(*step, cwd=out)
-            if r.returncode:
-                print("Loi git:", r.stderr.strip())
-                return 1
-        r = git("push", "-q", "--force", url, "gh-pages:gh-pages", cwd=out)
-        if r.returncode:
-            print("Chua day duoc website len GitHub:", r.stderr.strip())
-            return 1
-    print("Da dua website len GitHub Pages (cap nhat sau 1-2 phut).")
+    npx = _npx()
+    if not npx:
+        return _missing_node()
+    project = os.environ.get("CLOUDFLARE_PAGES_PROJECT", DEFAULT_PROJECT)
+    result = _run(
+        _command(
+            npx,
+            "pages",
+            "deploy",
+            str(site),
+            "--project-name",
+            project,
+            "--branch",
+            "main",
+            "--commit-dirty=true",
+            "--commit-message",
+            "site: direct publish",
+        ),
+        capture=True,
+    )
+    output = f"{result.stdout}\n{result.stderr}".strip()
+    if result.returncode:
+        if output:
+            print(output)
+        lowered = output.lower()
+        if "not authenticated" in lowered or "login" in lowered or "authorization" in lowered:
+            print("Cloudflare chua dang nhap tren may nay.")
+            print("Chay mot lan: python scripts/publish_site.py --setup")
+        else:
+            print("Chua dua duoc website len Cloudflare Pages.")
+        return result.returncode
+    print(f"Da dua website truc tiep len Cloudflare Pages: {DASHBOARD}")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["--setup"]:
+        return setup()
+    if args:
+        print("Usage: python scripts/publish_site.py [--setup]")
+        return 2
+    return publish()
 
 
 if __name__ == "__main__":
