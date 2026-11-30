@@ -11,7 +11,7 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 - So a code change merged into `main` goes live by itself within ~5–15 minutes. Do not publish from here.
 - Dashboard: https://hnguyen76.github.io/actions-tracker/ — template `src/actions_tracker/templates/index.html`,
   static JS/CSS in `src/actions_tracker/templates/static/`, built by `src/actions_tracker/build_site.py`.
-- Soccer tab: `soccer.py` polls ESPN (EPL, UCL, UEL, La Liga, Serie A, Bundesliga, Ligue 1, MLS) in the phone's
+- Soccer tab: `soccer.py` polls ESPN (EPL, La Liga, MLS since #108; older leagues stay as history) in the phone's
   update run: DraftKings 1X2/spread/total, every line move (`soccer_line_history`), market-move signals ranked.
   Soccer bets grade on the 90-minute score. Action Network soccer pages are only saved (`page_samples`) until a
   copy with picks exists; then the pick parser and the method (Mon-Fri follow >= 2, Sat-Sun fade spread >= 5).
@@ -27,9 +27,12 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 - Rules in `src/actions_tracker/rules.py` are frozen forward tests: do not change their thresholds unless the
   owner explicitly asks to drop/replace one. Never recommend real-money bets on rules still being tested.
 - The Decision card's "Cách của bạn": Mon–Fri ET follow every NFL/NCAAF/NBA spread, total or moneyline majority
-  with at least 2 distinct experts on that side; Sat–Sun keeps spread-only NFL/NCAAF, ≥5 total picks, and fades
-  the majority (unanimous crowds included). The owner MAY change it any time — follow the
+  with at least 2 distinct experts on that side; from 2026-11-29 Sat–Sun is spread-only NFL/NCAAF and follows a
+  side with ≥5 experts only when it has ≥75% of the votes (0.5u at 75–89%, 1u at 90%+; before that weekends faded
+  the majority). A shown pick and its line stay locked through grading. The owner MAY change it any time — follow the
   "Sửa Cách của bạn" section of the project skill `.claude/skills/bettingskill/SKILL.md` (back-test first).
+- 2H: from 2026-11-29 only the NFL 2H spread strategy is staked (0.5u, owner's choice); 2H totals, NBA, NCAAF and
+  soccer 2H stay tracked only.
 - Analysis and reports: use the `bettingskill` project skill.
 
 ## Design (owner's preference)
