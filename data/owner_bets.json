@@ -50,6 +50,40 @@
           "basis": "Pregame · Total cả trận"
         }
       ]
+    },
+    {
+      "ticket_id": "2026-11-29-cle-spread-manual",
+      "ticket_type": "straight",
+      "ticket_label": "Pick tay",
+      "placed_at": "2026-11-30T01:17:00.000Z",
+      "legs": [
+        {
+          "game_id": 291002,
+          "market": "spread",
+          "bet_side": "home",
+          "line": -6.5,
+          "odds": -110,
+          "line_source": "owner_pregame",
+          "basis": "Pick tay · Line pregame 8:15 PM ET"
+        }
+      ]
+    },
+    {
+      "ticket_id": "2026-11-29-cle-under-manual",
+      "ticket_type": "straight",
+      "ticket_label": "Pick tay",
+      "placed_at": "2026-11-30T01:17:00.000Z",
+      "legs": [
+        {
+          "game_id": 291002,
+          "market": "total",
+          "bet_side": "under",
+          "line": 37.5,
+          "odds": -119,
+          "line_source": "owner_pregame",
+          "basis": "Pick tay · Line pregame 8:15 PM ET"
+        }
+      ]
     }
   ]
 }
