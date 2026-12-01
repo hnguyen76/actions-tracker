@@ -1,4 +1,4 @@
-"""The user's method, including the legacy weekend fade and current 75% weekend follow threshold."""
+"""The user's dated method, including legacy rules and the current five-expert threshold."""
 
 import pandas as pd
 
@@ -90,6 +90,53 @@ def test_new_weekend_rule_follows_75_percent_with_five_majority_experts_only():
     assert method.loc[20, "stake_u"] == .5 and decision.loc[20, "stake_u"] == .5
 
 
+def test_current_rule_uses_five_majority_experts_all_markets_and_fades_weekends():
+    cg = _cg([
+        dict(game_id=30, league="nfl", market="spread", start_time="2026-12-01T18:00:00Z", side="home",
+             votes=5, total_votes=8, side_result="win"),
+        dict(game_id=31, league="nba", market="total", start_time="2026-12-01T23:00:00Z", side="under",
+             votes=4, total_votes=7, side_result="win", home_abbr="BOS", away_abbr="NYK"),
+        dict(game_id=32, league="nba", market="total", start_time="2026-12-05T18:00:00Z", side="under",
+             votes=5, total_votes=9, side_result="win", home_abbr="BOS", away_abbr="NYK"),
+        dict(game_id=33, league="ncaaf", market="ml", start_time="2026-12-05T20:00:00Z", side="home",
+             votes=5, total_votes=6, side_result="loss"),
+    ])
+    picks = pd.DataFrame([
+        dict(game_id=30, market="spread", pick_side="home", line=-3.0, close_line=-3.5),
+        dict(game_id=32, market="total", pick_side="under", line=220.5, close_line=219.5),
+    ])
+
+    out = decision_method_plays(cg, picks).set_index("game_id")
+    assert set(out.index) == {30, 32, 33}
+    assert (out.loc[30, "method"], out.loc[30, "pick"], out.loc[30, "line"], out.loc[30, "stake_u"]) == \
+        ("follow", "HOM", -3.5, 1.0)
+    assert (out.loc[32, "league"], out.loc[32, "market"], out.loc[32, "method"], out.loc[32, "pick"],
+            out.loc[32, "line"], out.loc[32, "result"], out.loc[32, "stake_u"]) == \
+        ("nba", "total", "fade", "Over", 219.5, "loss", 1.0)
+    assert (out.loc[33, "method"], out.loc[33, "pick"], out.loc[33, "result"]) == ("fade", "AWY", "win")
+
+
+def test_current_spread_ledger_uses_five_majority_votes_and_fades_weekend():
+    cg = _cg([
+        dict(game_id=40, league="nfl", start_time="2026-12-01T18:00:00Z", side="away",
+             votes=5, total_votes=9, side_result="win"),
+        dict(game_id=41, league="ncaaf", start_time="2026-12-05T18:00:00Z", side="home",
+             votes=5, total_votes=7, side_result="loss"),
+        dict(game_id=42, league="nfl", start_time="2026-12-05T18:00:00Z", side="away",
+             votes=4, total_votes=4, side_result="win"),
+    ])
+    picks = pd.DataFrame([
+        dict(game_id=40, market="spread", pick_side="away", line=2.5, close_line=3.0),
+        dict(game_id=41, market="spread", pick_side="home", line=-4.0, close_line=-4.5),
+    ])
+
+    out = my_method_plays(cg, picks).set_index("game_id")
+    assert set(out.index) == {40, 41}
+    assert (out.loc[40, "method"], out.loc[40, "pick"], out.loc[40, "result"]) == ("follow", "AWY", "win")
+    assert (out.loc[41, "method"], out.loc[41, "pick"], out.loc[41, "line"], out.loc[41, "result"],
+            out.loc[41, "stake_u"]) == ("fade", "AWY", 4.5, "win", 1.0)
+
+
 def test_decision_is_locked_at_first_line_and_survives_late_consensus_drop(tmp_path):
     conn = db.connect(tmp_path / "locks.db")
     first = pd.DataFrame([{
@@ -115,6 +162,24 @@ def test_decision_is_locked_at_first_line_and_survives_late_consensus_drop(tmp_p
         conn, pd.DataFrame(columns=DECISION_PLAY_COLS), final, "2026-11-30T04:30:00Z")
     assert (graded.iloc[0]["status"], graded.iloc[0]["result"], graded.iloc[0]["line"]) == \
         ("graded", "win", 6.5)
+    conn.close()
+
+
+def test_method_change_retires_only_future_locks_that_no_longer_qualify(tmp_path):
+    conn = db.connect(tmp_path / "retire.db")
+    old = pd.DataFrame([{
+        "game_id": 30, "league": "nfl", "market": "spread", "start_time": "2026-12-04T20:00:00Z",
+        "et_date": "2026-12-04", "day_group": "T2-6", "match": "A@B", "crowd": "B",
+        "votes": 2, "total_votes": 3, "method": "follow", "bet_side": "home", "pick": "B",
+        "line": -3.0, "odds": -110, "stake_u": 1.0, "status": "pending", "result": None,
+    }], columns=DECISION_PLAY_COLS)
+    lock_decision_method_plays(conn, old, pd.DataFrame(), "2026-11-30T20:00:00Z")
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 1
+
+    current = lock_decision_method_plays(
+        conn, pd.DataFrame(columns=DECISION_PLAY_COLS), pd.DataFrame(), "2026-12-01T12:00:00Z")
+    assert current.empty
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 0
     conn.close()
 
 

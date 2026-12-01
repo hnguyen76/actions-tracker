@@ -330,6 +330,44 @@ section.panel { padding-top: 14px; }
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
   box-shadow: inset 0 3px 0 color-mix(in srgb, var(--accent) 68%, transparent), var(--shadow-soft);
 }
+
+/* Private research journal. The data itself is returned only by the password-checked Pages Worker route. */
+.research-lock { max-width: 560px; margin: 34px auto; text-align: center; }
+.research-lock-icon { width: 58px; height: 58px; margin: 0 auto 14px; display: grid; place-items: center;
+  border-radius: 18px; color: var(--accent); background: var(--accent-wash); font-size: 32px; font-weight: 800; }
+.research-form { max-width: 390px; margin: 22px auto 0; text-align: left; }
+.research-form label { display: block; margin-bottom: 6px; color: var(--ink-2); font-size: 14px; font-weight: 700; }
+.research-form-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.research-form input { width: 100%; min-height: 44px; padding: 9px 14px; border: 1px solid var(--border-strong);
+  border-radius: 14px; color: var(--ink); background: var(--surface-2); font: 700 20px/1 Inter, system-ui, sans-serif;
+  letter-spacing: .28em; text-align: center; }
+.research-form input:focus-visible { outline: 3px solid var(--accent-wash); border-color: var(--accent); }
+.research-error { margin: 10px 0 0; color: var(--critical); font-size: 14px; font-weight: 650; }
+.research-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 6px 0 18px; }
+.research-head h2 { margin: 0 0 3px; }
+.research-lessons { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.research-lesson, .research-note, .research-entry { border: 1px solid var(--border); border-radius: 16px;
+  background: var(--surface-2); padding: 14px 16px; }
+.research-lesson { display: grid; gap: 3px; }
+.research-lesson span, .research-lesson small { color: var(--ink-2); }
+.research-lesson b { font-size: 18px; }
+.research-note { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--warning) 34%, var(--border));
+  background: color-mix(in srgb, var(--surface-2) 90%, var(--warning) 10%); }
+.research-note-head, .research-entry-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.research-note p, .research-entry p { margin: 8px 0 0; color: var(--ink-2); }
+.research-note-game { font-weight: 700; color: var(--ink) !important; }
+.research-journal { display: grid; gap: 12px; }
+.research-day { border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); overflow: clip; }
+.research-day > summary { min-height: 52px; padding: 14px 16px; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
+.research-day > summary::-webkit-details-marker { display: none; }
+.research-day > summary span { color: var(--ink-2); font-size: 14px; }
+.research-day[open] > summary { border-bottom: 1px solid var(--border); }
+.research-day-list { display: grid; gap: 10px; padding: 12px; }
+.research-entry { background: var(--surface); }
+.research-entry-main > div { min-width: 0; }
+.research-entry-main p { overflow-wrap: anywhere; }
+.research-entry-note { font-size: 14px; }
 .card p.note { color: var(--ink-2); line-height: 1.6; }
 .board-details > summary { border-radius: 14px; }
 .board-details > summary::after { content: "  ⌄"; }
@@ -833,3 +871,13 @@ tr.playoff-bubble > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   font-variant-numeric: tabular-nums; }
 .soccer-live-row small { width: 38px; color: var(--muted); font-weight: 700; }
 .soccer-live-total { color: var(--ink-2); }
+
+@media (max-width: 600px) {
+  .research-lock { margin: 14px 0; }
+  .research-head { align-items: center; }
+  .research-lessons { grid-template-columns: 1fr; }
+  .research-form-row { grid-template-columns: 1fr; }
+  .research-form-row .btn { justify-content: center; }
+  .research-day > summary, .research-entry-main { align-items: flex-start; }
+  .research-day > summary { flex-direction: column; gap: 3px; }
+}

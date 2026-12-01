@@ -28,6 +28,7 @@ from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision
                                                 lock_decision_method_plays, merge_locked_weekend_method,
                                                 my_method_plays, my_method_summary, season_plays,
                                                 season_sensitivity, season_summary)
+from actions_tracker.analysis.research import research_journal
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
 from actions_tracker.analysis.owner_bets import owner_bets, owner_tickets
 from actions_tracker.analysis.form import expert_form, expert_form_now
@@ -162,4 +163,6 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
                                 tables["Consensus"], tables["Trend_Radar"])
+    notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
+    tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     return tables

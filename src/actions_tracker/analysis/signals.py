@@ -14,7 +14,8 @@ import json
 import pandas as pd
 
 from actions_tracker.analysis.consensus import bucket_of
-from actions_tracker.analysis.my_method import MIN_PICKS, WEEKEND_FOLLOW_FROM
+from actions_tracker.analysis.my_method import (CURRENT_METHOD_FROM, CURRENT_MIN_VOTES, MIN_PICKS,
+                                                WEEKEND_FOLLOW_FROM)
 from actions_tracker.config import FORM_UNITS, TZ
 
 SIGNAL_COLS = ["game_id", "market", "side", "order", "tone", "text",
@@ -141,14 +142,16 @@ def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str, str
 def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, str, dict] | None:
     """Season record for this share bucket, never mixed with the live expert count.
 
-    Weekdays follow the majority. Weekend plays before 2026-11-29 fade the spread majority; newer weekend
-    plays follow only a 75%+ majority containing at least five experts. The label always states which record
-    is being used so a current follow pick can never inherit the old fade result.
+    The record is matched to the dated method. From 2026-12-01, both weekday follow and weekend fade rows
+    require at least five experts on the majority side across every supported market. Older rows preserve the
+    weekend spread-only behavior active on their date.
     """
     day_group = getattr(play, "day_group", None)
     if play is None or history_plays is None or history_plays.empty or day_group not in ("T2-6", "T7-CN"):
         return None
-    if day_group == "T7-CN" and getattr(play, "market", None) != "spread":
+    et_date = str(getattr(play, "et_date", ""))
+    current_rule = et_date >= CURRENT_METHOD_FROM
+    if day_group == "T7-CN" and not current_rule and getattr(play, "market", None) != "spread":
         return None
     votes = pd.to_numeric(getattr(play, "votes", None), errors="coerce")
     total = pd.to_numeric(getattr(play, "total_votes", None), errors="coerce")
@@ -162,16 +165,22 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, s
         (history_plays["day_group"] == day_group)
         & history_plays["side_result"].isin(["win", "loss", "push"])
     ].copy()
+    if current_rule:
+        if "votes" not in graded:
+            return None
+        graded = graded[(pd.to_numeric(graded["votes"], errors="coerce") >= CURRENT_MIN_VOTES)
+                        & (graded["market"] == getattr(play, "market", None))]
     if day_group == "T7-CN":
-        graded = graded[graded["market"] == "spread"]
-        if method == "follow":
+        if not current_rule:
+            graded = graded[graded["market"] == "spread"]
+        if method == "follow" and not current_rule:
             if "votes" not in graded:
                 return None
             history_votes = pd.to_numeric(graded["votes"], errors="coerce")
             history_total = pd.to_numeric(graded["total_votes"], errors="coerce")
             graded = graded[(history_votes >= MIN_PICKS) & (history_total > 0)
                             & (history_votes / history_total >= .75)]
-        else:
+        elif not current_rule:
             graded = graded[pd.to_numeric(graded["total_votes"], errors="coerce") >= MIN_PICKS]
     if graded.empty:
         return None
@@ -192,8 +201,10 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, s
     tone = "🟢" if wins > losses else "🔴" if losses > wins else "⚪"
     push_text = f" · {pushes} hòa" if pushes else ""
     label = bucket.replace("-", "–")
-    period = ("Mon–Fri · follow" if day_group == "T2-6" else
-              "Sat–Sun · follow ≥75%, ≥5 expert" if method == "follow" else "Sat–Sun · fade spread")
+    period = ("Mon–Fri · follow, ≥5 expert" if day_group == "T2-6" and current_rule else
+              "Mon–Fri · follow" if day_group == "T2-6" else
+              "Sat–Sun · follow ≥75%, ≥5 expert" if method == "follow" else
+              "Sat–Sun · fade, ≥5 expert" if current_rule else "Sat–Sun · fade spread")
     text = (f"Lịch sử mùa NFL/NCAAF ({period}, pick_count) · {label}%: {len(graded)} trận"
             f" · {wins} thắng · {losses} thua{push_text}")
     return _signal(tone, text, "season_ratio_record", period=period, bucket=label,

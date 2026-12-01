@@ -236,6 +236,26 @@ def test_new_weekend_follow_signal_never_mixes_the_old_fade_record():
     assert any("Sat–Sun · follow ≥75%, ≥5 expert" in text and "1 thắng · 1 thua" in text for text in texts)
 
 
+def test_current_weekend_signal_uses_same_market_and_five_majority_vote_floor():
+    decisions = _df([dict(game_id=90, market="total", bet_side="over")],
+                    ["game_id", "market", "bet_side"])
+    plays = pd.DataFrame([dict(
+        game_id=90, league="nba", market="total", start_time="2026-12-05T20:00:00Z",
+        et_date="2026-12-05", day_group="T7-CN", method="fade", votes=5, total_votes=8, result=None,
+    )])
+    history = pd.DataFrame([
+        dict(day_group="T7-CN", market="total", bucket="60-75", side_result="loss", votes=5, total_votes=8),
+        dict(day_group="T7-CN", market="total", bucket="60-75", side_result="win", votes=6, total_votes=9),
+        dict(day_group="T7-CN", market="total", bucket="60-75", side_result="loss", votes=4, total_votes=6),
+        dict(day_group="T7-CN", market="spread", bucket="60-75", side_result="loss", votes=7, total_votes=10),
+    ])
+
+    got = signals(decisions, **_NO, forecast=pd.DataFrame(), method_plays=plays, history_plays=history)
+    row = got[got["signal_kind"] == "season_ratio_record"].iloc[0]
+    assert row["text"] == ("Lịch sử mùa NFL/NCAAF (Sat–Sun · fade, ≥5 expert, pick_count) · 60–75%: "
+                           "2 trận · 1 thắng · 1 thua")
+
+
 def test_parse_open_and_summary():
     odds = [{"pointSpread": {"home": {"open": {"line": "-1.5", "odds": "-110"}}, "away": {"open": {"line": "+1.5", "odds": "-110"}}},
              "total": {"over": {"open": {"line": "o48.5", "odds": "-110"}}, "under": {"open": {"line": "u48.5"}}}}]

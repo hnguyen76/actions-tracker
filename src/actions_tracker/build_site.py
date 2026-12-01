@@ -11,6 +11,8 @@ import pandas as pd
 
 PLACEHOLDER = "/*__DATA__*/null"
 STALE_SUFFIXES = {".js", ".css", ".png", ".svg", ".webmanifest", ".txt", ".json", ".map"}  # static asset kinds
+RESEARCH_TABLE = "Research_Journal"
+RESEARCH_PIN = "2014"
 
 
 def _plain(v):
@@ -38,13 +40,44 @@ def site_version(template: str, static_files: list[tuple[str, bytes]]) -> str:
     return digest.hexdigest()[:10]
 
 
+def _research_worker(records: list[dict]) -> str:
+    """Pages advanced-mode worker: private journal data never enters the public index payload.
+
+    The four-digit owner PIN is intentionally a lightweight shared gate, not an account system. A small
+    per-isolate failure limit slows casual guessing; Cloudflare Access would be the upgrade for strong auth.
+    """
+    data = json.dumps({"rows": records}, ensure_ascii=False, allow_nan=False, separators=(",", ":")) \
+        .replace("</", "<\\/")
+    pin = json.dumps(RESEARCH_PIN)
+    return f'''const RESEARCH={data};
+const PIN={pin};
+const ATTEMPTS=new Map();
+const JSON_HEADERS={{"content-type":"application/json; charset=utf-8","cache-control":"no-store, private", "x-robots-tag":"noindex, nofollow, noarchive"}};
+function reply(body,status=200){{return new Response(JSON.stringify(body),{{status,headers:JSON_HEADERS}})}}
+function same(a,b){{a=String(a||"");b=String(b||"");let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0}}
+export default {{async fetch(request,env){{
+  const url=new URL(request.url);
+  if(url.pathname==="/api/research"){{
+    if(request.method!=="POST")return reply({{error:"not_found"}},404);
+    const ip=request.headers.get("CF-Connecting-IP")||"unknown", now=Date.now(), prior=ATTEMPTS.get(ip)||{{count:0,until:0}};
+    if(prior.until>now)return reply({{error:"locked"}},429);
+    let body;try{{body=await request.json()}}catch{{return reply({{error:"invalid"}},400)}}
+    if(!same(body&&body.pin,PIN)){{const count=prior.count+1;ATTEMPTS.set(ip,count>=5?{{count:0,until:now+15*60*1000}}:{{count,until:0}});return reply({{error:"denied"}},401)}}
+    ATTEMPTS.delete(ip);return reply(RESEARCH);
+  }}
+  return env.ASSETS.fetch(request);
+}}}};
+'''
+
+
 def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Path, xlsx: Path | None,
                generated_at: str, meta: dict | None = None) -> Path:
+    research = _records(tables.get(RESEARCH_TABLE, pd.DataFrame()))
     payload = {
         "generated_at": generated_at,
         "meta": {k: _plain(v) for k, v in (meta or {}).items()},
         "league_status": [{k: _plain(v) for k, v in s.items()} for s in status],
-        "tables": {name: _records(df) for name, df in tables.items()},
+        "tables": {name: _records(df) for name, df in tables.items() if name != RESEARCH_TABLE},
     }
     data = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
     template = resources.files("actions_tracker").joinpath("templates/index.html").read_text("utf-8")
@@ -67,6 +100,8 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
     for old in out_dir.iterdir():
         if old.is_file() and old.suffix.lower() in STALE_SUFFIXES and old.name not in current:
             old.unlink()
+    # Write after stale-asset cleanup: this generated Worker is not part of the packaged static directory.
+    (out_dir / "_worker.js").write_text(_research_worker(research), encoding="utf-8")
     if xlsx is not None and Path(xlsx).exists():
         shutil.copyfile(xlsx, out_dir / "actions_report.xlsx")
     return out

@@ -1,0 +1,18 @@
+{
+  "notes": [
+    {
+      "id": "2026-11-30-car-tb-no-clear-trap",
+      "et_date": "2026-11-30",
+      "start_time": "2026-12-01T01:15:00.000Z",
+      "game_id": 291007,
+      "league": "nfl",
+      "match": "CAR@TB",
+      "decision": "skip",
+      "status": "hypothesis",
+      "title": "Bỏ qua — chưa thấy trap rõ",
+      "observation": "Đội yếu thua và đội mạnh thắng theo diễn biến dễ hiểu; không thấy nghịch lý đủ mạnh để gọi là trap.",
+      "hypothesis": "Một kết quả bình thường có thể làm bettor tăng niềm tin vào cách đọc quen thuộc trước các game cuối tuần, nhưng một trận chưa đủ để xác nhận.",
+      "follow_up": "Giữ nguyên nhãn giả thuyết và so sánh với chuỗi game prime/cuối tuần; không gắn nhãn trap hồi tố chỉ vì kết quả."
+    }
+  ]
+}
