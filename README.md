@@ -44,6 +44,9 @@ pkg install -y nodejs-lts   # chỉ cần trên Termux nếu chưa có Node.js
 python scripts/publish_site.py --setup
 ```
 
+Trên S21, publisher dùng Wrangler 2 được pin riêng vì Wrangler 4 yêu cầu binary `workerd` mà Android/Termux
+không hỗ trợ. Trang OAuth mở trong browser của điện thoại và quay lại callback `localhost` của Termux.
+
 Sau setup, `auto_update.sh` tự đưa bản build mới lên `https://trapradar.pages.dev/`.
 
 Mặc định lấy điểm và line ESPN, không dùng credit The Odds API. Nếu chủ động chạy `run --odds-api`,

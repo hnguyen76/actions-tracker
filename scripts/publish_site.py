@@ -25,7 +25,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 DASHBOARD = "https://trapradar.pages.dev"
 DEFAULT_PROJECT = "trapradar"
-WRANGLER_PACKAGE = "wrangler@4.169.1"
+# Wrangler v4 imports the native `workerd` binary even for a static upload.
+# Cloudflare does not publish that binary for Android/Termux. Wrangler 2's
+# Pages uploader uses the same Cloudflare API without `workerd`, so keep this
+# deliberately pinned until the current Wrangler supports Android.
+WRANGLER_PACKAGE = "wrangler@2.20.0"
 
 
 def _npx() -> str | None:
@@ -55,7 +59,9 @@ def setup() -> int:
     if not npx:
         return _missing_node()
     print("Dang nhap Cloudflare tren thiet bi nay (khong dan token vao repo).")
-    login = _run(_command(npx, "login", "--device"))
+    # Wrangler v2 opens Cloudflare OAuth in the Android browser. Its callback
+    # reaches Termux on localhost because both apps run on the same phone.
+    login = _run(_command(npx, "login"))
     if login.returncode:
         print("Chua dang nhap duoc Cloudflare.")
         return login.returncode
@@ -87,7 +93,7 @@ def publish() -> int:
         _command(
             npx,
             "pages",
-            "deploy",
+            "publish",
             str(site),
             "--project-name",
             project,

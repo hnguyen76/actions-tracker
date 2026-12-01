@@ -35,7 +35,7 @@ def test_publish_uploads_site_directly_to_trapradar(tmp_path, monkeypatch, capsy
     assert module.main([]) == 0
     assert len(calls) == 1 and calls[0][1] is True
     command = calls[0][0]
-    assert command[:5] == ["/bin/npx", "--yes", "wrangler@4.169.1", "pages", "deploy"]
+    assert command[:5] == ["/bin/npx", "--yes", "wrangler@2.20.0", "pages", "publish"]
     assert str(site) in command
     assert command[command.index("--project-name") + 1] == "trapradar"
     assert command[command.index("--branch") + 1] == "main"
@@ -62,7 +62,7 @@ def test_publish_auth_error_explains_one_time_setup(tmp_path, monkeypatch, capsy
     assert "publish_site.py --setup" in output
 
 
-def test_setup_uses_device_login_and_requires_existing_project(monkeypatch, capsys):
+def test_setup_uses_android_compatible_login_and_requires_existing_project(monkeypatch, capsys):
     module = _module()
     monkeypatch.setattr(module, "_npx", lambda: "/bin/npx")
     calls = []
@@ -74,7 +74,7 @@ def test_setup_uses_device_login_and_requires_existing_project(monkeypatch, caps
 
     monkeypatch.setattr(module, "_run", run)
     assert module.main(["--setup"]) == 0
-    assert calls[0][0][-2:] == ["login", "--device"]
+    assert calls[0][0][-1:] == ["login"]
     assert calls[1][0][-3:] == ["pages", "project", "list"]
     assert "Cloudflare Pages OK" in capsys.readouterr().out
 
