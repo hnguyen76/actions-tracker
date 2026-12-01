@@ -46,6 +46,24 @@ Chuỗi giả thuyết cần kiểm tra:
 7. **Failure without explanation:** phía dễ chọn thua theo một kịch bản khiến bettor cảm thấy vô lý và không
    biết giải thích. Cảm giác này là dữ liệu tâm lý cần ghi nhận, **nhưng tự nó không chứng minh có trap**.
 
+### Bettor ít vốn và “death bet”
+
+Owner dùng **death bet** để chỉ một vé cược có nguy cơ làm bettor mất phần lớn bankroll còn lại; đây
+không phải nghĩa đen. Giả thuyết bắt buộc phải ghi nhớ: **bettor ít vốn thường bị nhu cầu thắng nhanh
+hoặc gỡ vốn đẩy vào death bet — loại exposure có turnover, house edge hoặc risk of ruin cao mà nhà cái
+được hưởng lợi về mặt toán học**.
+
+Cơ chế tâm lý cần kiểm tra gồm scarcity/tunneling (chỉ nhìn thấy cách gỡ ngay), loss aversion và
+break-even effect (chấp nhận rủi ro lớn hơn khi đang thua), present bias, cùng ảo giác “kèo an toàn”.
+Biểu hiện có thể là all-in/gần all-in, tăng stake bất thường, parlay/reverse nhiều leg, nhiều vé
+trùng exposure, hoặc dồn vốn còn lại vào prime/late game có một side rất dễ giải thích.
+
+Chỉ gắn `death_bet_candidate` **trước kết quả** khi có dữ liệu owner tự nhập về bankroll/stake hoặc
+cấu trúc ticket; không suy đoán bankroll của public. Nên lưu `bankroll_before`, `risk_pct_bankroll`,
+`stake_vs_recent_median`, `chasing_flag`, `ticket_legs`, `correlated_exposure`, `late_week`, `prime_reasons`
+và `perceived_safe_side`. Nhãn này mô tả **rủi ro hành vi/risk of ruin**, không chứng minh sportsbook
+can thiệp kết quả. Chưa có ngưỡng forward đủ mẫu thì chỉ nghiên cứu, không dùng làm tín hiệu đặt tiền.
+
 Khi đánh giá, tách ba nhãn, không gộp:
 
 - `psychological_trap_candidate`: choice architecture làm một phía đặc biệt hấp dẫn; gắn nhãn **trước khi có
@@ -57,6 +75,8 @@ Khi đánh giá, tách ba nhãn, không gộp:
 
 Các biến nên lưu/đọc khi có dữ liệu: `trust_sequence` (kết quả các tín hiệu cùng kiểu từ đầu tuần),
 `trend_repetition`, `bettor_recent_result`, `bankroll_pressure`/`stake_escalation` nếu owner tự nhập,
+`death_bet_candidate`, `bankroll_before`, `risk_pct_bankroll`, `stake_vs_recent_median`, `chasing_flag`,
+`ticket_legs`, `correlated_exposure`,
 `prime_reasons`, `first_half_visual_dominance`, `pregame_to_2h_sign_flip`, `book_contradiction`,
 `perceived_safe_side`, `expert_consensus`, `public_tickets`, `public_handle`, `open_line`, `current_line`,
 `juice_history` và thời điểm snapshot. Không suy đoán bankroll hay stake của public khi không có dữ liệu.
