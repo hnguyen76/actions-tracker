@@ -84,6 +84,73 @@
           "basis": "Pick tay · Line pregame 8:15 PM ET"
         }
       ]
+    },
+    {
+      "ticket_id": "2026-11-30-car-tb-spread-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "placed_at": "2026-12-01T01:07:00.000Z",
+      "risk_usd": 100.0,
+      "to_win_usd": 100.0,
+      "legs": [
+        {
+          "game_id": 291007,
+          "market": "spread",
+          "bet_side": "home",
+          "line": -3.5,
+          "odds": 100,
+          "line_source": "owner_pregame",
+          "basis": "Pregame · Vé của bạn"
+        }
+      ]
+    },
+    {
+      "ticket_id": "2026-11-30-car-tb-under-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "placed_at": "2026-12-01T01:07:00.000Z",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {
+          "game_id": 291007,
+          "market": "total",
+          "bet_side": "under",
+          "line": 43.5,
+          "odds": -105,
+          "line_source": "owner_pregame",
+          "basis": "Pregame · Vé của bạn"
+        }
+      ]
+    },
+    {
+      "ticket_id": "2026-11-30-car-tb-reverse",
+      "ticket_type": "reverse",
+      "ticket_label": "Reverse $25",
+      "placed_at": "2026-12-01T01:08:00.000Z",
+      "amount_usd": 25.0,
+      "risk_usd": 52.5,
+      "to_win_usd": 100.0,
+      "legs": [
+        {
+          "game_id": 291007,
+          "market": "spread",
+          "bet_side": "home",
+          "line": -3.5,
+          "odds": 100,
+          "line_source": "owner_pregame",
+          "basis": "Pregame · Reverse action"
+        },
+        {
+          "game_id": 291007,
+          "market": "total",
+          "bet_side": "under",
+          "line": 43.5,
+          "odds": -105,
+          "line_source": "owner_pregame",
+          "basis": "Pregame · Reverse action"
+        }
+      ]
     }
   ]
 }
