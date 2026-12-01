@@ -1,9 +1,9 @@
-"""The user's own spread method, shown on its own above the frozen rules.
+"""The user's dated pick method, shown on its own above the frozen rules.
 
-Spread, NFL and NCAAF. Monday-Friday (US/Eastern) follows the crowd. Before 2026-11-29 weekends faded it;
-from 2026-11-29 onward weekends follow only when the majority is at least 75% and contains at least five
-experts. Live data counts one vote per expert (latest pick before kickoff); historical rows retain the method
-that was active on their date.
+Historical rows retain the method that was active on their ET date. From 2026-12-01, the current Decision
+card covers spread, total and moneyline in NFL/NCAAF/NBA when the majority side has at least five distinct
+experts: Monday-Friday follows that side and Saturday-Sunday fades it. Live data counts one vote per expert
+(latest pick before kickoff).
 """
 
 import sqlite3
@@ -17,6 +17,8 @@ from actions_tracker.grading import grade_side
 MIN_PICKS = 5
 WEEKEND_FOLLOW_FROM = "2026-11-29"
 WEEKEND_MIN_SHARE = .75
+CURRENT_METHOD_FROM = "2026-12-01"
+CURRENT_MIN_VOTES = 5
 LEAGUES = ("nfl", "ncaaf")
 PLAY_COLS = ["game_id", "league", "start_time", "et_date", "day_group", "match", "crowd", "votes", "total_votes",
              "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result"]
@@ -25,9 +27,8 @@ SUMMARY_COLS = (["league", "day_group", "method", "hist_wins", "hist_losses", "h
 _FLIP = {"win": "loss", "loss": "win", "push": "push"}
 _OTHER = {"home": "away", "away": "home", "over": "under", "under": "over"}
 
-# The Decision card is deliberately broader on weekdays than the season method above: every market in all
-# three leagues is shown once at least two distinct experts are on the majority side. From 2026-11-29 the
-# weekend is spread-only NFL/NCAAF and follows a >= 75% majority containing at least five experts.
+# These constants preserve the input floor and dated behavior before CURRENT_METHOD_FROM. Do not raise the
+# input floor: old rows still need to be reconstructed under the rule that was active on their date.
 WEEKDAY_DECISION_VOTES = 2
 WEEKDAY_DECISION_LEAGUES = ("nfl", "ncaaf", "nba")
 WEEKDAY_DECISION_MARKETS = ("spread", "total", "ml")
@@ -76,7 +77,9 @@ def _new_weekend_rule(local, votes: int, total: int) -> bool:
 
 
 def _stake_u(local, votes: int, total: int) -> float:
-    """Current weekend sizing: 0.5u for 75-89%, 1u for 90%+. Legacy and weekday rows stay at 1u."""
+    """Current rows use 1u; preserve the Nov 29-30 weekend sizing on historical rows."""
+    if local.strftime("%Y-%m-%d") >= CURRENT_METHOD_FROM:
+        return 1.0
     if local.day_of_week >= 5 and local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM:
         return 1.0 if total and votes / total >= .90 else .5
     return 1.0
@@ -91,21 +94,28 @@ def my_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame:
         local = pd.Timestamp(r.start_time).tz_convert(TZ)
         weekday = local.day_of_week <= 4
         votes, total = int(r.votes), int(r.total_votes)
-        modern_weekend = not weekday and local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM
-        if weekday and total < MIN_PICKS:
-            continue
-        if modern_weekend and not _new_weekend_rule(local, votes, total):
-            continue
-        if not weekday and not modern_weekend and total < MIN_PICKS:
-            continue
-        follow = weekday or modern_weekend
+        et_date = local.strftime("%Y-%m-%d")
+        current = et_date >= CURRENT_METHOD_FROM
+        modern_weekend = not weekday and WEEKEND_FOLLOW_FROM <= et_date < CURRENT_METHOD_FROM
+        if current:
+            if votes < CURRENT_MIN_VOTES:
+                continue
+            follow = weekday
+        else:
+            if weekday and total < MIN_PICKS:
+                continue
+            if modern_weekend and not _new_weekend_rule(local, votes, total):
+                continue
+            if not weekday and not modern_weekend and total < MIN_PICKS:
+                continue
+            follow = weekday or modern_weekend
         bet = r.side if follow else _OTHER[r.side]
         team = lambda s: r.home_abbr if s == "home" else r.away_abbr  # noqa: E731
         res = r.side_result if isinstance(r.side_result, str) else None
         result = res if follow or res is None else _FLIP.get(res, res)
         rows.append({
             "game_id": int(r.game_id), "league": r.league, "start_time": r.start_time,
-            "et_date": local.strftime("%Y-%m-%d"), "day_group": "T2-6" if weekday else "T7-CN",
+            "et_date": et_date, "day_group": "T2-6" if weekday else "T7-CN",
             "match": f"{r.away_abbr}@{r.home_abbr}", "crowd": team(r.side), "votes": votes,
             "total_votes": total, "method": "follow" if follow else "fade", "bet_side": bet,
             "pick": team(bet), "line": _bet_line(picks, r.game_id, bet),
@@ -119,9 +129,9 @@ def my_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame:
 def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame:
     """Selections shown on the Decision card and in live/Telegram views.
 
-    Monday-Friday ET: follow the majority for spread, total and moneyline in NFL/NCAAF/NBA once the majority
-    side itself has at least two distinct experts. From 2026-11-29, Saturday-Sunday follows spread consensus
-    in NFL/NCAAF only when one side has at least five experts and at least 75% of all expert votes.
+    From 2026-12-01 ET: show spread, total and moneyline in NFL/NCAAF/NBA once the majority side itself has
+    at least five distinct experts. Follow that side Monday-Friday and fade it Saturday-Sunday. Earlier rows
+    keep the dated thresholds and directions that were active before this change.
     """
     if cg.empty:
         return pd.DataFrame(columns=DECISION_PLAY_COLS)
@@ -129,14 +139,20 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
     for r in cg.itertuples():
         local = pd.Timestamp(r.start_time).tz_convert(TZ)
         weekday = local.day_of_week <= 4
-        if weekday:
+        et_date = local.strftime("%Y-%m-%d")
+        votes, total = int(r.votes), int(r.total_votes)
+        if et_date >= CURRENT_METHOD_FROM:
             if (r.league not in WEEKDAY_DECISION_LEAGUES or r.market not in WEEKDAY_DECISION_MARKETS
-                    or int(r.votes) < WEEKDAY_DECISION_VOTES):
+                    or votes < CURRENT_MIN_VOTES):
+                continue
+            method, bet = ("follow", r.side) if weekday else ("fade", _OTHER[r.side])
+        elif weekday:
+            if (r.league not in WEEKDAY_DECISION_LEAGUES or r.market not in WEEKDAY_DECISION_MARKETS
+                    or votes < WEEKDAY_DECISION_VOTES):
                 continue
             method, bet = "follow", r.side
         else:
-            votes, total = int(r.votes), int(r.total_votes)
-            modern_weekend = local.strftime("%Y-%m-%d") >= WEEKEND_FOLLOW_FROM
+            modern_weekend = et_date >= WEEKEND_FOLLOW_FROM
             if r.league not in LEAGUES or r.market != "spread":
                 continue
             if modern_weekend:
@@ -152,7 +168,7 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
             result = _FLIP.get(result, result)
         rows.append({
             "game_id": int(r.game_id), "league": r.league, "market": r.market, "start_time": r.start_time,
-            "et_date": local.strftime("%Y-%m-%d"), "day_group": "T2-6" if weekday else "T7-CN",
+            "et_date": et_date, "day_group": "T2-6" if weekday else "T7-CN",
             "match": f"{r.away_abbr}@{r.home_abbr}", "crowd": _pick_label(r, r.side),
             "votes": int(r.votes), "total_votes": int(r.total_votes), "method": method,
             "bet_side": bet, "pick": _pick_label(r, bet),
@@ -179,6 +195,18 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
     if pd.isna(now_dt):
         raise ValueError(f"invalid current time: {now}")
 
+    # A dated method change may invalidate recommendations for games that have not started yet. Retire only
+    # those future locks; anything already started remains immutable historical evidence. Without this small
+    # migration, a 2-expert row frozen under the former weekday rule would remain visible after the owner
+    # explicitly raised today's floor to five experts.
+    retired = False
+    if now_dt.tz_convert(TZ).strftime("%Y-%m-%d") >= CURRENT_METHOD_FROM:
+        retired = conn.execute(
+            "DELETE FROM decision_method_locks WHERE et_date >= ? AND start_time > ? AND "
+            "(votes < ? OR league NOT IN ('nfl','ncaaf','nba') OR market NOT IN ('spread','total','ml') OR "
+            "(day_group = 'T2-6' AND method != 'follow') OR (day_group = 'T7-CN' AND method != 'fade'))",
+            (CURRENT_METHOD_FROM, now_dt.strftime("%Y-%m-%dT%H:%M:%S.%f")[:23] + "Z", CURRENT_MIN_VOTES),
+        ).rowcount > 0
     inserted = False
     if current is not None and not current.empty:
         for row in current.itertuples(index=False):
@@ -205,7 +233,7 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
                 (*values, now),
             )
             inserted = True
-    if inserted:
+    if inserted or retired:
         conn.commit()
 
     locked = pd.read_sql_query(

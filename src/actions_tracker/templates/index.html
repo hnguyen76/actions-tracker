@@ -741,6 +741,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     <button role="tab" data-tab="upcoming" aria-selected="true" data-i18n="Kèo sắp tới">Kèo sắp tới</button>
     <button role="tab" data-tab="second-half" aria-selected="false" data-i18n="Kèo 2H">Kèo 2H</button>
     <button role="tab" data-tab="rules" aria-selected="false" data-i18n="Quy tắc">Quy tắc</button>
+    <button role="tab" data-tab="research" aria-selected="false" data-i18n="Nghiên cứu">Nghiên cứu</button>
     <button role="tab" data-tab="past" aria-selected="false" data-i18n="Kèo đã qua">Kèo đã qua</button>
     <button role="tab" data-tab="playoff" aria-selected="false" data-i18n="Bảng xếp hạng">Bảng xếp hạng</button>
     <button role="tab" data-tab="traffic" aria-selected="false" data-i18n="Lượt xem">Lượt xem</button>
@@ -833,7 +834,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     </div>
     <div class="card mine">
       <h2>Cách pick hiện tại</h2>
-      <p class="note"><b>Mon–Fri:</b> theo bên đông. <b>Từ 29/11, Sat–Sun:</b> chỉ theo bên đông khi ≥75% và có ít nhất 5 expert; còn lại không pick.</p>
+      <p class="note"><b>Từ 01/12:</b> chỉ hiện kèo có bên đông từ 5 expert. <b>Mon–Fri:</b> theo bên đông. <b>Sat–Sun:</b> đánh ngược bên đông.</p>
       <div class="rules-method-cards" id="mine-overview"></div>
       <div class="rules-recent" id="mine-recent"></div>
       <details class="rules-detail"><summary>Xem toàn bộ cách của bạn</summary>
@@ -855,6 +856,32 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <h2>Kết quả gần nhất</h2>
       <div class="rules-recent" id="rules-graded-list"></div>
       <details class="rules-detail"><summary>Xem toàn bộ kết quả</summary><div class="table-scroll" id="rules-graded"></div></details>
+    </div>
+  </section>
+
+  <section class="panel" id="tab-research">
+    <div class="card research-lock" id="research-lock">
+      <div class="research-lock-icon" aria-hidden="true">⌾</div>
+      <h2>Research riêng tư</h2>
+      <p class="note">Nhập mã 4 số để mở nhật ký. Dữ liệu Research không nằm trong trang public.</p>
+      <form id="research-form" class="research-form">
+        <label for="research-pin">Mã truy cập</label>
+        <div class="research-form-row">
+          <input id="research-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+                 autocomplete="one-time-code" aria-describedby="research-error" required>
+          <button class="btn primary" id="research-unlock" type="submit">Mở khóa</button>
+        </div>
+        <p class="research-error" id="research-error" role="alert" hidden></p>
+      </form>
+    </div>
+    <div id="research-content" hidden>
+      <div class="research-head">
+        <div><h2>Nghiên cứu</h2><p class="note">Nhật ký theo ngày · dữ kiện và giả thuyết được tách riêng.</p></div>
+        <button class="btn" id="research-relock" type="button">Khóa lại</button>
+      </div>
+      <div class="past-overview" id="research-overview"></div>
+      <div class="card"><h2>Điều đã học</h2><div class="research-lessons" id="research-lessons"></div></div>
+      <div class="card"><h2>Nhật ký theo ngày</h2><div class="research-journal" id="research-journal"></div></div>
     </div>
   </section>
 
@@ -1171,6 +1198,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     <button type="button" data-go="traffic" aria-label="Lượt xem site" title="Lượt xem site" data-i18n-aria="Lượt xem site" data-i18n-title="Lượt xem site"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M3 7l6-4 6 6 6-5"/></svg></button>
     <button type="button" data-go="soccer" aria-label="Bóng đá" title="Bóng đá" data-i18n-aria="Bóng đá" data-i18n-title="Bóng đá"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.4 2.5-1.3 4h-4.2l-1.3-4z"/><path d="M12 3v4.5M15.4 10l4.6-1.5M14.1 14l2.8 4.2M9.9 14l-2.8 4.2M8.6 10L4 8.5"/></svg></button>
     <button type="button" data-go="rules" aria-label="Cách của bạn" title="Cách của bạn" data-i18n-aria="Cách của bạn" data-i18n-title="Cách của bạn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></button>
+    <button type="button" data-go="research" aria-label="Nghiên cứu" title="Nghiên cứu" data-i18n-aria="Nghiên cứu" data-i18n-title="Nghiên cứu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/><path d="M8 15h8"/></svg></button>
     <button type="button" data-go="forecast" aria-label="Dự báo xác suất" title="Dự báo xác suất" data-i18n-aria="Dự báo xác suất" data-i18n-title="Dự báo xác suất"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6M4 18h16M7 15l4-4 3 2 5-6"/></svg></button>
     <button type="button" data-go="nba" aria-label="NBA nhiều picks" title="NBA nhiều picks" data-i18n-aria="NBA nhiều picks" data-i18n-title="NBA nhiều picks"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c-2.5 2.4-4 5.4-4 9s1.5 6.6 4 9M12 3c2.5 2.4 4 5.4 4 9s-1.5 6.6-4 9"/></svg></button>
     <button type="button" data-go="experts" aria-label="Chuyên gia" title="Chuyên gia" data-i18n-aria="Chuyên gia" data-i18n-title="Chuyên gia"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M6.5 20v-2a5.5 5.5 0 0 1 11 0v2M5 10a2.5 2.5 0 0 0 0 5M19 10a2.5 2.5 0 0 1 0 5"/></svg></button>
@@ -1220,6 +1248,7 @@ const DATA = /*__DATA__*/null;
     upcoming: ["◎", "Kèo hôm nay", "Xem game nào được chọn và nên đặt bên nào.", "Ưu tiên ô Quyết định. Mở từng game để xem tín hiệu hỗ trợ; mục Bỏ qua không phải kèo đề xuất."],
     "second-half": ["◫", "Kèo hiệp hai", "Chỉ NFL Spread thuộc chiến lược mặc định mới là kèo đề xuất 0,5u.", "Spread chọn lại chính đội thua ATS hiệp một bằng line 2H thật. Total, NBA và NCAAF chỉ theo dõi nghiên cứu."],
     rules: ["★", "Quy tắc", "Theo dõi các cách đánh đã được ghi trước giờ đá.", "Xanh/đỏ là kết quả live. Chưa đủ mẫu vẫn chỉ dùng để nghiên cứu, không coi là bảo đảm."],
+    research: ["⌾", "Nghiên cứu", "Nhật ký riêng tư về game, quyết định và kết quả.", "Mở khóa để xem dữ kiện theo ngày. Quan sát và giả thuyết được ghi riêng để tránh kết luận hồi tố."],
     past: ["↶", "Kèo đã qua", "Kiểm tra cách đánh gần đây thắng hay thua.", "Mon–Fri tính theo bên đông; Sat–Sun tính đánh ngược. Bộ lọc phía trên áp dụng cho toàn trang."],
     playoff: ["♛", "Bảng xếp hạng & Playoff", "Xem vị trí hiện tại và khả năng vào playoff.", "Seed là vị trí hiện tại; phần trăm là dự báo cuối mùa. NBA nằm cuối cho tới khi postseason bắt đầu."],
     traffic: ["▥", "Lượt xem site", "Xem người dùng, nội dung được mở nhiều và tình trạng site.", "Unique không đếm lặp cùng trình duyệt trong ngày. City chỉ là vị trí gần đúng và không hiển thị IP."],
@@ -1242,6 +1271,7 @@ const DATA = /*__DATA__*/null;
   const T = (name) => (D.tables && D.tables[name]) || [];
   const state = { league: "ALL", market: "ALL", range: 0, expert: null, day: null };
   const charts = {};
+  const researchState = { rows: null, busy: false };
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const pct = (v) => (v === null || v === undefined ? "–" : (v * 100).toLocaleString(localeTag(), { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + "%");
@@ -4293,6 +4323,110 @@ const DATA = /*__DATA__*/null;
       { label: "Cảnh báo", value: (r) => r.alert || "✓" }], null, { pageSize: 24 });
   }
 
+  function researchRecord(rows) {
+    const graded = rows.filter((r) => ["win", "loss", "push"].includes(r.result));
+    const wins = graded.filter((r) => r.result === "win").length;
+    const losses = graded.filter((r) => r.result === "loss").length;
+    const pushes = graded.filter((r) => r.result === "push").length;
+    const units = graded.reduce((sum, r) => sum + (Number(r.units) || 0), 0);
+    return { wins, losses, pushes, units, n: wins + losses,
+      pct: wins + losses ? wins / (wins + losses) : null };
+  }
+
+  function researchPlay(row) {
+    const result = row.result === "pending" || !row.result ? waitPill() : resultPill(row.result);
+    const phase = row.kind === "2h" ? "2H" : row.kind === "owner" ? "Vé của bạn" : "Pregame";
+    const votes = row.votes === null || row.votes === undefined ? "" : ` · expert ${row.votes}/${row.total_votes}`;
+    const method = row.method === "follow" ? "Theo" : row.method === "fade" ? "Ngược" : row.method || "";
+    return el("article", { class: "research-entry" },
+      el("div", { class: "research-entry-main" },
+        el("div", {}, el("b", { text: `${leagueName(row.league)} · ${row.match}` }),
+          el("p", { text: `${phase} · ${MARKET_LABEL[row.market] || row.market || "–"} · ${row.pick || "–"}${ln(row.line, row.market)} · ${method}${votes}` })),
+        result),
+      row.observation ? el("p", { class: "research-entry-note", text: row.observation }) : null);
+  }
+
+  function researchNote(row) {
+    return el("article", { class: "research-note" },
+      el("div", { class: "research-note-head" }, el("b", { text: row.title || "Ghi chú nghiên cứu" }),
+        el("span", { class: "pill info", text: "Giả thuyết" })),
+      row.match ? el("p", { class: "research-note-game", text: `${leagueName(row.league)} · ${row.match}` }) : null,
+      row.observation ? el("p", {}, el("b", { text: "Quan sát: " }), row.observation) : null,
+      row.hypothesis ? el("p", {}, el("b", { text: "Giả thuyết: " }), row.hypothesis) : null,
+      row.follow_up ? el("p", {}, el("b", { text: "Cần kiểm tra: " }), row.follow_up) : null);
+  }
+
+  function researchTab() {
+    const gate = document.getElementById("research-lock"), content = document.getElementById("research-content");
+    const rows = researchState.rows;
+    gate.hidden = Array.isArray(rows); content.hidden = !Array.isArray(rows);
+    if (!Array.isArray(rows)) return;
+
+    const plays = rows.filter((r) => r.kind !== "note"), notes = rows.filter((r) => r.kind === "note");
+    const all = researchRecord(plays), pregame = researchRecord(plays.filter((r) => r.kind === "pregame"));
+    const half = researchRecord(plays.filter((r) => r.kind === "2h"));
+    document.getElementById("research-overview").replaceChildren(
+      kpiTile("Game đã ghi", num(new Set(plays.map((r) => r.game_id)).size), `${plays.length} entries`),
+      kpiTile("Pregame", `${pregame.wins}-${pregame.losses}${pregame.pushes ? `-${pregame.pushes}` : ""}`, `${pct(pregame.pct)} · ${pregame.units >= 0 ? "+" : ""}${num(pregame.units, 2)}u`),
+      kpiTile("2H", `${half.wins}-${half.losses}${half.pushes ? `-${half.pushes}` : ""}`, `${pct(half.pct)} · ${half.units >= 0 ? "+" : ""}${num(half.units, 2)}u`),
+      kpiTile("Tất cả", `${all.wins}-${all.losses}${all.pushes ? `-${all.pushes}` : ""}`, `${notes.length} ghi chú · ${all.units >= 0 ? "+" : ""}${num(all.units, 2)}u`));
+
+    const groups = new Map();
+    for (const row of plays.filter((r) => ["win", "loss", "push"].includes(r.result))) {
+      const key = `${row.kind}|${row.market}|${row.method}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    const lessons = [...groups.entries()].map(([key, part]) => ({ key, part, record: researchRecord(part) }))
+      .sort((a, b) => b.part.length - a.part.length).slice(0, 8);
+    document.getElementById("research-lessons").replaceChildren(
+      ...notes.slice(0, 3).map(researchNote),
+      ...lessons.map(({ key, record }) => {
+        const [kind, market, method] = key.split("|");
+        const label = `${kind === "2h" ? "2H" : kind === "owner" ? "Vé của bạn" : "Pregame"} · ${MARKET_LABEL[market] || market} · ${method === "follow" ? "Theo" : method === "fade" ? "Ngược" : method}`;
+        return el("article", { class: "research-lesson" }, el("span", { text: label }),
+          el("b", { text: `${record.wins}-${record.losses}${record.pushes ? `-${record.pushes}` : ""} · ${pct(record.pct)}` }),
+          el("small", { text: `${record.units >= 0 ? "+" : ""}${num(record.units, 2)}u · n=${record.wins + record.losses + record.pushes}` }));
+      }),
+      !notes.length && !lessons.length ? el("div", { class: "empty", text: emptyText() }) : null);
+
+    const dates = [...new Set(rows.map((r) => r.et_date).filter(Boolean))].sort().reverse();
+    document.getElementById("research-journal").replaceChildren(...dates.map((date, index) => {
+      const day = rows.filter((r) => r.et_date === date), dayRecord = researchRecord(day.filter((r) => r.kind !== "note"));
+      const details = el("details", { class: "research-day" });
+      if (index === 0) details.open = true;
+      details.append(el("summary", {}, el("b", { text: date }),
+        el("span", { text: `${day.length} entries · ${dayRecord.wins}-${dayRecord.losses}${dayRecord.pushes ? `-${dayRecord.pushes}` : ""}` })),
+      el("div", { class: "research-day-list" }, ...day.map((row) => row.kind === "note" ? researchNote(row) : researchPlay(row))));
+      return details;
+    }));
+  }
+
+  function researchInit() {
+    const form = document.getElementById("research-form"), input = document.getElementById("research-pin");
+    const error = document.getElementById("research-error"), button = document.getElementById("research-unlock");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (researchState.busy) return;
+      researchState.busy = true; error.hidden = true; button.disabled = true; button.textContent = tr("Đang mở…");
+      try {
+        const response = await fetch("/api/research", { method: "POST", cache: "no-store",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ pin: input.value }) });
+        if (!response.ok) throw new Error(response.status === 429 ? "Tạm khóa sau nhiều lần nhập sai." : "Mã không đúng.");
+        const payload = await response.json();
+        researchState.rows = Array.isArray(payload.rows) ? payload.rows : [];
+        input.value = ""; researchTab();
+      } catch (cause) {
+        error.textContent = tr(cause.message || "Không mở được Research."); error.hidden = false; input.select();
+      } finally {
+        researchState.busy = false; button.disabled = false; button.textContent = tr("Mở khóa");
+      }
+    });
+    document.getElementById("research-relock").addEventListener("click", () => {
+      researchState.rows = null; input.value = ""; error.hidden = true; researchTab(); input.focus();
+    });
+  }
+
   // ---------- phone layout: compact rows, bottom bar, filter toggle, live refresh ----------
   const PHONE = window.matchMedia("(max-width: 600px)");
   const isPhone = () => PHONE.matches;
@@ -4695,7 +4829,7 @@ const DATA = /*__DATA__*/null;
     kpis();
     renderLiveSummary(liveInPlayRows());
     const active = document.querySelector("nav.tabs button[aria-selected='true']");
-    const views = { upcoming: upcomingTab, rules: rulesTab, past: pastTab, soccer: soccerTab, "second-half": secondHalfTab,
+    const views = { upcoming: upcomingTab, rules: rulesTab, research: researchTab, past: pastTab, soccer: soccerTab, "second-half": secondHalfTab,
       "season-chart": seasonChartTab, consensus: consensusTab,
       experts: expertsTab, trend: trendTab, history: historyTab, nba: nbaTab, season: seasonTab,
       forecast: forecastTab, playoff: playoffTab, traffic: trafficTab };
@@ -4764,7 +4898,7 @@ const DATA = /*__DATA__*/null;
 
   if (I18N) { I18N.bindSelector("language-select"); I18N.translateDOM(document); I18N.observe(document.body); }
   if (window.Chart) { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.font.size = 13; }
-  theme(); donate(); header(); filters(); updateFilterControlLabels(); addTabGuides(); tabs(); mobileNav(); restoreNavigation();
+  theme(); donate(); header(); filters(); updateFilterControlLabels(); addTabGuides(); tabs(); researchInit(); mobileNav(); restoreNavigation();
   // "EXPERT TRACKER" spans exactly the width of "Actions", whatever font the phone ends up using
   const fitTagline = () => {
     const word = document.querySelector(".brand-word"), tagline = document.querySelector(".brand-tag");

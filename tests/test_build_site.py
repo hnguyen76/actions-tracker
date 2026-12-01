@@ -43,6 +43,36 @@ def test_empty_tables_render(tmp_path):
     assert _data(html)["tables"] == {}
 
 
+def test_research_journal_is_worker_gated_and_not_embedded_in_public_page(tmp_path):
+    secret = "private hypothesis that must not be public"
+    tables = {"Research_Journal": pd.DataFrame([{
+        "entry_id": "note-1", "et_date": "2026-11-30", "title": "Private note", "hypothesis": secret,
+    }])}
+    out = build_site(tables, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    worker = (out.parent / "_worker.js").read_text("utf-8")
+
+    assert "Research_Journal" not in _data(html)["tables"]
+    assert secret not in html and "2014" not in html
+    assert secret in worker and 'const PIN="2014"' in worker
+    assert 'url.pathname==="/api/research"' in worker and "env.ASSETS.fetch(request)" in worker
+    assert '"cache-control":"no-store, private"' in worker and "15*60*1000" in worker
+
+
+def test_research_tab_has_locked_mobile_navigation_and_private_fetch(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    css = (out.parent / "dashboard.css").read_text("utf-8")
+
+    assert 'data-tab="research"' in html and 'id="tab-research"' in html
+    assert 'data-go="research"' in html and 'id="research-form"' in html
+    assert 'type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"' in html
+    assert 'fetch("/api/research", { method: "POST", cache: "no-store"' in html
+    assert "researchState.rows = null" in html and 'id="research-relock"' in html
+    assert "Research_Journal" not in html
+    assert ".research-lock" in css and ".research-journal" in css
+
+
 def test_footer_credits_dellwood_digital(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     assert 'Developed by <a href="https://dellwooddigital.com/index.html#services"' in html
