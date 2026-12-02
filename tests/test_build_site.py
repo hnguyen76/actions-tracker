@@ -197,6 +197,10 @@ def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
     report = html.split("function secondHalfReport", 1)[1].split("const seasonChartState", 1)[0]
     assert 'league: state.league, market: state.market' in report
     assert 'const A = window.ActionsSecondHalf, today = etDate(Date.now())' in report
+    assert 'filtered.filter((r) => r.et_date === today)' in report
+    assert 'for (const play of filtered)' in report
+    assert 'for (const play of recommended)' not in report
+    assert 'String(r.action || "").toLowerCase() === "bet"' in report
     assert 'dates.at(-1)' not in report
     assert 'nfl_spread_ats_rebound_v1' in script and 'action || ""' in script and 'play.recommended' in script
     assert '.second-half-strategy' in css and '.second-half-pick.recommend' in css
