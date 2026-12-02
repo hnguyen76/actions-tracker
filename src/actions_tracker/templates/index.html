@@ -954,8 +954,9 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <p class="note" id="second-half-note">Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng</p>
       <div class="second-half-list" id="second-half-list" aria-live="polite"></div>
       <section class="second-half-report" aria-label="Kết quả phương pháp hiệp hai">
-        <h3>📊 Kèo đề xuất hôm nay</h3>
+        <h3>📊 Kết quả 2H hôm nay</h3>
         <p class="note" id="second-half-day-label"></p>
+        <p class="note">Bao gồm kèo đề xuất và theo dõi nghiên cứu. Kèo theo dõi được tính 1u ở odds -110.</p>
         <div class="second-half-summary" id="second-half-day-summary"></div>
         <h3>∑ Cộng dồn</h3>
         <div class="second-half-summary" id="second-half-all-summary"></div>
@@ -3630,12 +3631,17 @@ const DATA = /*__DATA__*/null;
   function secondHalfReport(strategy = secondHalfStrategy()) {
     const A = window.ActionsSecondHalf, today = etDate(Date.now());
     const filtered = A ? A.filterPlays(T("Second_Half_Plays"), { league: state.league, market: state.market }) : [];
-    const recommended = A && strategy ? filtered.filter((play) => A.isRecommendation(play, strategy)) : [];
     const summary = (rows) => {
       const wins = rows.filter((r) => r.result === "win").length, losses = rows.filter((r) => r.result === "loss").length;
       const pushes = rows.filter((r) => r.result === "push").length, pending = rows.filter((r) => r.result === "pending").length;
       const decisions = wins + losses, units = rows.reduce((total, r) => total + Number(r.units || 0), 0);
-      const risk = rows.filter((r) => ["win", "loss"].includes(r.result)).reduce((total, r) => total + Number(r.stake_u || strategy && strategy.stake_u || 0), 0);
+      // Official bets retain their locked stake. Research-only NBA/NCAAF/total rows are graded at the
+      // backend's one-unit scale, so their ROI denominator must also be 1u instead of the NFL 0.5u stake.
+      const risk = rows.filter((r) => ["win", "loss"].includes(r.result)).reduce((total, r) => total + (
+        String(r.action || "").toLowerCase() === "bet"
+          ? Number(r.stake_u || strategy && strategy.stake_u || 0)
+          : 1
+      ), 0);
       return { wins, losses, pushes, pending, win_pct: decisions ? wins / decisions : null, units, roi: risk ? units / risk : null };
     };
     const summaryTile = (hostId, rows, empty) => {
@@ -3643,15 +3649,15 @@ const DATA = /*__DATA__*/null;
       host.replaceChildren();
       if (!rows.length) { host.append(el("div", { class: "empty", text: empty })); return; }
       const pending = result.pending ? ` · ⏳ ${num(result.pending)}` : "";
-      host.append(el("div", { class: "second-half-stat" }, el("span", { text: "Kèo đề xuất" }),
+      host.append(el("div", { class: "second-half-stat" }, el("span", { text: tr("Kết quả 2H") }),
         el("strong", { text: `${num(result.wins)}-${num(result.losses)}-${num(result.pushes)}` }),
         el("small", { text: `${pct(result.win_pct)} · ROI ${signed(result.roi)} · ${result.units >= 0 ? "+" : ""}${num(result.units, 2)}u${pending}` })));
     };
     document.getElementById("second-half-day-label").textContent = dayLabel(today);
-    summaryTile("second-half-day-summary", recommended.filter((r) => r.et_date === today), "Chưa có kèo đề xuất hôm nay.");
-    summaryTile("second-half-all-summary", recommended, "Chưa có kèo đề xuất phù hợp bộ lọc.");
+    summaryTile("second-half-day-summary", filtered.filter((r) => r.et_date === today), "Chưa có record 2H hôm nay.");
+    summaryTile("second-half-all-summary", filtered, "Chưa có record 2H phù hợp bộ lọc.");
     const byDay = new Map();
-    for (const play of recommended) byDay.set(play.et_date, [...(byDay.get(play.et_date) || []), play]);
+    for (const play of filtered) byDay.set(play.et_date, [...(byDay.get(play.et_date) || []), play]);
     const daily = [...byDay].sort(([a], [b]) => String(a).localeCompare(String(b))).map(([et_date, rows]) => ({ et_date, ...summary(rows) }));
     const canvas = document.getElementById("second-half-chart");
     if (charts.secondHalf) charts.secondHalf.destroy();

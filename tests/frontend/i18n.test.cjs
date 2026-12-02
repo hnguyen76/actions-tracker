@@ -167,7 +167,10 @@ test('2H strategy, states and interpolation are complete in all six locales', ()
     'NBA, NCAAF và Total chỉ theo dõi, không tính là kèo đề xuất. Push hoặc thiếu line 1H/2H thật → không có kèo.',
     'CHỜ HALFTIME', 'PUSH — KHÔNG KÈO', 'THIẾU LINE', 'BỎ QUA — THIẾU LINE',
     'ĐANG THEO DÕI', 'THEO DÕI — KHÔNG ĐẶT', 'ĐỀ XUẤT 2H · ĐẶT {stake}u',
-    'Chưa có kèo đề xuất hôm nay.', 'Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng',
+    'Kết quả 2H hôm nay', 'Kết quả 2H',
+    'Bao gồm kèo đề xuất và theo dõi nghiên cứu. Kèo theo dõi được tính 1u ở odds -110.',
+    'Chưa có record 2H hôm nay.', 'Chưa có record 2H phù hợp bộ lọc.',
+    'Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng',
   ];
   for (const locale of i18n.LOCALES) for (const key of keys) {
     assert.ok(Object.prototype.hasOwnProperty.call(i18n.dictionaries[locale], key), `${locale}: ${key}`);
