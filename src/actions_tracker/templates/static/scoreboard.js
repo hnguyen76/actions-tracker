@@ -514,8 +514,12 @@
     const card = node("article", "asb-card");
     card.dataset.gameId = String(game.game_id);
     const neutral = game.neutral_site === true || game.neutral_site === 1;
+    const venueName = text(game.venue), city = text(game.venue_city), stateName = text(game.venue_state);
+    const location = [city, stateName].filter(Boolean).filter((value, index, all) =>
+      all.findIndex((part) => part.toLowerCase() === value.toLowerCase()) === index).join(", ");
+    const venue = [venueName, location && !venueName.toLowerCase().includes(location.toLowerCase()) ? location : ""].filter(Boolean).join(" · ");
     card.setAttribute("aria-label", neutral
-      ? `${league(game)} ${abbreviation(game, "away")} vs ${abbreviation(game, "home")} · ${tr("Sân trung lập")}${text(game.venue) ? " · " + text(game.venue) : ""}`
+      ? `${league(game)} ${abbreviation(game, "away")} vs ${abbreviation(game, "home")} · ${tr("Sân trung lập")}${venue ? " · " + venue : ""}`
       : tr("{league} {away} tại {home}", {
         league: league(game), away: abbreviation(game, "away"), home: abbreviation(game, "home"),
       }));
@@ -543,7 +547,6 @@
     meta.append(node("span", "asb-updated", checked));
     card.append(meta);
     if (neutral) {
-      const venue = text(game.venue);
       card.append(node("div", "asb-neutral-venue", [tr("Sân trung lập"), venue].filter(Boolean).join(" · ")));
     }
     const main = node("div", "asb-main");
