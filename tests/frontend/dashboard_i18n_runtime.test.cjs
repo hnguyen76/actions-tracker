@@ -112,6 +112,55 @@ test('pick and unit signal shows both sides and discloses unavailable units acro
   }
 });
 
+test('ESPN season player rankings specify category, league rank and update time in each locale', () => {
+  const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
+  const i18n = createI18n({});
+  const render = vm.runInNewContext(`${block}\n signalText`, {
+    tr: (value, vars) => i18n.text(value, vars), localeTag: () => i18n.localeTag(),
+  });
+  const signal = {signal_kind: 'player_rankings', text: 'fallback', signal_args: {items: [
+    {team: 'MIA', player: 'Darian Mensah', rank: 2, category_key: 'passingYards', value: '3,748', season: '2026', captured_at: '2026-12-05T16:00:00Z'},
+    {team: 'WF', player: 'Gio Lopez', rank: 6, category_key: 'passingTouchdowns', value: '23', season: '2026', captured_at: '2026-12-05T16:00:00Z'},
+  ]}};
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const result = render(signal);
+    assert.ok(result.includes('ESPN') && result.includes('MIA') && result.includes('WF'), locale);
+    assert.ok(result.includes('Darian Mensah') && result.includes('Gio Lopez') && result.includes('2026'), locale);
+    assert.ok(result.includes('2') && result.includes('6') && result.includes('ET'), locale);
+    assert.doesNotMatch(result, /\{\w+\}/, locale);
+  }
+  i18n.setLocale('en');
+  assert.match(render(signal), /#2 Passing yards: 3,748/);
+  signal.signal_args.items[0].captured_at = null;
+  assert.match(render(signal), /update time unavailable/);
+  assert.equal(render({signal_kind:'player_rankings', signal_args:{items:[]}, text:'fallback'}), 'fallback');
+});
+
+test('team rankings identify poll or conference seed without inventing unavailable ranks', () => {
+  const block = source.slice(source.indexOf('  function teamRankingSignalText('), source.indexOf('  function signalsCell('));
+  const i18n = createI18n({});
+  const render = vm.runInNewContext(`${block}\n teamRankingSignalText`, {
+    tr: (value, vars) => i18n.text(value, vars), localeTag: () => i18n.localeTag(),
+  });
+  const rows = [
+    {abbr:'MIA', rank_type:'CFP', rank:6, record:'11-1', captured_at:'2026-12-05T16:00:00Z', rank_published_at:'2026-12-01T20:00:00Z'},
+    {abbr:'WF', rank_type:'CFP', rank:7, record:'11-1', captured_at:'2026-12-05T16:00:00Z'},
+  ];
+  i18n.setLocale('en');
+  assert.match(render(rows), /MIA · CFP #6/);
+  assert.match(render(rows), /WF · CFP #7/);
+  assert.match(render(rows), /published .* ET/);
+  assert.match(render(rows), /retrieved .* ET/);
+  assert.match(render([{abbr:'BUF', rank_type:'conference_seed', conference:'AFC', rank:2}]), /AFC seed #2/);
+  assert.match(render([{abbr:'UNR', rank_type:'AP', rank:null, is_stale:true}]), /AP rank unavailable.*stale data/);
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    assert.doesNotMatch(render(rows), /\{\w+\}/, locale);
+  }
+  assert.equal(render([]), '');
+});
+
 test('locale refresh preserves viewport and never starts a second live refresh', () => {
   const body = source.match(/function refreshLocaleUI\(\) \{([\s\S]*?)\n  \}/)?.[1] || '';
   assert.match(body, /window\.scrollX/);

@@ -37,8 +37,8 @@ CFP_RANKING = ("https://sports.core.api.espn.com/v2/sports/football/leagues/coll
                "seasons/{season}/types/2/weeks/{week}/rankings/21?lang=en&region=us")
 
 STANDING_COLS = ["league", "team_id", "team", "abbr", "logo", "conference", "division", "record",
-                 "conf_record", "wins", "losses", "ties", "point_diff", "seed", "captured_at"]
-PLAYOFF_COLS = STANDING_COLS + ["rank", "playoff_prob", "picture", "bid", "model", "projected_seed",
+                 "conf_record", "wins", "losses", "ties", "point_diff", "seed", "captured_at", "season"]
+PLAYOFF_COLS = STANDING_COLS + ["rank", "rank_source", "rank_published_at", "playoff_prob", "picture", "bid", "model", "projected_seed",
                                     "projection_reason"]
 NBA_COLS = STANDING_COLS + ["previous_seed", "seed_change", "picture", "bid", "season_type"]
 PREGAME_COLS = ["game_id", "league", "side", "team_id", "team", "abbr", "logo", "conference", "division",
@@ -83,7 +83,7 @@ def _display(stats: dict, name: str, default="–") -> str:
     return str(stats.get(name, {}).get("displayValue") or default)
 
 
-def _standing_row(entry: dict, league: str, conference: str, division: str, captured_at: str) -> dict:
+def _standing_row(entry: dict, league: str, conference: str, division: str, captured_at: str, season=None) -> dict:
     team, stats = entry.get("team", {}), _stats(entry)
     logos = team.get("logos") or []
     return {
@@ -102,6 +102,7 @@ def _standing_row(entry: dict, league: str, conference: str, division: str, capt
         "point_diff": float(_value(stats, "pointDifferential", _value(stats, "differential"))),
         "seed": int(_value(stats, "playoffSeed")) or None,
         "captured_at": captured_at,
+        "season": season,
     }
 
 
@@ -112,7 +113,7 @@ def parse_nfl_standings(data: dict, captured_at: str) -> list[dict]:
         for div in conf.get("children", []):
             division = div.get("abbreviation") or div.get("name")
             for entry in div.get("standings", {}).get("entries", []):
-                rows.append(_standing_row(entry, "nfl", conference, division, captured_at))
+                rows.append(_standing_row(entry, "nfl", conference, division, captured_at, (data.get("season") or {}).get("year")))
     if len(rows) < 28:
         raise PlayoffError("ESPN NFL standings are incomplete")
     return rows
@@ -123,11 +124,12 @@ def parse_ncaaf_standings(data: dict, captured_at: str) -> list[dict]:
     for conf in data.get("children", []):
         conference = conf.get("shortName") or conf.get("abbreviation") or conf.get("name")
         for entry in conf.get("standings", {}).get("entries", []):
-            rows.append(_standing_row(entry, "ncaaf", conference, "", captured_at))
+            rows.append(_standing_row(entry, "ncaaf", conference, "", captured_at, (data.get("season") or {}).get("year")))
         for division in conf.get("children", []):
             for entry in division.get("standings", {}).get("entries", []):
                 rows.append(_standing_row(entry, "ncaaf", conference,
-                                          division.get("shortName") or division.get("name") or "", captured_at))
+                                          division.get("shortName") or division.get("name") or "", captured_at,
+                                          (data.get("season") or {}).get("year")))
     if len(rows) < 100:
         raise PlayoffError("ESPN NCAAF standings are incomplete")
     return rows
@@ -154,7 +156,7 @@ def parse_nba_standings(data: dict, captured_at: str, previous: dict[str, int] |
     for conf in data.get("children", []):
         conference = conf.get("abbreviation") or conf.get("name")
         for entry in conf.get("standings", {}).get("entries", []):
-            row = _standing_row(entry, "nba", conference, "", captured_at)
+            row = _standing_row(entry, "nba", conference, "", captured_at, (data.get("season") or {}).get("year"))
             seed = int(row.get("seed") or 99)
             old = previous.get(str(row.get("team_id")))
             row.update({"previous_seed": old, "seed_change": (old - seed) if old else 0,
@@ -253,6 +255,12 @@ def _cfp_payload(rankings: dict, season: int, get) -> dict:
 
 def ncaaf_projection(rows: list[dict], ranking: dict) -> list[dict]:
     by_id = {r["team_id"]: r for r in rows}
+    # ESPN may fall back to the AP poll when CFP rankings are not yet available.
+    # Store the actual poll kind; never label a projected seed as a national rank.
+    poll_type = str(ranking.get("type") or "").lower()
+    poll_id = str(ranking.get("id") or "")
+    rank_source = "CFP" if poll_type == "cfp" or poll_id == "21" else "AP" if poll_type == "ap" or poll_id == "1" else "ESPN poll"
+    rank_published_at = ranking.get("lastUpdated") or ranking.get("date")
     ranked = {}
     for item in ranking.get("ranks", []):
         team = item.get("team", {})
@@ -289,6 +297,7 @@ def ncaaf_projection(rows: list[dict], ranking: dict) -> list[dict]:
         score = (13 - rank) + 2.2 * (win_pct - .75) + .06 * (row["point_diff"] / games) + (1.4 if conf_leader else 0)
         probability = min(.99, max(.01, 1 / (1 + math.exp(-score / 2.1))))
         output.append({**row, "seed": seeds.get(team_id), "rank": None if rank == 99 else rank,
+                       "rank_source": rank_source, "rank_published_at": rank_published_at,
                        "playoff_prob": probability,
                        "picture": "field" if team_id in field else "bubble" if rank <= 18 else "outside",
                        "bid": "AUTO" if team_id in auto else "AT-LARGE" if team_id in field else "",
