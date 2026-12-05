@@ -358,6 +358,10 @@ test('full-game live spread and total are parsed separately with their prices', 
 });
 test('second-half lines are read per team from the live prop bets', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(api.parseSecondHalf(propBets(),'17','8'))),{away:-1.5,home:1.5,total:23.5});
+  const homeOnly = {items:[{type:{name:'2nd Half Spread'},team:teamRef('8'),current:{target:{value:2.5}}}]};
+  const awayOnly = {items:[{type:{name:'2nd Half Spread'},team:teamRef('17'),current:{target:{value:-3}}}]};
+  assert.deepEqual(JSON.parse(JSON.stringify(api.parseSecondHalf(homeOnly,'17','8'))),{away:null,home:2.5,total:null});
+  assert.deepEqual(JSON.parse(JSON.stringify(api.parseSecondHalf(awayOnly,'17','8'))),{away:-3,home:null,total:null});
   assert.equal(api.parseSecondHalf({items:[]},'17','8'),null);
   assert.equal(api.parseSecondHalf({items:[{type:{name:'2nd Half Spread'},team:teamRef('17'),current:{target:{value:null}}}]},'17','8'),null);
 });
@@ -367,7 +371,14 @@ test('the exact pregame ESPN first-half total is read without deriving it from t
     {away:3.5,home:-3.5,total:24.5});
   assert.equal(api.parseFirstHalfTotal({items:[]}),null);
   assert.equal(api.parseFirstHalfTotal({items:[{type:{name:'Team 1st Half Total Points'},current:{target:{value:14.5}}}]}),null);
+  const homeOnly = {items:[{type:{name:'1st Half Spread'},team:teamRef('8'),current:{target:{value:2.5}}}]};
+  assert.deepEqual(JSON.parse(JSON.stringify(api.parseFirstHalf(homeOnly,'17','8'))),{away:null,home:2.5,total:null});
 });
+const assertCapturedHalf = (actual, expected) => {
+  const {captured_at, ...market} = JSON.parse(JSON.stringify(actual));
+  assert.ok(Number.isFinite(Date.parse(captured_at)), 'exact 2H quote has its own capture timestamp');
+  assert.deepEqual(market, expected);
+};
 test('halftime combines pregame 1H total with live 2H lines from ESPN', async () => {
   const raw=event();raw.id='401873065';raw.status.type={state:'in',name:'STATUS_HALFTIME',shortDetail:'Halftime'};
   raw.status.displayClock='0:00';
@@ -376,7 +387,7 @@ test('halftime combines pregame 1H total with live 2H lines from ESPN', async ()
   const result=await api.fetchGames([{...game,espn_event_id:raw.id}],async url=>({ok:true,json:async()=>
     url.includes('/odds/100/propBets')?firstHalfProps():url.includes('/odds/200/propBets')?propBets()
       :url.includes('/odds?')?{items:[pre,live]}:{events:[raw]}}));
-  assert.deepEqual(JSON.parse(JSON.stringify(result.scores[0].second_half)),
+  assertCapturedHalf(result.scores[0].second_half,
     {away:-1.5,home:1.5,total:23.5,first_away:3.5,first_home:-3.5,first_total:24.5});
 });
 test('NBA halftime reads the direct ESPN second-half spread and total', async () => {
@@ -388,7 +399,7 @@ test('NBA halftime reads the direct ESPN second-half spread and total', async ()
   const mock=async url=>{calls.push(url);return {ok:true,json:async()=>url.includes('/propBets')?propBets()
     :url.includes('/odds?')?{items:[live]}:{events:[raw]}};};
   const result=await api.fetchGames([target],mock);
-  assert.deepEqual(JSON.parse(JSON.stringify(result.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
+  assertCapturedHalf(result.scores[0].second_half,{away:-1.5,home:1.5,total:23.5});
   assert.ok(calls.some(x=>x.includes('/sports/basketball/leagues/nba/')));
   assert.equal(result.failed.length,0);
 });
@@ -410,12 +421,12 @@ test('live full-game odds stay attached; second-half props are fetched only at h
     :url.includes('/odds?')?{items:[pre,live]}:url.includes('/summary?')?halfSummary(raw.id,ended):{events:[raw]}};};
   const first=await api.fetchGames([target],mock),second=await api.fetchGames([target],mock);
   assert.deepEqual(JSON.parse(JSON.stringify(first.scores[0].live_odds)),api.parseLiveOdds(live));
-  assert.deepEqual(JSON.parse(JSON.stringify(first.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
-  assert.deepEqual(JSON.parse(JSON.stringify(second.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
+  assertCapturedHalf(first.scores[0].second_half,{away:-1.5,home:1.5,total:23.5});
+  assertCapturedHalf(second.scores[0].second_half,{away:-1.5,home:1.5,total:23.5});
   raw.status.type={state:'in',name:'STATUS_IN_PROGRESS',shortDetail:'14:04 - 3rd'};
   raw.status.period=3;raw.status.displayClock='14:04';
   const resumed=await api.fetchGames([target],mock);
-  assert.deepEqual(JSON.parse(JSON.stringify(resumed.scores[0].second_half)),{away:-1.5,home:1.5,total:23.5});
+  assertCapturedHalf(resumed.scores[0].second_half,{away:-1.5,home:1.5,total:23.5});
   const props=calls.filter(x=>x.includes('/propBets'));
   assert.equal(props.length,1);
   assert.match(props[0],/^https:\/\/sports\.core\.api\.espn\.com\/.*\/odds\/200\/propBets\?.*limit=1000/);

@@ -44,7 +44,7 @@ SECOND_HALF_SCHEMA = (
     "game_id INTEGER PRIMARY KEY, league TEXT NOT NULL, espn_event_id TEXT NOT NULL, captured_at TEXT NOT NULL, "
     "away_score_1h INTEGER NOT NULL, home_score_1h INTEGER NOT NULL, first_spread_away REAL, "
     "first_spread_home REAL, first_total REAL, second_spread_away REAL, second_spread_home REAL, "
-    "second_total REAL, first_source TEXT, second_source TEXT)"
+    "second_total REAL, first_source TEXT, second_source TEXT, second_spread_source TEXT, second_total_source TEXT)"
 )
 HALF_PREGAME_SCHEMA = (
     "CREATE TABLE IF NOT EXISTS half_pregame_lines("
@@ -66,7 +66,7 @@ def _ensure_half_schemas(conn: sqlite3.Connection) -> None:
     conn.execute(SECOND_HALF_SCHEMA)
     conn.execute(HALF_PREGAME_SCHEMA)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(second_half_snapshots)")}
-    for column in ("first_source", "second_source"):
+    for column in ("first_source", "second_source", "second_spread_source", "second_total_source"):
         if column not in columns:
             conn.execute(f"ALTER TABLE second_half_snapshots ADD COLUMN {column} TEXT")
 
@@ -287,10 +287,6 @@ def _half_props(body: dict | None, half: str, away_id: str | None, home_id: str 
                 out["home"] = value
         elif re.fullmatch(fr"{half} half total", name, re.I) and out["total"] is None:
             out["total"] = value
-    if out["away"] is None and out["home"] is not None:
-        out["away"] = -out["home"]
-    if out["home"] is None and out["away"] is not None:
-        out["home"] = -out["away"]
     return out
 
 
@@ -315,7 +311,7 @@ def _halftime_odds(get, league: str, event: dict) -> tuple[dict, dict]:
 
 def _record_line_history(conn: sqlite3.Connection, game_id: int, now: str, second: dict) -> None:
     """Store a halftime 2H line only when it differs from the last one stored for that game and market."""
-    away = second["away"] if second["away"] is not None else (-second["home"] if second["home"] is not None else None)
+    away = second["away"]
     for market, value in (("spread", away), ("total", second["total"])):
         if value is None:
             continue
@@ -343,16 +339,26 @@ def _store_halftime_snapshots(conn: sqlite3.Connection, league: str, scored: dic
         if league == "ncaaf":
             stored_first, stored_source = _stored_first_half(conn, game_id)
             first, first_source = _merge_half(first, stored_first, "ESPN", stored_source or "BetMGM")
-            second, second_source = _merge_half(second, (mgm_second or {}).get(game_id, {}), "ESPN", "BetMGM")
+        mgm = (mgm_second or {}).get(game_id, {})
+        spread_source = ("ESPN" if second.get("away") is not None or second.get("home") is not None else
+                         "BetMGM" if mgm.get("away") is not None or mgm.get("home") is not None else None)
+        total_source = "ESPN" if second.get("total") is not None else "BetMGM" if mgm.get("total") is not None else None
+        # Keep both sides of a spread from the same quote, rather than mixing opposing books' prices.
+        if spread_source == "BetMGM":
+            second["away"], second["home"] = mgm.get("away"), mgm.get("home")
+        if total_source == "BetMGM":
+            second["total"] = mgm.get("total")
+        second_source = " + ".join(dict.fromkeys(x for x in (spread_source, total_source) if x)) or None
         _record_line_history(conn, game_id, now, second)
         values = (game_id, league, event["event_id"], now, away_score, home_score,
                   first["away"], first["home"], first["total"],
-                  second["away"], second["home"], second["total"], first_source, second_source)
+                  second["away"], second["home"], second["total"], first_source, second_source,
+                  spread_source, total_source)
         conn.execute(
             "INSERT INTO second_half_snapshots(game_id, league, espn_event_id, captured_at, away_score_1h, "
             "home_score_1h, first_spread_away, first_spread_home, first_total, second_spread_away, "
-            "second_spread_home, second_total, first_source, second_source) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "second_spread_home, second_total, first_source, second_source, second_spread_source, second_total_source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             # lines are locked at their first sighting (the run that sends the Telegram alert); later halftime
             # polls only fill a line that was still missing, so grading uses the line that was announced
             "ON CONFLICT(game_id) DO UPDATE SET captured_at=excluded.captured_at, "
@@ -360,11 +366,22 @@ def _store_halftime_snapshots(conn: sqlite3.Connection, league: str, scored: dic
             "first_spread_away=COALESCE(second_half_snapshots.first_spread_away, excluded.first_spread_away), "
             "first_spread_home=COALESCE(second_half_snapshots.first_spread_home, excluded.first_spread_home), "
             "first_total=COALESCE(second_half_snapshots.first_total, excluded.first_total), "
-            "second_spread_away=COALESCE(second_half_snapshots.second_spread_away, excluded.second_spread_away), "
-            "second_spread_home=COALESCE(second_half_snapshots.second_spread_home, excluded.second_spread_home), "
+            "second_spread_away=CASE WHEN second_half_snapshots.second_spread_home IS NOT NULL AND "
+            "(second_half_snapshots.second_spread_source IS NULL OR second_half_snapshots.second_spread_source != excluded.second_spread_source) "
+            "THEN second_half_snapshots.second_spread_away ELSE COALESCE(second_half_snapshots.second_spread_away, excluded.second_spread_away) END, "
+            "second_spread_home=CASE WHEN second_half_snapshots.second_spread_away IS NOT NULL AND "
+            "(second_half_snapshots.second_spread_source IS NULL OR second_half_snapshots.second_spread_source != excluded.second_spread_source) "
+            "THEN second_half_snapshots.second_spread_home ELSE COALESCE(second_half_snapshots.second_spread_home, excluded.second_spread_home) END, "
             "second_total=COALESCE(second_half_snapshots.second_total, excluded.second_total), "
             "first_source=COALESCE(second_half_snapshots.first_source, excluded.first_source), "
-            "second_source=COALESCE(second_half_snapshots.second_source, excluded.second_source)", values)
+            "second_source=CASE WHEN second_half_snapshots.second_source IS NULL THEN excluded.second_source "
+            "WHEN excluded.second_source IS NULL OR instr(second_half_snapshots.second_source, excluded.second_source) > 0 "
+            "THEN second_half_snapshots.second_source ELSE second_half_snapshots.second_source || ' + ' || excluded.second_source END, "
+            "second_spread_source=CASE WHEN second_half_snapshots.second_spread_away IS NOT NULL OR "
+            "second_half_snapshots.second_spread_home IS NOT NULL THEN second_half_snapshots.second_spread_source "
+            "ELSE excluded.second_spread_source END, "
+            "second_total_source=CASE WHEN second_half_snapshots.second_total IS NOT NULL "
+            "THEN second_half_snapshots.second_total_source ELSE excluded.second_total_source END", values)
         saved += 1
     return saved
 
@@ -450,7 +467,7 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
         pass
     mgm_second = {}
     halftime_ids = {gid for gid, event in scored.items() if event.get("state") == "in" and event.get("is_halftime") is True}
-    if league == "ncaaf" and halftime_ids:
+    if league in ("nfl", "ncaaf", "nba") and halftime_ids:
         try:
             mgm_games = [games[gid] for gid in halftime_ids if gid in games]
             mgm_second = betmgm.half_lines(get, league, mgm_games, "2nd")
@@ -522,7 +539,8 @@ SCORE_COLS = ["game_id", "away_score", "home_score", "state", "detail", "graded"
 
 SECOND_HALF_COLS = ["game_id", "league", "espn_event_id", "captured_at", "away_score_1h", "home_score_1h",
                     "first_spread_away", "first_spread_home", "first_total", "second_spread_away",
-                    "second_spread_home", "second_total", "first_source", "second_source"]
+                    "second_spread_home", "second_total", "first_source", "second_source",
+                    "second_spread_source", "second_total_source"]
 
 
 def second_half_table(conn: sqlite3.Connection) -> pd.DataFrame:
@@ -534,7 +552,7 @@ def second_half_table(conn: sqlite3.Connection) -> pd.DataFrame:
     rows = [dict(row) for row in conn.execute(
         "SELECT game_id, league, espn_event_id, captured_at, away_score_1h, home_score_1h, first_spread_away, "
         "first_spread_home, first_total, second_spread_away, second_spread_home, second_total, "
-        "first_source, second_source "
+        "first_source, second_source, second_spread_source, second_total_source "
         "FROM second_half_snapshots ORDER BY captured_at DESC, game_id DESC")]
     return pd.DataFrame(rows, columns=SECOND_HALF_COLS)
 

@@ -86,6 +86,7 @@ def _new_strategy_database(tmp_path):
             (12, "nba", "402", STRATEGY_EFFECTIVE_AT, 50, 55, 3.5, -3.5, 104.5, 4.5, -4.5, 109.5,
              "ESPN", "WagerHub"),
         ])
+    conn.execute("UPDATE second_half_snapshots SET second_spread_source='WagerHub',second_total_source='WagerHub'")
     conn.commit()
     return conn
 
@@ -112,7 +113,7 @@ def test_new_strategy_recommends_only_nfl_spread_at_half_unit_and_tracks_everyth
 
 def test_configured_wagerhub_gets_one_poll_cycle_before_espn_fallback_is_committed(tmp_path):
     conn = _new_strategy_database(tmp_path)
-    conn.execute("UPDATE second_half_snapshots SET second_source='ESPN' WHERE game_id=11")
+    conn.execute("UPDATE second_half_snapshots SET second_source='ESPN',second_spread_source='ESPN' WHERE game_id=11")
     conn.execute(live.LINE_HISTORY_SCHEMA)
     conn.execute("INSERT INTO second_half_line_history VALUES (11,'spread',4.5,?)",
                  (STRATEGY_EFFECTIVE_AT,))
@@ -135,7 +136,7 @@ def test_configured_wagerhub_gets_one_poll_cycle_before_espn_fallback_is_committ
 
 def test_wagerhub_line_during_the_grace_window_is_committed_immediately(tmp_path):
     conn = _new_strategy_database(tmp_path)
-    conn.execute("UPDATE second_half_snapshots SET second_source='ESPN' WHERE game_id=11")
+    conn.execute("UPDATE second_half_snapshots SET second_source='ESPN',second_spread_source='ESPN' WHERE game_id=11")
     conn.execute(live.LINE_HISTORY_SCHEMA)
     conn.execute("INSERT INTO second_half_line_history VALUES (11,'spread',4.5,?)",
                  (STRATEGY_EFFECTIVE_AT,))
@@ -144,7 +145,7 @@ def test_wagerhub_line_during_the_grace_window_is_committed_immediately(tmp_path
 
     wagerhub_at = "2026-11-29T05:02:00.000Z"
     conn.execute("UPDATE second_half_snapshots SET captured_at=?,second_spread_away=5.5,"
-                 "second_spread_home=-5.5,second_source='WagerHub' WHERE game_id=11", (wagerhub_at,))
+                 "second_spread_home=-5.5,second_source='WagerHub',second_spread_source='WagerHub' WHERE game_id=11", (wagerhub_at,))
     conn.commit()
     assert sync_second_half_decisions(conn, wagerhub_at, prefer_wagerhub=True) == 1
     saved = conn.execute(

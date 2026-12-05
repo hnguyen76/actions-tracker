@@ -105,6 +105,46 @@
       ? [finite(away[0]) + finite(away[1]), finite(home[0]) + finite(home[1])] : null;
   }
 
+  // Keep the selected score provider (normally WagerHub) while adding a fresh,
+  // exact ESPN halftime market only for the same game and matching score.
+  function withESPNHalftime(game, fresh, now = Date.now()) {
+    if (!game) return game;
+    const quoteFresh = (half) => {
+      const age = now - Date.parse(half && half.captured_at);
+      return Number.isFinite(age) && age >= 0 && age <= 30000;
+    };
+    // Score updates may carry forward an old browser quote. While still at halftime,
+    // do not mistake a newly refreshed clock for a newly refreshed 2H market.
+    let selected = game;
+    if (isHalftime(game) && game.source !== "WagerHub" && game.second_half
+        && game.second_half.implied !== true && !quoteFresh(game.second_half)) {
+      const half = { ...game.second_half };
+      delete half.away; delete half.home; delete half.total;
+      selected = { ...game, second_half: half };
+    }
+    if (!fresh || selected.state !== "live" || fresh.state !== "live"
+        || !Number.isSafeInteger(Number(selected.game_id)) || Number(selected.game_id) <= 0
+        || Number(selected.game_id) !== Number(fresh.game_id) || !isHalftime(fresh)
+        || !fresh.second_half || fresh.second_half.implied === true || !quoteFresh(fresh.second_half)) return selected;
+    const period = finite(selected.situation && selected.situation.period);
+    if ((period !== null && period >= 3) || /\b(?:3rd|4th|third|fourth|overtime|final)\b/i.test(String(selected.detail || ""))) return selected;
+    const age = now - Date.parse(fresh.updated_at);
+    if (!Number.isFinite(age) || age < 0 || age > 30000) return selected;
+    for (const side of ["away", "home"]) {
+      const a = finite(selected[side + "_score"]), b = finite(fresh[side + "_score"]);
+      if (a === null || b === null || a !== b) return selected;
+    }
+    const current = selected.second_half && typeof selected.second_half === "object" ? selected.second_half : {};
+    const combined = { ...fresh.second_half };
+    // Nulls and inferred 2H values must not hide or replace a real ESPN quote.
+    for (const [key, value] of Object.entries(current)) {
+      if (value === null || value === undefined || key === "implied") continue;
+      if (current.implied === true && ["away", "home", "total", "spread_source", "total_source"].includes(key)) continue;
+      combined[key] = value;
+    }
+    return { ...selected, situation: fresh.situation, second_half: combined };
+  }
+
   // Research rule: grade the first half against an exact saved 1H spread/total. The spread backs the same
   // team that lost 1H ATS; the total takes the opposite 1H result, both with an exact 2H line. A raw scoreboard deficit alone never decides the spread play. A 2H line implied from
   // the live full-game market is not a real 2H market (and is not recorded by the tracker), so it gives no pick.
@@ -152,8 +192,16 @@
       // A snapshot is the exact board used by Telegram/history. Never combine its one locked market with an
       // inferred or later browser-only market and then mark the whole object exact: that could manufacture a
       // spread recommendation from a locked total (or a total pick from a locked spread).
-      if (!spreadLocked) { delete merged.away; delete merged.home; }
-      if (!totalLocked) delete merged.total;
+      // Only inferred browser lines are unsafe. A separately quoted ESPN market
+      // can fill the market absent from the phone's exact snapshot.
+      if (merged.implied === true && !spreadLocked) { delete merged.away; delete merged.home; }
+      if (merged.implied === true && !totalLocked) delete merged.total;
+      // Do not manufacture the opposite side or attribute another book's quote
+      // to the locked source when the phone captured only one spread side.
+      if (spreadLocked && !("away" in locked)) delete merged.away;
+      if (spreadLocked && !("home" in locked)) delete merged.home;
+      if (spreadLocked) locked.spread_source = snapshot.second_spread_source || snapshot.second_source || "?";
+      if (totalLocked) locked.total_source = snapshot.second_total_source || snapshot.second_source || "?";
       locked.implied = false;
     }
     return { ...game, second_half: { ...merged, ...locked } };
@@ -219,5 +267,5 @@
 
   root.ActionsSecondHalf = { DEFAULT_STRATEGY, activeStrategy, strategyAllows, isRecommendation, signalState, filterPlays,
     firstResultLabel,
-    isHalftime, firstHalfScore, decide, withLockedLines, minutesLeft, winChance };
+    isHalftime, firstHalfScore, withESPNHalftime, decide, withLockedLines, minutesLeft, winChance };
 })(globalThis);
