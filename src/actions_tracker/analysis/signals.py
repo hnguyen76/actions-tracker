@@ -10,6 +10,7 @@ These are descriptive aids, not tested rules.
 """
 
 import json
+import math
 
 import pandas as pd
 
@@ -54,6 +55,48 @@ def _fmt(x) -> str:
 
 def _num(x) -> str:
     return f"{x:g}".replace(".", ",")
+
+
+def expert_pick_totals(picks: pd.DataFrame, units: pd.DataFrame, as_of: str) -> dict:
+    """Summarize recorded pregame tickets; separate from distinct-expert consensus votes."""
+    if picks is None or picks.empty:
+        return {}
+    created = pd.to_datetime(picks["created_at"], utc=True, errors="coerce")
+    starts = pd.to_datetime(picks["start_time"], utc=True, errors="coerce")
+    cutoff = pd.to_datetime(as_of, utc=True, errors="coerce")
+    if pd.isna(cutoff):
+        return {}
+    p = picks[created.notna() & starts.notna() & (created <= starts) & (created <= cutoff)]
+    p = p.drop_duplicates("pick_id").merge(units, on="pick_id", how="left")
+    totals = {}
+    for (gid, market, side), part in p.groupby(["game_id", "market", "pick_side"]):
+        values = pd.to_numeric(part["pick_units"], errors="coerce")
+        values = values[values.map(lambda v: pd.notna(v) and math.isfinite(v) and v >= 0)]
+        totals[(int(gid), market, side)] = {
+            "count": len(part), "units": round(float(values.sum()), 2) if len(values) else None,
+            "missing": len(part) - len(values),
+        }
+    return totals
+
+
+def _pick_units_signal(gid: int, market: str, game, totals: dict):
+    sides = ("over", "under") if market == "total" else ("away", "home")
+    a, b = (totals.get((gid, market, side), {"count": 0, "units": 0.0, "missing": 0}) for side in sides)
+    if not (a["count"] or b["count"]):
+        return None
+    labels = ("Over", "Under") if market == "total" else tuple(
+        str(getattr(game, f"{s}_abbr", None) or s.upper()) if game is not None else s.upper() for s in sides
+    )
+
+    def description(label, data):
+        unit = "chưa có unit" if data["units"] is None else f"{_num(data['units'])}u"
+        missing = f" (thiếu {data['missing']} unit)" if data["missing"] else ""
+        return f"{label} {data['count']} pick · {unit}{missing}"
+
+    text = f"Expert: {description(labels[0], a)} | {description(labels[1], b)}"
+    return _signal("⚪", text, "expert_pick_units", a_label=labels[0], b_label=labels[1],
+                   a_count=a["count"], b_count=b["count"], a_units=a["units"], b_units=b["units"],
+                   a_missing=a["missing"], b_missing=b["missing"])
 
 
 def _fc_side(f) -> str | None:
@@ -398,7 +441,8 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             history_plays: pd.DataFrame | None = None, playoff: pd.DataFrame | None = None,
             expert_form_history: pd.DataFrame | None = None,
             consensus_history: pd.DataFrame | None = None,
-            trend_radar_history: pd.DataFrame | None = None) -> pd.DataFrame:
+            trend_radar_history: pd.DataFrame | None = None,
+            pick_totals: dict | None = None) -> pd.DataFrame:
     if decisions is None or decisions.empty:
         return pd.DataFrame(columns=SIGNAL_COLS)
     g_by = {int(r.id): r for r in games.itertuples()} if len(games) else {}
@@ -418,6 +462,9 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             continue
         game = g_by.get(gid)
         out = []
+        unit_signal = _pick_units_signal(gid, market, game, pick_totals or {})
+        if unit_signal:
+            out.append(unit_signal)
         play = method.get((gid, market))
         consensus_signal = _green_consensus_signal(play, consensus_history)
         if consensus_signal:
