@@ -175,7 +175,8 @@ def test_live_command_updates_scores_without_lines_and_rebuilds_site(tmp_path):
     urls = []
     assert live_scores(tmp_path / "a.db", tmp_path / "site", ["ncaaf", "nfl"], NOW,
                        get=lambda url, **k: urls.append(url) or _R()) == 0
-    assert len(urls) == 1 and (tmp_path / "site" / "index.html").exists()    # only the league with a game on
+    assert len(urls) == 2 and all("college-football" in url for url in urls)
+    assert (tmp_path / "site" / "index.html").exists()  # scoreboard + rankings only for league with a game
     c = db.connect(tmp_path / "a.db")
     assert c.execute("SELECT count(*) FROM closing_lines").fetchone()[0] == 0  # no lines in the light run
     assert c.execute("SELECT state FROM live_scores WHERE game_id = 1").fetchone()[0] == "in"

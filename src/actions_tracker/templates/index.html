@@ -298,6 +298,7 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .signals { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .signals .sig { display: flex; gap: 6px; align-items: baseline; line-height: 1.35; }
 .signals .sig-dot { flex: none; font-size: 11px; }
+.signals .sig > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .signals .sig.info { color: var(--ink-2); }
 .signals .sig.key-player { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--loss) 34%, var(--border));
   border-radius: 9px; background: color-mix(in srgb, var(--loss) 9%, var(--surface-2)); font-weight: 750; }
@@ -1857,10 +1858,36 @@ const DATA = /*__DATA__*/null;
     try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null; }
     catch (_) { return null; }
   };
+  const PLAYER_RANK_CATEGORY = Object.freeze({
+    passingYards: "Passing yards", passingTouchdowns: "Passing TD",
+    rushingYards: "Rushing yards", rushingTouchdowns: "Rushing TD",
+    receivingYards: "Receiving yards", receivingTouchdowns: "Receiving TD",
+    totalTackles: "Tackles", sacks: "Sacks", interceptions: "Interceptions",
+    pointsPerGame: "Points mỗi trận", assistsPerGame: "Assists mỗi trận",
+    reboundsPerGame: "Rebounds mỗi trận", stealsPerGame: "Steals mỗi trận",
+    blocksPerGame: "Blocks mỗi trận", "3PointsMadePerGame": "3 điểm thành công mỗi trận",
+  });
   function signalText(signal) {
     const fallback = tr(signal && signal.text || ""), kind = signal && signal.signal_kind;
     const args = signalArgs(signal && signal.signal_args);
     if (!kind || !args) return fallback;
+    if (kind === "player_rankings") {
+      const items = Array.isArray(args.items) ? args.items : [];
+      const lines = items.filter((item) => item && item.team && item.player && item.rank != null
+        && PLAYER_RANK_CATEGORY[item.category_key] && item.value != null).map((item) => {
+        const date = item.captured_at ? new Date(item.captured_at) : null;
+        const updated = date && !isNaN(date) ? date.toLocaleString(localeTag(), {
+          year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+          timeZone: "America/New_York",
+        }) + " ET" : tr("Không rõ thời gian cập nhật");
+        return tr("{team} · {player} · #{rank} {category}: {value} · mùa {season} · cập nhật {updated}", {
+          team: item.team, player: item.player, rank: item.rank,
+          category: tr(PLAYER_RANK_CATEGORY[item.category_key]), value: item.value,
+          season: item.season || "–", updated,
+        });
+      });
+      return lines.length ? tr("ESPN · Top 10 toàn giải theo chỉ số: {players}", { players: lines.join("; ") }) : fallback;
+    }
     if (kind === "expert_pick_units") {
       const sideText = (prefix) => {
         const label = tr(args[`${prefix}_label`]);
@@ -1912,6 +1939,34 @@ const DATA = /*__DATA__*/null;
     } else if (kind === "public_money") values.label = tr(args.label);
     return tr(template, values);
   }
+  function teamRankingSignalText(rows) {
+    if (!Array.isArray(rows) || !rows.length) return "";
+    const items = rows.filter((row) => row && row.abbr).map((row) => {
+      const rankType = row.rank_type === "conference_seed"
+        ? tr("Hạt giống {conference}", { conference: row.conference || "–" })
+        : ({ CFP: "CFP", AP: "AP", "ESPN poll": "ESPN poll" }[row.rank_type] || tr("Xếp hạng"));
+      const rank = Number(row.rank);
+      const value = row.rank !== null && row.rank !== undefined && Number.isFinite(rank) && rank > 0
+        ? `#${rank}` : tr("chưa có hạng");
+      const date = row.captured_at ? new Date(row.captured_at) : null;
+      const updated = date && !isNaN(date) ? date.toLocaleString(localeTag(), {
+        year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+        timeZone: "America/New_York",
+      }) + " ET" : tr("Không rõ thời gian cập nhật");
+      const publishedDate = row.rank_published_at ? new Date(row.rank_published_at) : null;
+      const published = publishedDate && !isNaN(publishedDate)
+        ? tr(" · công bố {published}", { published: publishedDate.toLocaleString(localeTag(), {
+          year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+          timeZone: "America/New_York",
+        }) + " ET" }) : "";
+      const stale = row.is_stale === true || row.is_stale === 1 ? tr(" · dữ liệu cũ") : "";
+      return tr("{team} · {rank_type} {rank}{record}{published} · đã tải lúc {updated}{stale}", {
+        team: row.abbr, rank_type: rankType, rank: value,
+        record: row.record ? ` · ${row.record}` : "", published, updated, stale,
+      });
+    });
+    return items.length ? tr("Xếp hạng đội · {teams}", { teams: items.join(" | ") }) : "";
+  }
   function signalsCell(r) {
     if (!signalMap) {
       signalMap = new Map();
@@ -1922,9 +1977,12 @@ const DATA = /*__DATA__*/null;
       }
     }
     const list = (signalMap.get(`${r.game_id}|${r.market}|${r.bet_side}`) || []).slice().sort((a, b) => a.order - b.order);
-    if (!list.length) return el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
-    return el("ul", { class: "signals" }, ...list.map((x) => el("li", { class: "sig " + ({ "🟢": "good", "🔴": "bad" }[x.tone] || "info") + (x.highlight ? " key-player" : "") },
-      el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) }))));
+    const teamRanking = teamRankingSignalText(T("Team_Rankings").filter((row) => Number(row.game_id) === Number(r.game_id)));
+    if (!list.length && !teamRanking) return el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
+    const rows = list.map((x) => el("li", { class: "sig " + ({ "🟢": "good", "🔴": "bad" }[x.tone] || "info") + (x.highlight ? " key-player" : "") },
+      el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) })));
+    if (teamRanking) rows.push(el("li", { class: "sig info" }, el("span", { class: "sig-dot", text: "⚪" }), el("span", { text: teamRanking })));
+    return el("ul", { class: "signals" }, ...rows);
   }
 
   // game-time weather and a rough read of what it means for the side the user bets

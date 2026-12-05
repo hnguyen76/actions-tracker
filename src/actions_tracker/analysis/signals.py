@@ -442,7 +442,7 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             expert_form_history: pd.DataFrame | None = None,
             consensus_history: pd.DataFrame | None = None,
             trend_radar_history: pd.DataFrame | None = None,
-            pick_totals: dict | None = None) -> pd.DataFrame:
+            pick_totals: dict | None = None, player_rankings: dict | None = None) -> pd.DataFrame:
     if decisions is None or decisions.empty:
         return pd.DataFrame(columns=SIGNAL_COLS)
     g_by = {int(r.id): r for r in games.itertuples()} if len(games) else {}
@@ -465,6 +465,9 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
         unit_signal = _pick_units_signal(gid, market, game, pick_totals or {})
         if unit_signal:
             out.append(unit_signal)
+        player_items = (player_rankings or {}).get(gid, [])
+        if player_items:
+            out.append(_signal("⚪", "ESPN · Top 10 cầu thủ theo chỉ số mùa giải", "player_rankings", items=player_items))
         play = method.get((gid, market))
         consensus_signal = _green_consensus_signal(play, consensus_history)
         if consensus_signal:

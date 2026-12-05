@@ -473,6 +473,11 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
     conn.executemany("UPDATE games SET status = 'complete', home_score = ?, away_score = ? "
                      "WHERE id = ? AND (status IS NULL OR status != 'complete')", finals)
     conn.commit()
+    try:  # Score writes complete before this optional, rate-limited enrichment.
+        from actions_tracker.player_rankings import collect_player_rankings
+        collect_player_rankings(conn, league, now, get=get)
+    except Exception:  # noqa: BLE001 - ranking failure never prevents scores
+        pass
     counts.update(lines=sum(1 for e in priced.values() if e["lines"]),
                   live=sum(1 for r in rows if r[3] == "in"), final=len(finals))
     return counts

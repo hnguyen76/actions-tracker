@@ -157,14 +157,19 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     ctx, opening = context_tables(conn)
     current = pd.read_sql_query("SELECT game_id, market, side, line FROM closing_lines", conn)
     public = pd.read_sql_query("SELECT game_id, market, side, tickets_pct, money_pct FROM public_splits", conn)
-    games = pd.read_sql_query("SELECT id, league, start_time, home_abbr, away_abbr, home_name, away_name FROM games", conn)
+    games = pd.read_sql_query("SELECT id, league, season, start_time, home_abbr, away_abbr, home_name, away_name FROM games", conn)
+    from actions_tracker.analysis.team_rankings import team_rankings
+    tables["Team_Rankings"] = team_rankings(games, tables, now)
     tables["Pregame_Playoff"] = pregame_playoff_table(games, tables)
     signal_inputs = include_live_decisions(tables["Decisions"], tables["In_Play"])
     pick_units = pd.read_sql_query("SELECT id AS pick_id, units AS pick_units FROM picks", conn)
+    from actions_tracker.player_rankings import ranking_signals
+    signal_game_ids = set(pd.to_numeric(signal_inputs["game_id"], errors="coerce").dropna().astype(int)) if not signal_inputs.empty else set()
+    player_ranks = ranking_signals(conn, games[games["id"].isin(signal_game_ids)], now)
     tables["Signals"] = signals(signal_inputs, games, current, opening, ctx, public,
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
-                                tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now))
+                                tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now), player_ranks)
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     return tables
