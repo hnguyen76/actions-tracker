@@ -199,15 +199,11 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
         home_rows = [row for row in spread if belongs(row, home_names)]
         away = _number((_best(away_rows) or {}).get("line"))
         home = _number((_best(home_rows) or {}).get("line"))
-        if away is None and home is not None:
-            away = -home
-        if home is None and away is not None:
-            home = -away
         if away is not None and home is not None and abs(away + home) > 0.001:
             away = home = None
         total_rows = [row for row in rows if row.get("market") == "total" and _number(row.get("line")) is not None]
         total = _number((_best(total_rows) or {}).get("line"))
-        if away is None and total is None:
+        if away is None and home is None and total is None:
             continue
         # A collector may run every few seconds against the same private snapshot. Record only a genuine
         # numeric move; a repeated timestamp/line must never become a false Telegram line-change alert.
@@ -223,7 +219,7 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
         # Legacy rows had one source label shared by both markets, and decisions copied that same ambiguous
         # label. Do not infer per-market locks from either one: the next fresh exact WagerHub quote establishes
         # the first reliable lock for each market.
-        first_spread = away is not None and "spread" not in locked
+        first_spread = (away is not None or home is not None) and "spread" not in locked
         first_total = total is not None and "total" not in locked
         use_away, use_home = (away, home) if first_spread else (None, None)
         use_total = total if first_total else None
@@ -246,10 +242,13 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
             source = f"WagerHub + {fallback or 'ESPN'}" if retained_fallback else "WagerHub"
             conn.execute(
                 "UPDATE second_half_snapshots SET captured_at=?,"
-                "second_spread_away=COALESCE(?,second_spread_away),"
-                "second_spread_home=COALESCE(?,second_spread_home),"
-                "second_total=COALESCE(?,second_total),second_source=? WHERE game_id=?",
-                (now, use_away, use_home, use_total, source, game_id))
+                "second_spread_away=CASE WHEN ? THEN ? ELSE second_spread_away END,"
+                "second_spread_home=CASE WHEN ? THEN ? ELSE second_spread_home END,"
+                "second_total=COALESCE(?,second_total),second_source=?,"
+                "second_spread_source=CASE WHEN ? IS NOT NULL OR ? IS NOT NULL THEN 'WagerHub' ELSE second_spread_source END,"
+                "second_total_source=CASE WHEN ? IS NOT NULL THEN 'WagerHub' ELSE second_total_source END "
+                "WHERE game_id=?",
+                (now, first_spread, use_away, first_spread, use_home, use_total, source, use_away, use_home, use_total, game_id))
 
             # Replace only provisional fallback decisions. If Telegram already announced a market, changing
             # it would silently rewrite the line the owner may have actually bet. Failed/disabled alerts leave
@@ -258,7 +257,7 @@ def apply_period_lines(conn: sqlite3.Connection, root: Path, now: str) -> dict:
             if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='second_half_alerts'").fetchone():
                 alerted = {str(row[0]) for row in conn.execute(
                     "SELECT market FROM second_half_alerts WHERE game_id=?", (game_id,))}
-            if first_spread and use_away is not None and "spread" not in alerted:
+            if first_spread and "spread" not in alerted:
                 decision = conn.execute(
                     "SELECT pick_side FROM second_half_decisions WHERE game_id=? AND market='spread'",
                     (game_id,)).fetchone()

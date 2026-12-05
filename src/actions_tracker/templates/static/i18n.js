@@ -525,6 +525,7 @@
     "Expert cùng bên bạn: {count} người · {hot} đang lời, {cold} đang lỗ (30 ngày)": ["Experts on your side: {count} · {hot} profitable, {cold} losing (30 days)", "与你同边的专家：{count} 人 · {hot} 人盈利，{cold} 人亏损（30 天）", "Expertos de tu lado: {count} · {hot} con ganancias, {cold} con pérdidas (30 días)", "आपकी साइड के विशेषज्ञ: {count} · {hot} लाभ में, {cold} घाटे में (30 दिन)", "내 쪽 전문가: {count}명 · {hot}명 수익, {cold}명 손실(30일)"],
     "Expert · {a} | {b}": ["Experts · {a} | {b}", "专家 · {a} | {b}", "Expertos · {a} | {b}", "विशेषज्ञ · {a} | {b}", "전문가 · {a} | {b}"],
     "{side}: {count} pick · {units}": ["{side}: {count} picks · {units}", "{side}：{count} 个投注 · {units}", "{side}: {count} picks · {units}", "{side}: {count} पिक्स · {units}", "{side}: {count}개 픽 · {units}"],
+    "{side}: {count} pick ({pick_pct}) · {units}": ["{side}: {count} picks ({pick_pct}) · {units}", "{side}：{count} 个投注（{pick_pct}）· {units}", "{side}: {count} picks ({pick_pct}) · {units}", "{side}: {count} पिक्स ({pick_pct}) · {units}", "{side}: {count}개 픽 ({pick_pct}) · {units}"],
     "{units} ({missing} pick thiếu unit)": ["{units} ({missing} picks missing units)", "{units}（{missing} 个投注缺少单位）", "{units} ({missing} picks sin unidades)", "{units} ({missing} पिक्स में यूनिट नहीं)", "{units} ({missing}개 픽의 유닛 누락)"],
     "chưa có unit": ["units unavailable", "暂无单位数据", "unidades no disponibles", "यूनिट उपलब्ध नहीं", "유닛 정보 없음"],
     "Sân trung lập": ["Neutral", "中立场地", "Sede neutral", "तटस्थ मैदान", "중립 경기장"],

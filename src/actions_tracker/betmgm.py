@@ -1,7 +1,7 @@
-"""BetMGM's public sportsbook feed for exact NCAAF first/second-half markets.
+"""BetMGM's public sportsbook feed for exact football and NBA half markets.
 
 This is the same unauthenticated read feed used by BetMGM's public Illinois site.  ESPN remains the
-score/clock source; BetMGM is only a fallback for half markets that ESPN does not publish for NCAAF.
+score/clock source; BetMGM is only a fallback for half markets that ESPN does not publish for supported leagues.
 Failures deliberately return no data so a sportsbook outage can never stop score collection.
 """
 
@@ -20,7 +20,7 @@ from actions_tracker.matching import normalize
 _HOST = "https://www.il.betmgm.com/cds-api/bettingoffer"
 # Public site identifier used by BetMGM's browser client; it is not a user/account credential.
 _PUBLIC_SITE_ID = "e88aa018-e9ac-41dd-b3af-f33829d14279"
-_LEAGUE = {"ncaaf": (11, 211)}
+_LEAGUE = {"ncaaf": (11, 211), "nfl": (11, 35), "nba": (7, 6004)}
 HEADERS = {"User-Agent": "Mozilla/5.0 (Linux; Android 13) actions-tracker/1.0", "Accept": "application/json"}
 
 
@@ -158,16 +158,12 @@ def parse_half_markets(fixture: dict | None, half: str) -> dict:
     total = _main(markets, fr"{half}\s+half\s*(?:[-:]\s*)?totals?")
     if spread:
         options = [option for option in spread.get("options", []) if option.get("status") == "Visible"]
-        if len(options) >= 2:
+        if options:
             out["away"], out["home"] = _spread_sides(fixture or {}, options)
     if total:
         options = [option for option in total.get("options", []) if option.get("status") == "Visible"]
         if options:
             out["total"] = _value(options[0])
-    if out["away"] is None and out["home"] is not None:
-        out["away"] = -out["home"]
-    if out["home"] is None and out["away"] is not None:
-        out["home"] = -out["away"]
     return out
 
 

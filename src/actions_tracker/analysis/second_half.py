@@ -99,8 +99,15 @@ def _candidates(snapshot: dict, game: dict) -> list[dict]:
     home = game.get("home_abbr") or game.get("home_name") or "HOME"
     away_1h, home_1h = int(snapshot["away_score_1h"]), int(snapshot["home_score_1h"])
     common = {"game_id": int(snapshot["game_id"]), "away_score_1h": away_1h, "home_score_1h": home_1h,
-              "first_source": snapshot.get("first_source") or "ESPN",
-              "second_source": snapshot.get("second_source") or "ESPN"}
+              "first_source": snapshot.get("first_source") or "ESPN"}
+
+    def market_source(market):
+        specific = snapshot.get(f"second_{market}_source")
+        if specific and pd.notna(specific):
+            return specific
+        # A historic shared label naming multiple providers cannot identify which priced this market.
+        shared = snapshot.get("second_source")
+        return shared if shared in ("ESPN", "BetMGM") else "Không rõ nguồn"
     rows = []
     first_away, first_home = snapshot.get("first_spread_away"), snapshot.get("first_spread_home")
     if pd.notna(first_away) and pd.notna(first_home):
@@ -110,7 +117,7 @@ def _candidates(snapshot: dict, game: dict) -> list[dict]:
             line = snapshot.get(f"second_spread_{side}")
             if pd.notna(line):
                 team = away if side == "away" else home
-                rows.append(common | {"market": "spread", "pick_side": side, "pick": team,
+                rows.append(common | {"market": "spread", "second_source": market_source("spread"), "pick_side": side, "pick": team,
                                       "line": float(line),
                                       "first_line": float(first_away if side == "away" else first_home),
                                       "first_result": f"{team} thua ATS"})
@@ -120,7 +127,7 @@ def _candidates(snapshot: dict, game: dict) -> list[dict]:
         if points != float(first_total):
             first_result = "under" if points < float(first_total) else "over"
             side = "over" if first_result == "under" else "under"
-            rows.append(common | {"market": "total", "pick_side": side, "pick": side.title(),
+            rows.append(common | {"market": "total", "second_source": market_source("total"), "pick_side": side, "pick": side.title(),
                                   "line": float(second_total), "first_line": float(first_total),
                                   "first_result": f"1H {first_result.title()}"})
     return rows
@@ -255,7 +262,7 @@ def second_half_plays(conn: sqlite3.Connection) -> pd.DataFrame:
                      "units": _units(result, result_stake),
                      "captured_at": decision["decided_at"], "decided_at": decision["decided_at"],
                      "first_source": decision.get("first_source") or "ESPN",
-                     "second_source": decision.get("second_source") or "ESPN",
+                     "second_source": decision.get("second_source") or "Không rõ nguồn",
                      "strategy_id": decision["strategy_id"], "action": decision["action"],
                      "stake_u": float(decision["stake_u"]), "recommended": decision["action"] == "bet"})
     return pd.DataFrame(rows, columns=PLAY_COLS).sort_values(

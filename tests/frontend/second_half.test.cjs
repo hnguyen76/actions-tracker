@@ -196,7 +196,7 @@ test('at halftime the lines the phone locked (and sent on Telegram) win over the
     first_spread_away: 5.5, first_spread_home: -5.5, first_total: 101.5 };
   const locked = api.withLockedLines(game, snapshot);
   assert.deepEqual(JSON.parse(JSON.stringify(locked.second_half)), { away: 3.5, home: -3.5,
-    first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: false });
+    first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: false, spread_source: '?' });
   assert.equal(api.decide(locked).spread.line, 3.5);
   assert.equal(api.decide(locked).total, null);                           // inferred/unlocked total stays off
   assert.equal(api.withLockedLines(game, null), game);                        // nothing locked yet: unchanged
@@ -209,8 +209,58 @@ test('a locked total cannot promote an inferred browser spread into a real recom
     first_spread_away: 5.5, first_spread_home: -5.5, first_total: 101.5 };
   const locked = api.withLockedLines(game, snapshot);
   assert.deepEqual(JSON.parse(JSON.stringify(locked.second_half)), { total: 109.5,
-    first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: false });
+    first_away: 5.5, first_home: -5.5, first_total: 101.5, implied: false, total_source: '?' });
   const decision = api.decide(locked);
   assert.equal(decision.spread, null);
   assert.deepEqual(JSON.parse(JSON.stringify(decision.total)), { side: 'over', line: 109.5 });
+});
+
+test('exact ESPN 2H market fills only the missing market while preserving the locked book line', () => {
+  const game = halftime({second_half: {away: 4.5, home: -4.5, total: 111.5,
+    first_away: 5.5, first_home: -5.5, first_total: 101.5}});
+  const snapshot = {second_spread_away: 3.5, second_spread_home: -3.5, second_total: null,
+    second_source: 'WagerHub', first_spread_away: 5.5, first_spread_home: -5.5, first_total: 101.5};
+  const result = api.withLockedLines(game, snapshot);
+  assert.equal(result.second_half.away, 3.5);
+  assert.equal(result.second_half.home, -3.5);
+  assert.equal(result.second_half.total, 111.5);
+  assert.equal(result.second_half.spread_source, 'WagerHub');
+  assert.equal(result.second_half.total_source, undefined);
+  assert.equal(api.decide(result).total.line, 111.5);
+  const awayOnly = api.withLockedLines(game, {...snapshot, second_spread_home: null});
+  assert.equal(awayOnly.second_half.away, 3.5);
+  assert.equal(awayOnly.second_half.home, undefined);
+  const homeOnly = api.withLockedLines(game, {...snapshot, second_spread_away: null});
+  assert.equal(homeOnly.second_half.home, -3.5);
+  assert.equal(homeOnly.second_half.away, undefined);
+});
+
+test('fresh matched ESPN halftime lines augment WagerHub without replacing score or exact market', () => {
+  const now = Date.parse('2026-12-05T18:40:00Z');
+  const score = {game_id: 42, state: 'live', detail: 'Live', source: 'WagerHub', away_score: 17, home_score: 21,
+    second_half: {away: null, home: null, total: 23, total_source: 'WagerHub'}};
+  const espn = {game_id: 42, state: 'live', away_score: 17, home_score: 21, updated_at: '2026-12-05T18:39:55Z',
+    situation: {is_halftime: true, period: 2}, second_half: {away: 3, home: -3, total: 24, first_total: 28,
+      captured_at: '2026-12-05T18:39:55Z'}};
+  const result = api.withESPNHalftime(score, espn, now);
+  assert.equal(result.source, 'WagerHub');
+  assert.equal(result.away_score, 17);
+  assert.equal(result.second_half.away, 3);
+  assert.equal(result.second_half.total, 23);
+  assert.equal(result.second_half.total_source, 'WagerHub');
+  assert.equal(api.withESPNHalftime(score, {...espn, home_score: 24}, now), score);
+  assert.equal(api.withESPNHalftime(score, {...espn, game_id: 43}, now), score);
+  assert.equal(api.withESPNHalftime(score, {...espn, updated_at: '2026-12-05T18:39:00Z'}, now), score);
+  assert.equal(api.withESPNHalftime(score, {...espn, second_half: {...espn.second_half,
+    captured_at: '2026-12-05T18:39:00Z'}}, now), score);
+  assert.equal(api.withESPNHalftime(score, {...espn, second_half: {away: 3, implied: true}}, now), score);
+  assert.equal(api.withESPNHalftime({...score, detail: '3rd Quarter'}, espn, now).detail, '3rd Quarter');
+  const impliedOld = api.withESPNHalftime({...score, second_half: {away: 9, total: 99, implied: true}}, espn, now);
+  assert.equal(impliedOld.second_half.away, 3);
+  assert.equal(impliedOld.second_half.total, 24);
+  assert.notEqual(impliedOld.second_half.implied, true);
+  const staleScore = {...espn, second_half: {...espn.second_half, captured_at: '2026-12-05T18:39:00Z'}};
+  assert.equal(api.withESPNHalftime(staleScore, staleScore, now).second_half.away, undefined);
+  const started = {...staleScore, detail:'3rd Quarter', situation:{period:3, clock:'13:00'}};
+  assert.equal(api.withESPNHalftime(started, started, now).second_half.away, 3);
 });

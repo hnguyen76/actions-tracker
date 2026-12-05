@@ -110,19 +110,48 @@ test('pick and unit signal shows both sides and discloses unavailable units acro
     b_label: 'MIA', b_count: 4, b_units: 3.09, b_missing: 1,
   }) };
   i18n.setLocale('en');
-  assert.match(render(signal), /WF: 12 picks · 14\.37u/);
-  assert.match(render(signal), /MIA: 4 picks · 3\.09u \(1 picks missing units\)/);
+  assert.match(render(signal), /WF: 12 picks \(75\.0%\) · 14\.37u/);
+  assert.match(render(signal), /MIA: 4 picks \(25\.0%\) · 3\.09u \(1 picks missing units\)/);
+  assert.doesNotMatch(render(signal), /u \(\d+(?:\.\d+)?%\)/, 'missing units on either side prevent unit percentages');
   const missing = { signal_kind: 'expert_pick_units', signal_args: {
     a_label: 'Over', a_count: 1, a_units: null, a_missing: 1,
     b_label: 'Under', b_count: 0, b_units: 0, b_missing: 0,
   } };
-  assert.match(render(missing), /Over: 1 picks · units unavailable/);
-  assert.match(render(missing), /Under: 0 picks · 0\.00u/);
+  assert.match(render(missing), /Over: 1 picks \(100\.0%\) · units unavailable/);
+  assert.match(render(missing), /Under: 0 picks \(0\.0%\) · 0\.00u/);
   for (const locale of i18n.LOCALES) {
     i18n.setLocale(locale);
     const result = render(signal);
     assert.ok(result.includes('WF') && result.includes('MIA'), locale);
     assert.doesNotMatch(result, /\{\w+\}/, locale);
+  }
+});
+
+test('pick and unit percentages use separate totals, and zero totals are never divided', () => {
+  const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
+  const i18n = createI18n({}); i18n.setLocale('en');
+  const render = vm.runInNewContext(`${block}\n signalText`, {
+    tr: (value, vars) => i18n.text(value, vars), localeTag: () => i18n.localeTag(),
+  });
+  const signal = {signal_kind: 'expert_pick_units', signal_args: {
+    a_label: 'TEX', a_count: 3, a_units: 4.40, a_missing: 0,
+    b_label: 'UGA', b_count: 8, b_units: 10.79, b_missing: 0,
+  }};
+  assert.match(render(signal), /TEX: 3 picks \(27\.3%\) · 4\.40u \(29\.0%\)/);
+  assert.match(render(signal), /UGA: 8 picks \(72\.7%\) · 10\.79u \(71\.0%\)/);
+  const empty = {signal_kind: 'expert_pick_units', signal_args: {
+    a_label: 'TEX', a_count: 0, a_units: 0, a_missing: 0,
+    b_label: 'UGA', b_count: 0, b_units: 0, b_missing: 0,
+  }};
+  assert.doesNotMatch(render(empty), /NaN|Infinity|%/);
+  const zeroUnits = {signal_kind: 'expert_pick_units', signal_args: {...signal.signal_args, a_units: 0, b_units: 0}};
+  assert.match(render(zeroUnits), /3 picks \(27\.3%\) · 0\.00u/);
+  assert.doesNotMatch(render(zeroUnits), /u \(\d+(?:\.\d+)?%\)/);
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const value = render(signal);
+    assert.equal((value.match(/%/g) || []).length, 4, locale);
+    assert.doesNotMatch(value, /\{\w+\}|NaN|Infinity/, locale);
   }
 });
 

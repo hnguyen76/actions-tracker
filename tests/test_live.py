@@ -560,6 +560,59 @@ def test_ncaaf_uses_saved_betmgm_1h_and_exact_betmgm_2h_when_espn_has_no_props(t
     assert (row["first_source"], row["second_source"]) == ("BetMGM", "BetMGM")
 
 
+def test_nfl_and_nba_use_exact_betmgm_halftime_fallback_without_overwriting_prior_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(live, "_halftime_odds", lambda *args: (
+        {"away": None, "home": None, "total": None}, {"away": None, "home": None, "total": None}))
+    calls = []
+
+    def halves(get, league, games, half):
+        calls.append((league, [game["id"] for game in games], half))
+        return {1: {"away": 3.5, "home": -3.5, "total": 24.5}}
+
+    monkeypatch.setattr(live.betmgm, "half_lines", halves)
+    for league in ("nfl", "nba"):
+        (tmp_path / league).mkdir()
+        c = _db(tmp_path / league)
+        c.execute("UPDATE games SET league=? WHERE id=1", (league,))
+        c.commit()
+
+        class R:
+            status_code = 200
+
+            def json(self):
+                return _halftime_board()
+
+        counts = live.collect_espn(c, league, NOW, get=lambda *args, **kwargs: R(), lines=False)
+        saved = dict(c.execute("SELECT * FROM second_half_snapshots WHERE game_id=1").fetchone())
+        assert counts["halftime_saved"] == 1
+        assert (saved["second_spread_away"], saved["second_spread_home"], saved["second_total"],
+                saved["second_source"]) == (3.5, -3.5, 24.5, "BetMGM")
+        assert (saved["second_spread_source"], saved["second_total_source"]) == ("BetMGM", "BetMGM")
+
+        # Subsequent fallback polls cannot change a locked/previously observed market.
+        live._store_halftime_snapshots(c, league, {1: {"event_id": "1", "state": "in", "is_halftime": True,
+                                                       "away_score": 10, "home_score": 14}}, {1}, NOW,
+                                      lambda *args, **kwargs: R(),
+                                      mgm_second={1: {"away": 5.5, "home": -5.5, "total": 26.5}})
+        saved = dict(c.execute("SELECT * FROM second_half_snapshots WHERE game_id=1").fetchone())
+        assert (saved["second_spread_away"], saved["second_total"]) == (3.5, 24.5)
+        c.close()
+    assert calls == [("nfl", [1], "2nd"), ("nba", [1], "2nd")]
+
+
+def test_second_half_fills_only_missing_market_from_betmgm(tmp_path, monkeypatch):
+    c = _db(tmp_path)
+    monkeypatch.setattr(live, "_halftime_odds", lambda *args: (
+        {"away": None, "home": None, "total": None}, {"away": 2.5, "home": -2.5, "total": None}))
+    event = {"event_id": "1", "state": "in", "is_halftime": True, "away_score": 10, "home_score": 14}
+    live._store_halftime_snapshots(c, "nfl", {1: event}, {1}, NOW, lambda *args: None,
+                                  mgm_second={1: {"away": 3.5, "home": -3.5, "total": 24.5}})
+    row = dict(c.execute("SELECT * FROM second_half_snapshots WHERE game_id=1").fetchone())
+    assert (row["second_spread_away"], row["second_spread_home"], row["second_total"]) == (2.5, -2.5, 24.5)
+    assert row["second_source"] == "ESPN + BetMGM"
+    assert (row["second_spread_source"], row["second_total_source"]) == ("ESPN", "BetMGM")
+
+
 def test_ncaaf_pregame_collection_wires_betmgm_half_board_into_storage(tmp_path, monkeypatch):
     c = _db(tmp_path)
     calls = []
@@ -587,3 +640,9 @@ def test_existing_phone_snapshot_table_is_migrated_with_source_columns(tmp_path)
     live._ensure_half_schemas(c)
     columns = {row[1] for row in c.execute("PRAGMA table_info(second_half_snapshots)")}
     assert {"first_source", "second_source"} <= columns
+
+
+def test_espn_half_prop_does_not_invent_opposing_spread():
+    body = {"items": [{"type": {"name": "2nd half spread"}, "team": {"$ref": "/teams/2"},
+                       "current": {"target": {"value": -3.5}}}]}
+    assert live._half_props(body, "2nd", "1", "2") == {"away": None, "home": -3.5, "total": None}

@@ -1901,17 +1901,35 @@ const DATA = /*__DATA__*/null;
       return lines.length ? tr("ESPN · Top 10 toàn giải theo chỉ số: {players}", { players: lines.join("; ") }) : fallback;
     }
     if (kind === "expert_pick_units") {
+      const counts = [args.a_count, args.b_count].map((value) =>
+        value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null);
+      const missing = [args.a_missing, args.b_missing].map((value) =>
+        value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null);
+      const unitValues = [args.a_units, args.b_units].map((value, index) =>
+        value === null || value === undefined ? (counts[index] === 0 && missing[index] === 0 ? 0 : null)
+          : Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null);
+      const countTotal = counts.every((value) => value !== null) ? counts[0] + counts[1] : 0;
+      const unitTotal = unitValues.every((value) => value !== null) && missing.every((value) => value === 0)
+        ? unitValues[0] + unitValues[1] : 0;
+      const percentage = (value, total) => `${(100 * value / total).toLocaleString(localeTag(), {
+        minimumFractionDigits: 1, maximumFractionDigits: 1,
+      })}%`;
       const sideText = (prefix) => {
+        const index = prefix === "a" ? 0 : 1;
         const label = tr(args[`${prefix}_label`]);
         const count = Number(args[`${prefix}_count`]) || 0;
-        const missing = Number(args[`${prefix}_missing`]) || 0;
+        const missingCount = Number(args[`${prefix}_missing`]) || 0;
         const units = args[`${prefix}_units`];
         let unitText = units === null || units === undefined || !Number.isFinite(Number(units))
           ? (count === 0 ? "0u" : tr("chưa có unit"))
           : `${Number(units).toLocaleString(localeTag(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}u`;
-        if (missing && units !== null && units !== undefined && Number.isFinite(Number(units))) {
-          unitText = tr("{units} ({missing} pick thiếu unit)", { units: unitText, missing });
+        if (missingCount && units !== null && units !== undefined && Number.isFinite(Number(units))) {
+          unitText = tr("{units} ({missing} pick thiếu unit)", { units: unitText, missing: missingCount });
         }
+        if (unitTotal > 0) unitText += ` (${percentage(unitValues[index], unitTotal)})`;
+        if (countTotal > 0) return tr("{side}: {count} pick ({pick_pct}) · {units}", {
+          side: label, count, pick_pct: percentage(counts[index], countTotal), units: unitText,
+        });
         return tr("{side}: {count} pick · {units}", { side: label, count, units: unitText });
       };
       return tr("Expert · {a} | {b}", { a: sideText("a"), b: sideText("b") });
@@ -2620,14 +2638,18 @@ const DATA = /*__DATA__*/null;
   // one card per live game: the play row + the stored live game (colours, ESPN id) + the freshest score/drive
   function liveCards(rows) {
     const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
+    const snapshots = new Map(T("Second_Half").map((s) => [Number(s.game_id), s]));
     return new Map(groupLiveRows(rows).map((group) => {
       const score = scoreOf(group), venue = neutralVenueFor(group.game_id);
       const half = halftimePerformanceForScore(score, browserLive.scores.get(Number(group.game_id)));
-      const base = { ...group, ...games.get(Number(group.game_id)), ...score,
+      const extra = score && window.ActionsSecondHalf ? ActionsSecondHalf.withESPNHalftime(
+        { ...score, game_id: group.game_id }, browserLive.scores.get(Number(group.game_id))) : score;
+      const base = { ...group, ...games.get(Number(group.game_id)), ...extra,
         ...(half || {}),
         neutral_site: venue ? true : null, venue: venue && venue.venue,
         venue_city: venue && venue.city, venue_state: venue && venue.state };
-      return [Number(group.game_id), { ...base, plays: group.plays.map((play) => ({ ...base, ...play })) }];
+      const resolved = window.ActionsSecondHalf ? ActionsSecondHalf.withLockedLines(base, snapshots.get(Number(group.game_id))) : base;
+      return [Number(group.game_id), { ...resolved, plays: group.plays.map((play) => ({ ...resolved, ...play })) }];
     }));
   }
   function groupLiveRows(rows) {
@@ -3710,12 +3732,14 @@ const DATA = /*__DATA__*/null;
       if (!waitingForScore && (!score || score.state !== "live")) return [];
       // Keep an explicitly tracked game visible from kickoff even when the first live-score
       // response is late. Browser polling overlays the real score as soon as it arrives.
-      const game = waitingForScore ? {
+      const baseGame = waitingForScore ? {
         ...g, ...(score || {}), state: "waiting", detail: tr("Đang cập nhật"), away_score: null, home_score: null,
       } : { ...g, ...score };
+      const game = A ? A.withESPNHalftime(baseGame, browserLive.scores.get(Number(g.game_id))) : baseGame;
       const snapshot = snapshots.get(Number(g.game_id)) || null;
-      const decision = A ? A.decide(A.withLockedLines(game, snapshot)) : null;
-      return [{ game, decision, snapshot, waitingForScore }];
+      const resolved = A ? A.withLockedLines(game, snapshot) : game;
+      const decision = A ? A.decide(resolved) : null;
+      return [{ game, decision, snapshot, resolved, waitingForScore }];
     }).sort((a, b) => Date.parse(a.game.start_time) - Date.parse(b.game.start_time));
     const live = rows.filter(({ waitingForScore }) => !waitingForScore).length;
     const waitingScores = rows.length - live;
@@ -3753,7 +3777,7 @@ const DATA = /*__DATA__*/null;
             ? `2H ${num(chance.away_2h)}–${num(chance.home_2h)} · ⏱ ${clock(chance.minutes)}`
             : tr("Đã khóa lúc halftime · {source}", { source: play.second_source || "ESPN" }) })), right);
       });
-    for (const { game, decision, snapshot, waitingForScore } of rows) {
+    for (const { game, decision, snapshot, resolved, waitingForScore } of rows) {
       const away = game.away_abbr || game.away_name || "AWAY", home = game.home_abbr || game.home_name || "HOME";
       const half = A ? A.firstHalfScore(game, snapshot) : null, odds = game.live_odds || {};
       const liveSpread = odds.spread && (odds.spread.away || odds.spread.home)
@@ -3761,7 +3785,13 @@ const DATA = /*__DATA__*/null;
       const liveTotal = odds.total && odds.total.line !== null && odds.total.line !== undefined ? `O/U ${num(odds.total.line, 1)}` : "O/U –";
       const hasSecond = snapshot && [snapshot.second_spread_away, snapshot.second_spread_home, snapshot.second_total]
         .some((value) => value !== null && value !== undefined && value !== "");
-      const halfSource = hasSecond ? (snapshot.second_source || "ESPN") : null;
+      const halfSource = hasSecond ? (snapshot.second_source || "?") : null;
+      const exact2h = resolved.second_half && resolved.second_half.implied !== true ? resolved.second_half : null;
+      const secondSpread = exact2h && [exact2h.away, exact2h.home].some((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+        ? [exact2h.away != null ? `${away} ${line(exact2h.away)}` : null,
+          exact2h.home != null ? `${home} ${line(exact2h.home)}` : null].filter(Boolean).join(" · ") : null;
+      const secondTotal = exact2h && exact2h.total !== null && exact2h.total !== undefined && Number.isFinite(Number(exact2h.total))
+        ? `O/U ${num(exact2h.total, 1)}` : null;
       const pending = liveRows(game); // A recorded active recommendation always wins over a recomputed static decision in Q3/Q4.
       const picks = [];
       if (pending.length) picks.push(...pending);
@@ -3773,7 +3803,7 @@ const DATA = /*__DATA__*/null;
             picks.push(el("div", { class: `second-half-pick ${recommended ? "recommend" : "track"}` },
               el("span", {}, "↩ ", el("strong", { text: `${team} ${line(decision.spread.line)}` }),
                 el("small", { text: tr("1H {team} {line} thua ATS · {source}",
-                  { team, line: line(decision.spread.first_line), source: halfSource || "ESPN" }) })),
+                  { team, line: line(decision.spread.first_line), source: exact2h && exact2h.spread_source || "ESPN" }) })),
               statePill(recommended ? tr("ĐỀ XUẤT 2H · ĐẶT {stake}u", { stake: num(strategy.stake_u, 1) }) : tr("THEO DÕI — KHÔNG ĐẶT"), recommended ? "win" : "dim")));
           } else picks.push(statusRow(decision.first_spread_result === "push" ? "PUSH — KHÔNG KÈO" : "BỎ QUA — THIẾU LINE",
             decision.first_spread_result === "push" ? "1H spread push" : "chờ 1H/2H spread"));
@@ -3784,7 +3814,7 @@ const DATA = /*__DATA__*/null;
           if (decision.total) picks.push(el("div", { class: "second-half-pick track" },
             el("span", {}, decision.total.side === "over" ? "↑ " : "↓ ",
               el("strong", { text: `${decision.total.side === "over" ? "Over" : "Under"} ${num(decision.total.line, 1)}` }),
-              el("small", { text: `${totalMeta} · ${halfSource || "ESPN"}` })), statePill("THEO DÕI — KHÔNG ĐẶT")));
+              el("small", { text: `${totalMeta} · ${exact2h && exact2h.total_source || "ESPN"}` })), statePill("THEO DÕI — KHÔNG ĐẶT")));
           else picks.push(statusRow(decision.first_result === "push" ? "PUSH — KHÔNG KÈO" : "BỎ QUA — THIẾU LINE", totalMeta));
         }
       }
@@ -3799,7 +3829,9 @@ const DATA = /*__DATA__*/null;
         el("div", { class: "second-half-live-meta" },
           el("span", { text: half ? `1H ${num(half[0])}–${num(half[1])}` : "1H –" }),
           el("span", { text: `ESPN · ${liveSpread}` }), el("span", { text: liveTotal }),
-          halfSource ? el("span", { text: `2H · ${halfSource}` }) : null),
+          secondSpread ? el("span", { text: `2H · ${exact2h.spread_source || "ESPN"} · ${secondSpread}` }) : null,
+          secondTotal ? el("span", { text: `2H · ${exact2h.total_source || "ESPN"} · ${secondTotal}` }) : null,
+          !secondSpread && !secondTotal && halfSource ? el("span", { text: `2H · ${halfSource}` }) : null),
         picks.length ? el("div", { class: "second-half-picks" }, ...picks) : waiting));
     }
     secondHalfReport(strategy);

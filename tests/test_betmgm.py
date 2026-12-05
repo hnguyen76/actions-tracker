@@ -53,3 +53,36 @@ def test_feed_failure_is_empty_and_never_raises():
 
     assert betmgm.fixture_index(broken, "ncaaf") == []
     assert betmgm.half_lines(broken, "ncaaf", [], "2nd") == {}
+
+
+def test_fixture_index_selects_exact_nfl_and_nba_competitions():
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"fixtures": []}
+
+    def get(url, **kwargs):
+        calls.append(kwargs["params"])
+        return Response()
+
+    assert betmgm.fixture_index(get, "nfl") == []
+    assert betmgm.fixture_index(get, "nba") == []
+    assert [(call["sportIds"], call["competitionIds"]) for call in calls] == [("11", "35"), ("7", "6004")]
+
+
+def test_second_half_never_uses_odd_even_market_as_a_total():
+    fixture = {"name": {"value": "Toledo @ Buffalo"}, "optionMarkets": [
+        market("2nd Half Total Points Odd/Even", option("Odd"), option("Even")),
+        market("Total", option("Over 48.5"), option("Under 48.5")),
+    ]}
+    assert betmgm.parse_half_markets(fixture, "2nd") == {"away": None, "home": None, "total": None}
+
+
+def test_single_visible_betmgm_side_does_not_invent_opponent():
+    fixture = {"name": {"value": "Michigan @ Ohio State"}, "optionMarkets": [{
+        "name": {"value": "2nd Half Spread"}, "status": "Visible", "options": [
+            {"name": {"value": "Ohio State -3.5"}, "status": "Visible"}]}]}
+    assert betmgm.parse_half_markets(fixture, "2nd") == {"away": None, "home": -3.5, "total": None}

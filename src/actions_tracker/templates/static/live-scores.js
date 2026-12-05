@@ -517,9 +517,8 @@
         else if (id && id === String(homeId)) out.home = value;
       } else if (/^2nd half total$/i.test(name) && out.total === null) out.total = value;
     }
-    if (out.away === null && out.home !== null) out.away = -out.home;
-    if (out.home === null && out.away !== null) out.home = -out.away;
-    return out.away === null && out.total === null ? null : out;
+    // A single available team quote is not proof of the other team's market.
+    return out.away === null && out.home === null && out.total === null ? null : out;
   }
   function parseFirstHalfTotal(body) {
     for (const item of Array.isArray(body && body.items) ? body.items : []) {
@@ -539,9 +538,7 @@
       if (id && id === String(awayId)) out.away = value;
       else if (id && id === String(homeId)) out.home = value;
     }
-    if (out.away === null && out.home !== null) out.away = -out.home;
-    if (out.home === null && out.away !== null) out.home = -out.away;
-    return out.away === null && out.total === null ? null : out;
+    return out.away === null && out.home === null && out.total === null ? null : out;
   }
   // Some ESPN games expose a live full-game market at halftime but no propBets collection (404 for the
   // 2H endpoint). Remove the first-half score from that live market to get the equivalent second-half line.
@@ -598,6 +595,7 @@
         const first = parseFirstHalf(pregameProps, situation.away_espn_id, situation.home_espn_id);
         if (second || first) {
           cached.value = { ...(cached.value || {}), ...(second || {}),
+            ...(second ? { captured_at: new Date().toISOString() } : {}),
             ...(first ? { first_away: first.away, first_home: first.home, first_total: first.total } : {}) };
           try {
             if (root.localStorage) root.localStorage.setItem("actions-2h/" + key,

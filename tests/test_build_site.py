@@ -185,7 +185,8 @@ def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
     assert 'T("Second_Half_Plays")' in html
     assert 'T("Second_Half")' in html and 'game.live_odds' in html
     assert 'A.firstHalfScore(game, snapshot)' in html and '1H ${num(half[0])}' in html
-    assert 'A.decide(A.withLockedLines(game, snapshot))' in html
+    assert 'const resolved = A ? A.withLockedLines(game, snapshot) : game' in html
+    assert 'const decision = A ? A.decide(resolved) : null' in html
     assert 'A.winChance(play,' in html and 'T("Second_Half_Plays").filter' in html
     assert 'rows.filter(({ game }) => A.isHalftime(game)' in html
     assert 'const pending = liveRows(game);' in html and 'if (pending.length) picks.push(...pending)' in html
