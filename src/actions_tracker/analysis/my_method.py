@@ -33,12 +33,17 @@ WEEKDAY_DECISION_VOTES = 2
 WEEKDAY_DECISION_LEAGUES = ("nfl", "ncaaf", "nba")
 WEEKDAY_DECISION_MARKETS = ("spread", "total", "ml")
 DECISION_PLAY_COLS = ["game_id", "league", "market", "start_time", "et_date", "day_group", "match", "crowd",
-                      "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result", "line_source", "line_captured_at"]
-_DECISION_LOCK_COLS = DECISION_PLAY_COLS[:-4] + ["line_source", "line_captured_at"]
+                      "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result", "line_source", "line_captured_at", "corrected_result"]
+_DECISION_LOCK_COLS = DECISION_PLAY_COLS[:16] + ["line_source", "line_captured_at"]
 
 # Audited 2026-12-05: Miami -2.75 was the median of -3 and -2.5 expert picks,
 # with no book quote at the lock time. Keep the original DB row, not a fabricated correction.
 _KNOWN_DERIVED_LOCKS = {(309833, "spread")}
+
+# Owner correction requested on Dec 5 after the original -2.75 was found to be a
+# calculated median. Keep the original lock intact in SQLite; this changes only
+# the displayed/graded research view, and never backdates the corrected price.
+_MIAMI_CORRECTION_EFFECTIVE = pd.Timestamp("2026-12-05T17:33:34Z")
 
 
 def _num(v):
@@ -282,24 +287,37 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
         conn,
     )
 
+    corrected = pd.Series(False, index=locked.index)
+    if now_dt >= _MIAMI_CORRECTION_EFFECTIVE:
+        corrected = ((locked["game_id"] == 309833) & (locked["market"] == "spread")
+                     & (locked["pick"] == "MIA") & (locked["bet_side"] == "home")
+                     & (pd.to_numeric(locked["line"], errors="coerce") == -2.75))
+        locked.loc[corrected, "line"] = -3.0
+        # The owner supplied the correction but did not provide a ticket price.
+        locked.loc[corrected, "odds"] = None
+        locked.loc[corrected, "line_source"] = "owner_correction"
+        locked.loc[corrected, "line_captured_at"] = None
+
     results = []
-    for row in locked.itertuples(index=False):
+    for idx, row in enumerate(locked.itertuples(index=False)):
         game = picks[pd.to_numeric(picks["game_id"], errors="coerce") == int(row.game_id)] \
             if picks is not None and not picks.empty else pd.DataFrame()
         result = None
-        if not game.empty and (int(row.game_id), row.market) not in _KNOWN_DERIVED_LOCKS:
+        if not game.empty and (corrected.iloc[idx] or (int(row.game_id), row.market) not in _KNOWN_DERIVED_LOCKS):
             rep = game.iloc[-1]
             if (rep.get("status") == "complete" and pd.notna(rep.get("home_score"))
                     and pd.notna(rep.get("away_score")) and (row.market == "ml" or pd.notna(row.line))):
                 result = grade_side(row.market, row.bet_side, None if row.market == "ml" else float(row.line),
                                     int(rep["home_score"]), int(rep["away_score"]))
         results.append(result)
-    locked["status"] = ["unverified" if (int(row.game_id), row.market) in _KNOWN_DERIVED_LOCKS
+    locked["corrected_result"] = [result if corrected.iloc[idx] else None for idx, result in enumerate(results)]
+    locked["status"] = ["corrected" if corrected.iloc[idx] else "unverified" if (int(row.game_id), row.market) in _KNOWN_DERIVED_LOCKS
                         else "graded" if result else "pending"
-                        for row, result in zip(locked.itertuples(index=False), results)]
-    locked["result"] = results
-    locked["line_source"] = ["derived" if (int(row.game_id), row.market) in _KNOWN_DERIVED_LOCKS
-                             else row.line_source or "unverified" for row in locked.itertuples(index=False)]
+                        for idx, (row, result) in enumerate(zip(locked.itertuples(index=False), results))]
+    # A post-kickoff correction is useful for research, but is not a clean forward result.
+    locked["result"] = [None if corrected.iloc[idx] else result for idx, result in enumerate(results)]
+    locked["line_source"] = ["derived" if (int(row.game_id), row.market) in _KNOWN_DERIVED_LOCKS and not corrected.iloc[idx]
+                             else row.line_source or "unverified" for idx, row in enumerate(locked.itertuples(index=False))]
     locked = locked[DECISION_PLAY_COLS].astype(object)
 
     keys = set(zip(locked["game_id"].astype(int), locked["market"].astype(str)))
