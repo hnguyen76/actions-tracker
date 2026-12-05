@@ -513,9 +513,12 @@
     const halftime = live && (period === null || period < 3) && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail || "")));
     const card = node("article", "asb-card");
     card.dataset.gameId = String(game.game_id);
-    card.setAttribute("aria-label", tr("{league} {away} tại {home}", {
-      league: league(game), away: abbreviation(game, "away"), home: abbreviation(game, "home"),
-    }));
+    const neutral = game.neutral_site === true || game.neutral_site === 1;
+    card.setAttribute("aria-label", neutral
+      ? `${league(game)} ${abbreviation(game, "away")} vs ${abbreviation(game, "home")} · ${tr("Sân trung lập")}${text(game.venue) ? " · " + text(game.venue) : ""}`
+      : tr("{league} {away} tại {home}", {
+        league: league(game), away: abbreviation(game, "away"), home: abbreviation(game, "home"),
+      }));
     const meta = node("div", "asb-meta");
     meta.append(node("span", "asb-league", league(game)));
     let clock = statusLabel(game);
@@ -539,6 +542,10 @@
         { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : source;
     meta.append(node("span", "asb-updated", checked));
     card.append(meta);
+    if (neutral) {
+      const venue = text(game.venue);
+      card.append(node("div", "asb-neutral-venue", [tr("Sân trung lập"), venue].filter(Boolean).join(" · ")));
+    }
     const main = node("div", "asb-main");
     for (const side of ["away", "home"]) {
       const section = node("div", "asb-team asb-" + side);
@@ -649,8 +656,9 @@
     current.dataset.gameId = fresh.dataset.gameId;
     const label = typeof fresh.getAttribute === "function" ? fresh.getAttribute("aria-label") : fresh.attributes["aria-label"];
     if (label) current.setAttribute("aria-label", label);
-    const order = ["asb-meta", "asb-main", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
+    const order = ["asb-meta", "asb-neutral-venue", "asb-main", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
     patchBlock(current, fresh, "asb-meta", order, "live-card-pregame");
+    patchBlock(current, fresh, "asb-neutral-venue", order, "live-card-pregame");
     let main = directChild(current, "asb-main"), freshMain = directChild(fresh, "asb-main");
     if (!main || !freshMain) main = patchBlock(current, fresh, "asb-main", order, "live-card-pregame");
     else for (const name of ["asb-away", "asb-quarters", "asb-home"])

@@ -1,5 +1,7 @@
 """Game-time weather: ESPN venue + short forecast, Open-Meteo hourly numbers at kickoff for outdoor games."""
 
+import pandas as pd
+
 from actions_tracker import db, weather
 
 NOW = "2026-11-15T12:00:00.000Z"
@@ -28,7 +30,7 @@ def test_parse_venue_and_store_outdoor_and_indoor(tmp_path):
     comp = {"venue": {"fullName": "Huntington Bank Field", "address": {"city": "Cleveland", "state": "OH"}, "indoor": False}}
     v = weather.parse_venue(ev, comp)
     assert v == {"venue": "Huntington Bank Field", "city": "Cleveland", "state": "OH", "indoor": False,
-                 "condition": "Cloudy", "temp_f": 47}
+                 "neutral_site": None, "condition": "Cloudy", "temp_f": 47}
     c = db.connect(tmp_path / "a.db")
     db.upsert_games(c, [dict(id=1, league="nfl", start_time=KICK, home_abbr="CLE", away_abbr="HOU"),
                         dict(id=2, league="nfl", start_time=KICK, home_abbr="DET", away_abbr="NE")], "t")
@@ -40,3 +42,25 @@ def test_parse_venue_and_store_outdoor_and_indoor(tmp_path):
     assert t.loc[2, "indoor"] == 1 and t.loc[2, "wind_mph"] is None or t.loc[2, "indoor"] == 1
     # refreshed at most hourly
     assert weather.store_weather(c, {1: {"start_time": KICK, "venue": v}}, "2026-11-15T12:30:00.000Z", get=_get) == 0
+
+
+def test_explicit_neutral_venue_is_saved_without_assuming_missing_flags(tmp_path):
+    c = db.connect(tmp_path / "venues.db")
+    db.upsert_games(c, [dict(id=1, league="ncaaf", start_time=KICK, home_abbr="MIA", away_abbr="WF"),
+                        dict(id=2, league="nfl", start_time=KICK, home_abbr="CLE", away_abbr="HOU")], "t")
+    neutral = weather.parse_venue({}, {"neutralSite": True, "venue": {"fullName": "Bank of America Stadium", "address": {"city": "Charlotte", "state": "NC"}}})
+    unknown = weather.parse_venue({}, {"venue": {"fullName": "Huntington Bank Field"}})
+    assert weather.store_venues(c, {1: neutral, 2: unknown}, NOW) == 2
+    table = weather.venue_table(c, NOW).set_index("game_id")
+    assert table.loc[1, "venue"] == "Bank of America Stadium"
+    assert table.loc[1, "neutral_site"] == 1
+    assert pd.isna(table.loc[2, "neutral_site"])
+    # A later feed without the neutral flag must not erase the last confirmed value.
+    weather.store_venues(c, {1: dict(neutral, neutral_site=None)}, "2026-11-15T12:05:00.000Z")
+    assert weather.venue_table(c, NOW).set_index("game_id").loc[1, "neutral_site"] == 1
+    # A venue change without a new neutral flag must not carry the old flag to the new stadium.
+    weather.store_venues(c, {1: unknown}, "2026-11-15T12:06:00.000Z")
+    assert pd.isna(weather.venue_table(c, NOW).set_index("game_id").loc[1, "neutral_site"])
+    neutral["neutral_site"] = False
+    weather.store_venues(c, {1: neutral}, "2026-11-15T12:10:00.000Z")
+    assert weather.venue_table(c, NOW).set_index("game_id").loc[1, "neutral_site"] == 0

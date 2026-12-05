@@ -10,7 +10,7 @@ from actions_tracker.analysis.consensus import (consensus_games, consensus_summa
 from actions_tracker.analysis.history import add_season, history_plays, history_summary, history_weekly, load_history
 from actions_tracker.analysis.decisions import decisions
 from actions_tracker.live import live_games_table, scores_table, second_half_table
-from actions_tracker.weather import weather_table
+from actions_tracker.weather import venue_table, weather_table
 from actions_tracker.analysis.in_play import in_play
 from actions_tracker.analysis.second_half import (second_half_plays, second_half_strategy,
                                                   second_half_strategy_summary, second_half_summary)
@@ -131,6 +131,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Owner_Tickets": ot,
         "Scores": scores,
         "Weather": weather_table(conn, now),
+        "Venues": venue_table(conn, now),
         "Live_Games": live_games_table(conn, now, set(ob["game_id"].dropna().astype(int))),
         "Soccer_Board": soccer_board(conn, now),
         "Soccer_Half_Lines": soccer_half_lines(conn, now),

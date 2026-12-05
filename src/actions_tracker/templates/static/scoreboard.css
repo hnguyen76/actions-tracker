@@ -4,6 +4,7 @@
 .asb-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 16px; }
 .asb-league, .asb-updated { color: var(--muted); font-size: 12px; }
 .asb-updated { text-align: right; font-variant-numeric: tabular-nums; }
+.asb-neutral-venue { color: var(--muted); font-size: 12px; margin: -8px 0 12px; }
 .asb-clock { color: var(--ink); font-size: 16px; text-align: center; }
 .asb-halftime { color: var(--warning); font-variant-numeric: tabular-nums; }
 /* live game clock: coral glow in step with the TV dot (same 2.4 s rhythm and phase) */

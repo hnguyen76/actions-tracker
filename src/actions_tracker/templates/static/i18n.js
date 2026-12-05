@@ -525,6 +525,7 @@
     "{side}: {count} pick · {units}": ["{side}: {count} picks · {units}", "{side}：{count} 个投注 · {units}", "{side}: {count} picks · {units}", "{side}: {count} पिक्स · {units}", "{side}: {count}개 픽 · {units}"],
     "{units} ({missing} pick thiếu unit)": ["{units} ({missing} picks missing units)", "{units}（{missing} 个投注缺少单位）", "{units} ({missing} picks sin unidades)", "{units} ({missing} पिक्स में यूनिट नहीं)", "{units} ({missing}개 픽의 유닛 누락)"],
     "chưa có unit": ["units unavailable", "暂无单位数据", "unidades no disponibles", "यूनिट उपलब्ध नहीं", "유닛 정보 없음"],
+    "Sân trung lập": ["Neutral", "中立场地", "Sede neutral", "तटस्थ मैदान", "중립 경기장"],
     "{label}: vé {tickets} · tiền {money}": ["{label}: tickets {tickets} · money {money}", "{label}：投注单 {tickets} · 资金 {money}", "{label}: boletos {tickets} · dinero {money}", "{label}: टिकट {tickets} · पैसा {money}", "{label}: 베팅 수 {tickets} · 금액 {money}"],
     "Tiền lớn nghiêng về bạn": ["Big money leans your way", "大额资金偏向你这边", "El dinero fuerte se inclina a tu lado", "बड़ा पैसा आपकी ओर", "큰돈이 내 쪽으로 기움"],
     "Tiền lớn ở bên kia": ["Big money is on the other side", "大额资金在另一边", "El dinero fuerte está del otro lado", "बड़ा पैसा दूसरी साइड पर", "큰돈은 반대편"],
