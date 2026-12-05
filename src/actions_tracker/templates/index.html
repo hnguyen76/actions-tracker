@@ -1861,6 +1861,22 @@ const DATA = /*__DATA__*/null;
     const fallback = tr(signal && signal.text || ""), kind = signal && signal.signal_kind;
     const args = signalArgs(signal && signal.signal_args);
     if (!kind || !args) return fallback;
+    if (kind === "expert_pick_units") {
+      const sideText = (prefix) => {
+        const label = tr(args[`${prefix}_label`]);
+        const count = Number(args[`${prefix}_count`]) || 0;
+        const missing = Number(args[`${prefix}_missing`]) || 0;
+        const units = args[`${prefix}_units`];
+        let unitText = units === null || units === undefined || !Number.isFinite(Number(units))
+          ? (count === 0 ? "0u" : tr("chưa có unit"))
+          : `${Number(units).toLocaleString(localeTag(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}u`;
+        if (missing && units !== null && units !== undefined && Number.isFinite(Number(units))) {
+          unitText = tr("{units} ({missing} pick thiếu unit)", { units: unitText, missing });
+        }
+        return tr("{side}: {count} pick · {units}", { side: label, count, units: unitText });
+      };
+      return tr("Expert · {a} | {b}", { a: sideText("a"), b: sideText("b") });
+    }
     if (kind === "weekly_ratio_record" || kind === "season_ratio_record") {
       const prefix = kind === "season_ratio_record"
         ? "Lịch sử mùa NFL/NCAAF ({period}, pick_count) · " : "{period} · pick tương đương ";

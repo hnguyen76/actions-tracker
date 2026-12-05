@@ -4,7 +4,8 @@ import json
 
 import pandas as pd
 
-from actions_tracker.analysis.signals import SIGNAL_COLS, expert_sides, include_live_decisions, signals
+from actions_tracker.analysis.signals import (SIGNAL_COLS, expert_pick_totals, expert_sides,
+                                             include_live_decisions, signals)
 from actions_tracker.game_context import key_player_injuries, parse_open, parse_summary, starter_injury
 
 
@@ -16,6 +17,51 @@ def _signal_args(row):
     value = json.loads(row.signal_args)
     assert isinstance(value, dict) and row.signal_kind
     return value
+
+
+def test_expert_pick_units_count_tickets_and_do_not_look_ahead():
+    picks = pd.DataFrame([
+        dict(pick_id=1, game_id=7, market="spread", pick_side="away", expert_id=10,
+             created_at="2026-12-05T16:00:00Z", start_time="2026-12-05T17:00:00Z"),
+        # Same expert's separate ticket must contribute separately.
+        dict(pick_id=2, game_id=7, market="spread", pick_side="away", expert_id=10,
+             created_at="2026-12-05T16:01:00Z", start_time="2026-12-05T17:00:00Z"),
+        dict(pick_id=3, game_id=7, market="spread", pick_side="home", expert_id=11,
+             created_at="2026-12-05T16:02:00Z", start_time="2026-12-05T17:00:00Z"),
+        dict(pick_id=4, game_id=7, market="spread", pick_side="home", expert_id=12,
+             created_at="2026-12-05T17:01:00Z", start_time="2026-12-05T17:00:00Z"),
+        dict(pick_id=5, game_id=7, market="total", pick_side="over", expert_id=10,
+             created_at="2026-12-05T16:01:00Z", start_time="2026-12-05T17:00:00Z"),
+        dict(pick_id=6, game_id=7, market="spread", pick_side="away", expert_id=13,
+             created_at=None, start_time="2026-12-05T17:00:00Z"),
+        dict(pick_id=7, game_id=7, market="spread", pick_side="away", expert_id=14,
+             created_at="2026-12-05T16:45:00Z", start_time="2026-12-05T17:00:00Z"),
+    ])
+    picks = pd.concat([picks, picks.iloc[[0]]], ignore_index=True)
+    units = pd.DataFrame([dict(pick_id=1, pick_units=1.5), dict(pick_id=2, pick_units=None),
+                          dict(pick_id=3, pick_units=2), dict(pick_id=4, pick_units=9),
+                          dict(pick_id=5, pick_units=3), dict(pick_id=6, pick_units=9),
+                          dict(pick_id=7, pick_units=9)])
+    totals = expert_pick_totals(picks, units, "2026-12-05T16:30:00Z")
+    decisions = pd.DataFrame([dict(game_id=7, market="spread", bet_side="home"),
+                              dict(game_id=7, market="total", bet_side="under")])
+    games = pd.DataFrame([dict(id=7, league="ncaaf", away_abbr="WF", home_abbr="MIA")])
+    got = signals(decisions, **{**_NO, "games": games}, forecast=pd.DataFrame(), pick_totals=totals)
+    rows = got[got.signal_kind == "expert_pick_units"]
+    spread = json.loads(rows[rows.market == "spread"].iloc[0].signal_args)
+    assert spread == {"a_label": "WF", "b_label": "MIA", "a_count": 2, "b_count": 1,
+                      "a_units": 1.5, "b_units": 2.0, "a_missing": 1, "b_missing": 0}
+    total = json.loads(rows[rows.market == "total"].iloc[0].signal_args)
+    assert (total["a_label"], total["a_count"], total["a_units"]) == ("Over", 1, 3.0)
+    assert (total["b_label"], total["b_count"], total["b_units"]) == ("Under", 0, 0.0)
+
+
+def test_expert_pick_units_unknown_is_not_zero():
+    picks = pd.DataFrame([dict(pick_id=1, game_id=1, market="ml", pick_side="home",
+                               created_at="2026-12-05T16:00:00Z", start_time="2026-12-05T17:00:00Z")])
+    units = pd.DataFrame([dict(pick_id=1, pick_units=None)])
+    got = expert_pick_totals(picks, units, "2026-12-05T16:30:00Z")
+    assert got[(1, "ml", "home")] == {"count": 1, "units": None, "missing": 1}
 
 
 FC_COLS = ["game_id", "match", "pick", "line", "p_win", "basis_n"]

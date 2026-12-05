@@ -151,7 +151,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     tables.update(load_playoff_tables(conn))
     from actions_tracker.traffic import tables as traffic_tables
     tables.update(traffic_tables(conn))
-    from actions_tracker.analysis.signals import expert_sides, include_live_decisions, signals
+    from actions_tracker.analysis.signals import expert_pick_totals, expert_sides, include_live_decisions, signals
     from actions_tracker.game_context import context_tables
     ctx, opening = context_tables(conn)
     current = pd.read_sql_query("SELECT game_id, market, side, line FROM closing_lines", conn)
@@ -159,10 +159,11 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     games = pd.read_sql_query("SELECT id, league, start_time, home_abbr, away_abbr, home_name, away_name FROM games", conn)
     tables["Pregame_Playoff"] = pregame_playoff_table(games, tables)
     signal_inputs = include_live_decisions(tables["Decisions"], tables["In_Play"])
+    pick_units = pd.read_sql_query("SELECT id AS pick_id, units AS pick_units FROM picks", conn)
     tables["Signals"] = signals(signal_inputs, games, current, opening, ctx, public,
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
-                                tables["Consensus"], tables["Trend_Radar"])
+                                tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now))
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     return tables

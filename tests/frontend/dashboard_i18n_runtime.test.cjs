@@ -2,6 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { createI18n } = require('../../src/actions_tracker/templates/static/i18n.js');
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/actions_tracker/templates/index.html'), 'utf8');
 
@@ -23,6 +25,33 @@ test('pregame signals render structured kinds and retain legacy text fallback', 
   assert.match(source, /text: signalText\(x\)/);
   assert.equal((source.match(/\$\{signalText\(x\) \|\| "–"\}/g) || []).length, 3,
     'all three archived pregame-signal renderers must use structured localization');
+});
+
+test('pick and unit signal shows both sides and discloses unavailable units across locales', () => {
+  const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
+  const i18n = createI18n({});
+  const render = vm.runInNewContext(`${block}\n signalText`, {
+    tr: (value, vars) => i18n.text(value, vars), localeTag: () => i18n.localeTag(),
+  });
+  const signal = { signal_kind: 'expert_pick_units', signal_args: JSON.stringify({
+    a_label: 'WF', a_count: 12, a_units: 14.37, a_missing: 0,
+    b_label: 'MIA', b_count: 4, b_units: 3.09, b_missing: 1,
+  }) };
+  i18n.setLocale('en');
+  assert.match(render(signal), /WF: 12 picks · 14\.37u/);
+  assert.match(render(signal), /MIA: 4 picks · 3\.09u \(1 picks missing units\)/);
+  const missing = { signal_kind: 'expert_pick_units', signal_args: {
+    a_label: 'Over', a_count: 1, a_units: null, a_missing: 1,
+    b_label: 'Under', b_count: 0, b_units: 0, b_missing: 0,
+  } };
+  assert.match(render(missing), /Over: 1 picks · units unavailable/);
+  assert.match(render(missing), /Under: 0 picks · 0\.00u/);
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const result = render(signal);
+    assert.ok(result.includes('WF') && result.includes('MIA'), locale);
+    assert.doesNotMatch(result, /\{\w+\}/, locale);
+  }
 });
 
 test('locale refresh preserves viewport and never starts a second live refresh', () => {
