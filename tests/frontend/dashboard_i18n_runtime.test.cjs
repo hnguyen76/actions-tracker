@@ -151,6 +151,43 @@ test('ESPN season player rankings specify category, league rank and update time 
   assert.equal(render({signal_kind:'player_rankings', signal_args:{items:[]}, text:'fallback'}), 'fallback');
 });
 
+test('player comparison shows both teams by matching category and labels missing top-10 data', () => {
+  const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
+  const i18n = createI18n({});
+  const el = (tag, attrs, ...children) => ({tag, attrs, children: children.filter((v) => v != null),
+    append(...items) { this.children.push(...items.filter((v) => v != null)); }});
+  const render = vm.runInNewContext(`${block}\n playerComparison`, {
+    tr: (value, vars) => i18n.text(value, vars), localeTag: () => i18n.localeTag(),
+    boardOf: () => null, el,
+  });
+  const signal = {signal_kind: 'player_rankings', signal_args: {items: [
+    {team:'MIA', player:'Mensah', rank:2, category_key:'passingYards', value:'3748', season:'2026', captured_at:'2026-12-05T16:30:00Z'},
+    {team:'WF', player:'Lopez', rank:6, category_key:'passingYards', value:'3100', season:'2026', captured_at:'2026-12-05T16:30:00Z'},
+    {team:'MIA', player:'Toney', rank:5, category_key:'receivingTouchdowns', value:'13', season:'2026', captured_at:'2026-12-05T16:30:00Z'},
+    {team:'OTHER', player:'Ignored', rank:1, category_key:'passingYards', value:'9999'},
+  ]}};
+  i18n.setLocale('en');
+  const card = render(signal, {match:'WF@MIA', market:'spread', bet_side:'home'});
+  assert.equal(card.children[2].children[0].attrs.text, 'WF');
+  assert.equal(card.children[2].children[1].attrs.text, 'MIA · pick side');
+  const passing = card.children[3];
+  assert.equal(passing.children[0].attrs.text, 'Passing yards');
+  assert.equal(passing.children[1].children[0].children[0].attrs.text, '#6 Lopez · 3100');
+  assert.equal(passing.children[1].children[1].children[0].attrs.text, '#2 Mensah · 3748');
+  const receiving = card.children[4];
+  assert.equal(receiving.children[1].children[0].attrs.text, 'Không có dữ liệu top 10');
+  assert.equal(receiving.children[1].children[1].children[0].attrs.text, '#5 Toney · 13');
+  assert.equal(card.children.length, 6);
+  assert.equal(render(signal, {match:'unknown', market:'total'}), null);
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const result = render(signal, {match:'WF@MIA', market:'total', bet_side:'over'});
+    assert.ok(result && result.children[0].attrs.text, locale);
+    assert.equal(result.children[2].children[1].attrs.text, 'MIA', locale);
+    assert.doesNotMatch(result.children[1].attrs.text, /\{\w+\}/, locale);
+  }
+});
+
 test('team rankings identify poll or conference seed without inventing unavailable ranks', () => {
   const block = source.slice(source.indexOf('  function teamRankingSignalText('), source.indexOf('  function signalsCell('));
   const i18n = createI18n({});

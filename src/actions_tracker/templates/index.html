@@ -300,6 +300,18 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .signals .sig-dot { flex: none; font-size: 11px; }
 .signals .sig > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .signals .sig.info { color: var(--ink-2); }
+.signals .sig.player-comparison { display: block; min-width: 0; }
+.player-compare { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 9px; padding: 9px; background: var(--surface-2); }
+.player-compare-title { color: var(--ink); font-weight: 700; }
+.player-compare-meta, .player-compare-note { color: var(--muted); font-size: 11px; line-height: 1.4; margin-top: 4px; }
+.player-compare-head, .player-compare-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.player-compare-head { margin-top: 8px; color: var(--ink); font-weight: 700; }
+.player-compare-head > *, .player-compare-values > * { min-width: 0; overflow-wrap: anywhere; }
+.player-compare-category { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.player-compare-label { color: var(--muted); font-size: 11px; font-weight: 650; }
+.player-compare-values { margin-top: 3px; }
+.player-compare-missing { color: var(--muted); }
+.player-compare-player + .player-compare-player { margin-top: 4px; }
 .signals .sig.key-player { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--loss) 34%, var(--border));
   border-radius: 9px; background: color-mix(in srgb, var(--loss) 9%, var(--surface-2)); font-weight: 750; }
 @media (max-width: 1200px) { .detail-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -1862,7 +1874,7 @@ const DATA = /*__DATA__*/null;
     passingYards: "Passing yards", passingTouchdowns: "Passing TD",
     rushingYards: "Rushing yards", rushingTouchdowns: "Rushing TD",
     receivingYards: "Receiving yards", receivingTouchdowns: "Receiving TD",
-    totalTackles: "Tackles", sacks: "Sacks", interceptions: "Interceptions",
+    totalTackles: "Tackles", sacks: "Sacks", interceptions: "Interceptions phòng ngự",
     pointsPerGame: "Points mỗi trận", assistsPerGame: "Assists mỗi trận",
     reboundsPerGame: "Rebounds mỗi trận", stealsPerGame: "Steals mỗi trận",
     blocksPerGame: "Blocks mỗi trận", "3PointsMadePerGame": "3 điểm thành công mỗi trận",
@@ -1967,6 +1979,48 @@ const DATA = /*__DATA__*/null;
     });
     return items.length ? tr("Xếp hạng đội · {teams}", { teams: items.join(" | ") }) : "";
   }
+  function playerComparison(signal, row) {
+    const args = signalArgs(signal && signal.signal_args);
+    const source = args && Array.isArray(args.items) ? args.items : [];
+    const board = boardOf(row) || row;
+    const match = String(row.match || "").split(/\s*@\s*/);
+    const away = String(board.away_abbr || row.away_abbr || (match.length === 2 && match[0]) || "").trim();
+    const home = String(board.home_abbr || row.home_abbr || (match.length === 2 && match[1]) || "").trim();
+    if (!away || !home || away.toUpperCase() === home.toUpperCase()) return null;
+    const teams = [away, home], items = source.filter((item) => item && teams.some((team) => team.toUpperCase() === String(item.team || "").toUpperCase())
+      && item.player && PLAYER_RANK_CATEGORY[item.category_key] && Number(item.rank) >= 1 && Number(item.rank) <= 10
+      && item.value !== null && item.value !== undefined);
+    if (!items.length) return null;
+    const card = el("div", { class: "player-compare" });
+    card.append(el("div", { class: "player-compare-title", text: "So sánh cầu thủ · ESPN top 10 theo chỉ số" }));
+    const seasons = [...new Set(items.map((item) => item.season).filter(Boolean))];
+    const times = items.map((item) => item.captured_at ? Date.parse(item.captured_at) : NaN);
+    const updated = times.every(Number.isFinite) ? new Date(Math.min(...times)).toLocaleString(localeTag(), {
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/New_York",
+    }) + " ET" : tr("Không rõ thời gian cập nhật");
+    card.append(el("div", { class: "player-compare-meta", text: tr("Mùa {season} · cập nhật {updated}", {
+      season: seasons.join(" / ") || "–", updated,
+    }) }));
+    card.append(el("div", { class: "player-compare-head" }, ...teams.map((team, index) =>
+      el("div", { text: row.market !== "total" && row.bet_side === (index ? "home" : "away")
+        ? tr("{team} · bên pick", { team }) : team }))));
+    for (const key of Object.keys(PLAYER_RANK_CATEGORY)) {
+      const matching = items.filter((item) => item.category_key === key);
+      if (!matching.length) continue;
+      const columns = teams.map((team) => {
+        const players = matching.filter((item) => String(item.team).toUpperCase() === team.toUpperCase())
+          .sort((a, b) => Number(a.rank) - Number(b.rank) || String(a.player).localeCompare(String(b.player), localeTag()));
+        return players.length ? el("div", {}, ...players.map((item) =>
+          el("div", { class: "player-compare-player", text: `#${item.rank} ${item.player} · ${item.value}` })))
+          : el("div", { class: "player-compare-missing", text: "Không có dữ liệu top 10" });
+      });
+      card.append(el("div", { class: "player-compare-category" },
+        el("div", { class: "player-compare-label", text: PLAYER_RANK_CATEGORY[key] }),
+        el("div", { class: "player-compare-values" }, ...columns)));
+    }
+    card.append(el("div", { class: "player-compare-note", text: "Chỉ so sánh top 10 ESPN theo từng chỉ số; không xác nhận cầu thủ ra sân hay lợi thế kèo." }));
+    return card;
+  }
   function signalsCell(r) {
     if (!signalMap) {
       signalMap = new Map();
@@ -1979,8 +2033,12 @@ const DATA = /*__DATA__*/null;
     const list = (signalMap.get(`${r.game_id}|${r.market}|${r.bet_side}`) || []).slice().sort((a, b) => a.order - b.order);
     const teamRanking = teamRankingSignalText(T("Team_Rankings").filter((row) => Number(row.game_id) === Number(r.game_id)));
     if (!list.length && !teamRanking) return el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
-    const rows = list.map((x) => el("li", { class: "sig " + ({ "🟢": "good", "🔴": "bad" }[x.tone] || "info") + (x.highlight ? " key-player" : "") },
-      el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) })));
+    const rows = list.map((x) => {
+      const comparison = x.signal_kind === "player_rankings" ? playerComparison(x, r) : null;
+      return comparison ? el("li", { class: "sig info player-comparison" }, comparison)
+        : el("li", { class: "sig " + ({ "🟢": "good", "🔴": "bad" }[x.tone] || "info") + (x.highlight ? " key-player" : "") },
+          el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) }));
+    });
     if (teamRanking) rows.push(el("li", { class: "sig info" }, el("span", { class: "sig-dot", text: "⚪" }), el("span", { text: teamRanking })));
     return el("ul", { class: "signals" }, ...rows);
   }
