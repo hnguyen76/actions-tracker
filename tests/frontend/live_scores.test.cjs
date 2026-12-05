@@ -14,6 +14,54 @@ const event = () => ({
 });
 const game = {game_id:290823,league:'nfl',start_time:'2026-11-15T14:30:00Z',home_name:'Detroit Lions',away_name:'New England Patriots'};
 
+test('halftime performance accepts only verified halftime box scores for both teams', () => {
+  const raw=event(); raw.status={period:2,type:{name:'STATUS_HALFTIME',state:'in',shortDetail:'Halftime'}};
+  raw.competitions[0].status=raw.status;
+  const e=api.parseEvent(raw);
+  const summary={header:{id:e.event_id,competitions:[{status:raw.status,competitors:[
+    {homeAway:'away',team:{id:'17'}},{homeAway:'home',team:{id:'8'}}]}]},boxscore:{teams:[
+    {team:{id:'17'},statistics:[{name:'totalYards',displayValue:'172'},{name:'turnovers',displayValue:'0'}, {name:'avgPoints',displayValue:'41'}]},
+    {team:{id:'8'},statistics:[{name:'totalYards',displayValue:'198'},{name:'thirdDownEff',displayValue:'4-7'}]},
+  ]}};
+  const result=api.parseHalftimePerformance(summary,e,e.event_id,'nfl');
+  assert.deepEqual(result.away.stats,{totalYards:'172',turnovers:'0'});
+  assert.deepEqual(result.home.stats,{totalYards:'198',thirdDownEff:'4-7'});
+  assert.equal(api.parseHalftimePerformance(summary,e,'other','nfl'),null);
+  assert.equal(api.parseHalftimePerformance(summary,{...e,is_halftime:false},e.event_id,'nfl'),null);
+  const q3=structuredClone(summary); q3.header.competitions[0].status={period:3,type:{name:'STATUS_IN_PROGRESS',state:'in'}};
+  assert.equal(api.parseHalftimePerformance(q3,e,e.event_id,'nfl'),null);
+  const wrong=structuredClone(summary); wrong.boxscore.teams[1].team.id='99';
+  assert.equal(api.parseHalftimePerformance(wrong,e,e.event_id,'nfl'),null);
+  const misidentified=structuredClone(summary); misidentified.header.competitions[0].competitors[0].team.id='99';
+  assert.equal(api.parseHalftimePerformance(misidentified,e,e.event_id,'nfl'),null);
+});
+
+test('NBA halftime filters season averages while retaining live box score stats', () => {
+  const raw=event(); raw.status={period:2,type:{name:'STATUS_HALFTIME',state:'in',shortDetail:'Halftime'}};
+  raw.competitions[0].status=raw.status; const e=api.parseEvent(raw);
+  const box=(id)=>({team:{id},statistics:[{name:'totalRebounds',displayValue:'24'},
+    {name:'fieldGoalsMade-fieldGoalsAttempted',displayValue:'19-41'},{name:'avgPoints',displayValue:'112.0'}]});
+  const summary={header:{id:e.event_id,competitions:[{status:raw.status,competitors:[
+    {homeAway:'away',team:{id:'17'}},{homeAway:'home',team:{id:'8'}}]}]},boxscore:{teams:[box('17'),box('8')]}};
+  assert.deepEqual(api.parseHalftimePerformance(summary,e,e.event_id,'nba').home.stats,
+    {totalRebounds:'24','fieldGoalsMade-fieldGoalsAttempted':'19-41'});
+});
+
+test('fetchGames attaches verified ESPN halftime team performance without altering scores', async () => {
+  const raw=event(); raw.id='401873199'; raw.status={period:2,type:{name:'STATUS_HALFTIME',state:'in',shortDetail:'Halftime'}};
+  raw.competitions[0].status=raw.status; raw.season={type:3};
+  const box=(id,yards)=>({team:{id},statistics:[{name:'totalYards',displayValue:yards}]});
+  const summary={header:{id:raw.id,competitions:[{status:raw.status,competitors:[
+    {homeAway:'away',team:{id:'17'}},{homeAway:'home',team:{id:'8'}}]}]},boxscore:{teams:[box('17','172'),box('8','198')]}};
+  const fetcher=async (url)=> url.includes('/scoreboard?') ? {ok:true,json:async()=>({events:[raw]})}
+    : url.includes('/summary?') ? {ok:true,json:async()=>summary} : {ok:false,status:404};
+  const out=await api.fetchGames([{...game,espn_event_id:raw.id}],fetcher);
+  assert.equal(out.scores[0].away_score,3);
+  assert.equal(out.scores[0].home_score,14);
+  assert.equal(out.scores[0].halftime_performance.away.stats.totalYards,'172');
+  assert.equal(out.scores[0].halftime_performance.home.stats.totalYards,'198');
+});
+
 test('official score and situation preserve possession, field label, clock and zero quarter', () => {
   const e=api.parseEvent(event());
   assert.equal(e.state,'live');
@@ -274,10 +322,11 @@ test('missing summary does not hide the score or invent a fresh halftime start',
   assert.equal(result.scores[0].situation.halftime_ends_at,null);
   assert.equal(result.failed.length,0);
 });
-test('postseason has no generic halftime estimate or summary request', async () => {
+test('postseason has no generic halftime estimate; performance may fetch a summary', async () => {
   const raw=event();raw.season={type:3};raw.status.type={state:'in',name:'STATUS_HALFTIME',shortDetail:'Halftime'};
   const calls=[];const result=await api.fetchGames([game],async url=>{calls.push(url);return {ok:true,json:async()=>({events:[raw]})};});
-  assert.equal(calls.length,1);
+  assert.equal(calls.filter(x=>x.includes('/scoreboard?')).length,1);
+  assert.equal(calls.filter(x=>x.includes('/summary?')).length,1);
   assert.equal(result.scores[0].situation.halftime_ends_at,undefined);
 });
 const teamRef=id=>({$ref:`http://sports.core.api.espn.com/v2/sports/football/leagues/nfl/seasons/2026/teams/${id}?lang=en&region=us`});

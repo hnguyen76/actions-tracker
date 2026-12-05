@@ -14,6 +14,8 @@
   const lastLiveOdds = new Map();
   const SECOND_HALF_POLL_MS = 60000;  // the second-half line during halftime, at most once a minute per game
   const secondHalfCache = new Map();
+  const HALF_PERFORMANCE_POLL_MS = 15000;
+  const halfPerformanceCache = new Map();
   const ALIASES = {
     "delaware fightin blue hens": "delaware blue hens", "hawaii warriors": "hawaii rainbow warriors",
     "miami fl hurricanes": "miami hurricanes", "north carolina state wolfpack": "nc state wolfpack",
@@ -85,6 +87,73 @@
       away: { id: String(situation.away_espn_id || away.id || ""), abbr: cleanText(away.abbreviation, 12), logo: espnLogo(away) },
       home: { id: String(situation.home_espn_id || home.id || ""), abbr: cleanText(home.abbreviation, 12), logo: espnLogo(home) },
     };
+  }
+  // Box score statistics are cumulative. Accept them as a first-half summary only when
+  // the summary itself confirms halftime for the exact, team-matched game.
+  function parseHalftimePerformance(summary, event, eventId, league) {
+    if (!summary || String(summary.header && summary.header.id || "") !== String(eventId)
+      || !event || event.state !== "live" || event.is_halftime !== true) return null;
+    const comp = summary.header && Array.isArray(summary.header.competitions) && summary.header.competitions[0];
+    const status = comp && comp.status || {}, type = status.type || {};
+    const period = Number(status.period);
+    const atHalf = type.name === "STATUS_HALFTIME" || /^halftime$/i.test(type.shortDetail || type.description || "");
+    if (!atHalf || type.state !== "in" || !Number.isFinite(period) || period !== 2) return null;
+    const competitors = Array.isArray(comp.competitors) ? comp.competitors : [];
+    const teams = gameTeams(summary, event), situation = event.situation || {};
+    for (const side of ["away", "home"]) {
+      const headerTeam = competitors.find((item) => item && item.homeAway === side);
+      const id = String(headerTeam && headerTeam.team && headerTeam.team.id || "");
+      const expected = String(situation[side + "_espn_id"] || "");
+      if (!/^\d+$/.test(id) || (expected && expected !== id) || teams[side].id !== id) return null;
+    }
+    if (teams.away.id === teams.home.id) return null;
+    const allowed = league === "nba"
+      ? ["fieldGoalsMade-fieldGoalsAttempted", "fieldGoalPct", "threePointFieldGoalsMade-threePointFieldGoalsAttempted", "threePointFieldGoalPct", "totalRebounds", "assists", "totalTurnovers", "pointsInPaint"]
+      : ["firstDowns", "totalYards", "netPassingYards", "rushingYards", "yardsPerRushAttempt", "turnovers", "thirdDownEff", "possessionTime"];
+    const boxes = summary.boxscore && Array.isArray(summary.boxscore.teams) ? summary.boxscore.teams : [];
+    const output = { captured_at: new Date().toISOString() };
+    for (const side of ["away", "home"]) {
+      const box = boxes.find((item) => String(item && item.team && item.team.id || "") === teams[side].id);
+      if (!box || !Array.isArray(box.statistics)) return null;
+      const stats = {};
+      for (const item of box.statistics) {
+        if (!item || !allowed.includes(item.name)) continue;
+        const value = cleanText(item.displayValue, 30);
+        if (value && /^[0-9:.%/\-]+$/.test(value)) stats[item.name] = value;
+      }
+      if (!Object.keys(stats).length) return null;
+      output[side] = { stats };
+    }
+    return output;
+  }
+  async function fetchHalftimePerformance(game, event, fetcher) {
+    if (event.state !== "live" || !event.is_halftime || !canFetchMatchedEvent(game, event)) return null;
+    const key = game.league + "/" + event.event_id;
+    let cached = halfPerformanceCache.get(key);
+    if (cached && (cached.promise || Date.now() < cached.nextTry)) return cached.promise || cached.value;
+    if (!cached) cached = { value: null, nextTry: 0, promise: null };
+    cached.nextTry = Date.now() + HALF_PERFORMANCE_POLL_MS;
+    halfPerformanceCache.set(key, cached);
+    cached.promise = (async () => {
+      const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 4000);
+      try {
+        const halftime = halftimeCache.get(key);
+        if (halftime && halftime.summary && Date.now() - halftime.summary_at < 10000) {
+          const parsed = parseHalftimePerformance(halftime.summary, event, event.event_id, game.league);
+          if (parsed) cached.value = parsed;
+          return cached.value;
+        }
+        const url = `https://site.web.api.espn.com/apis/site/v2/sports/${PATHS[game.league]}/summary?event=${encodeURIComponent(event.event_id)}`;
+        const response = await fetcher(url, { mode: "cors", credentials: "omit", cache: "no-store", signal: controller.signal });
+        if (response.ok) {
+          const parsed = parseHalftimePerformance(await response.json(), event, event.event_id, game.league);
+          if (parsed) cached.value = parsed;
+        }
+      } catch (error) { /* ESPN stats are optional and cannot block or replace scores. */ }
+      finally { clearTimeout(timeout); }
+      return cached.value;
+    })().finally(() => { cached.promise = null; });
+    return cached.promise;
   }
   const sideOfTeam = (team, teams) => {
     const id = team && /^\d+$/.test(String(team.id || "")) ? String(team.id) : null;
@@ -336,7 +405,11 @@
       try {
         const url = `https://site.web.api.espn.com/apis/site/v2/sports/${PATHS[game.league]}/summary?event=${encodeURIComponent(event.event_id)}`;
         const res = await fetcher(url, { mode: "cors", credentials: "omit", cache: "no-store", signal: controller.signal });
-        if (res.ok) cached.endsAt = halftimeEnd(await res.json(), game, event.event_id);
+        if (res.ok) {
+          cached.summary = await res.json();
+          cached.summary_at = Date.now();
+          cached.endsAt = halftimeEnd(cached.summary, game, event.event_id);
+        }
       } catch (error) { /* The official Halftime label remains when no reliable timing anchor exists. */ }
       finally { clearTimeout(timeout); }
       return cached.endsAt;
@@ -576,8 +649,9 @@
             try { if (root.localStorage) root.localStorage.removeItem("actions-live-odds/" + game.league + "/" + e.event_id); } catch (error) {}
             nbaVisualCache.delete("nba/" + e.event_id);
           }
-          const [liveOdds, nbaVisual] = e.state === "live"
-            ? await Promise.all([fetchLiveOdds(game, e, fetcher), fetchNbaVisual(game, e, fetcher)]) : [null, null];
+          const [liveOdds, nbaVisual, halfPerformance] = e.state === "live"
+            ? await Promise.all([fetchLiveOdds(game, e, fetcher), fetchNbaVisual(game, e, fetcher),
+              fetchHalftimePerformance(game, e, fetcher)]) : [null, null, null];
           // Lock the halftime board through the rest of the game. Dropping this when Q3 starts made the 2H
           // pick disappear exactly when the user needed to track it.
           let secondHalf = null;
@@ -606,6 +680,7 @@
           return { ...base, situation, drive,
             ...(liveOdds ? { live_odds: liveOdds } : {}),
             ...(nbaVisual ? { nba_visual: nbaVisual } : {}),
+            ...(halfPerformance ? { halftime_performance: halfPerformance } : {}),
             ...(secondHalf ? { second_half: secondHalf } : {}) };
         };
         const pending = [];
@@ -626,6 +701,6 @@
     }));
     return result;
   }
-  root.ActionsLiveScores = { dateKey, parseEvent, matchEvent, parseDrive, parseBigPlays, parseNbaVisual, parseLiveOdds,
+  root.ActionsLiveScores = { dateKey, parseEvent, matchEvent, parseDrive, parseBigPlays, parseNbaVisual, parseLiveOdds, parseHalftimePerformance,
     parseSecondHalf, parseFirstHalf, parseFirstHalfTotal, impliedSecondHalf, halftimeEnd, fetchGames };
 })(globalThis);

@@ -7,6 +7,20 @@ const { createI18n } = require('../../src/actions_tracker/templates/static/i18n.
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/actions_tracker/templates/index.html'), 'utf8');
 
+test('halftime ESPN performance augments WagerHub only for a fresh matching live score', () => {
+  const block = source.slice(source.indexOf('  function halftimePerformanceForScore('), source.indexOf('  // one card per live game:'));
+  const resolve = vm.runInNewContext(`${block}\n halftimePerformanceForScore`);
+  const now = Date.parse('2026-12-05T18:40:00Z');
+  const wager = {state: 'live', source: 'WagerHub', away_score: 17, home_score: 21};
+  const fresh = {state: 'live', updated_at: '2026-12-05T18:39:55Z', away_score: 17, home_score: 21,
+    situation: {is_halftime: true, period: 2}, halftime_performance: {away: {stats: {}}, home: {stats: {}}}};
+  assert.ok(resolve(wager, fresh, now));
+  assert.equal(resolve({...wager, home_score: 24}, fresh, now), null);
+  assert.equal(resolve(wager, {...fresh, updated_at: '2026-12-05T18:39:00Z'}, now), null);
+  assert.equal(resolve(wager, {...fresh, situation: {is_halftime: false, period: 3}}, now), null);
+  assert.equal(resolve({...wager, state: 'final'}, fresh, now), null);
+});
+
 test('runtime table sorting follows the selected locale', () => {
   assert.match(source, /localeCompare\(String\(y\), localeTag\(\), \{ numeric: true \}\)/);
   assert.doesNotMatch(source, /localeCompare\(String\(y\), ["']vi["']/);

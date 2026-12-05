@@ -2547,12 +2547,26 @@ const DATA = /*__DATA__*/null;
     ], null, HOT);
   }
 
+  // ESPN halftime stats are auxiliary; a fresh WagerHub score remains primary. Never combine mismatched scores.
+  function halftimePerformanceForScore(score, fresh, now = Date.now()) {
+    if (!score || !fresh || score.state !== "live" || fresh.state !== "live"
+        || !fresh.situation || fresh.situation.is_halftime !== true || !fresh.halftime_performance) return null;
+    const age = now - Date.parse(fresh.updated_at);
+    if (!Number.isFinite(age) || age < 0 || age > 30000) return null;
+    for (const side of ["away", "home"]) {
+      const a = score[side + "_score"], b = fresh[side + "_score"];
+      if (a == null || b == null || !Number.isFinite(Number(a)) || Number(a) !== Number(b)) return null;
+    }
+    return { situation: fresh.situation, halftime_performance: fresh.halftime_performance };
+  }
   // one card per live game: the play row + the stored live game (colours, ESPN id) + the freshest score/drive
   function liveCards(rows) {
     const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
     return new Map(groupLiveRows(rows).map((group) => {
       const score = scoreOf(group), venue = neutralVenueFor(group.game_id);
+      const half = halftimePerformanceForScore(score, browserLive.scores.get(Number(group.game_id)));
       const base = { ...group, ...games.get(Number(group.game_id)), ...score,
+        ...(half || {}),
         neutral_site: venue ? true : null, venue: venue && venue.venue,
         venue_city: venue && venue.city, venue_state: venue && venue.state };
       return [Number(group.game_id), { ...base, plays: group.plays.map((play) => ({ ...base, ...play })) }];
