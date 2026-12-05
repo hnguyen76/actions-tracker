@@ -88,6 +88,18 @@ test('live updates reuse the card and preserve its pregame subtree', () => {
   assert.equal(h.nodes('asb-score')[0].textContent, '10');
   assert.equal(h.nodes('asb-clock')[0].textContent, '5:12 · 2nd');
 });
+test('neutral venue is shown only when confirmed and updates on the live card', () => {
+  const i18n = createI18n({}); i18n.setLocale('en');
+  const h = harness(i18n);
+  h.api.render(h.host, [game({neutral_site: null, venue: 'Ford Field'})]);
+  assert.equal(h.nodes('asb-neutral-venue').length, 0);
+  h.api.render(h.host, [game({neutral_site: true, venue: 'Ford Field'})]);
+  assert.equal(h.nodes('asb-neutral-venue')[0].textContent, 'Neutral · Ford Field');
+  h.api.render(h.host, [game({neutral_site: 1, venue: null})]);
+  assert.equal(h.nodes('asb-neutral-venue')[0].textContent, 'Neutral');
+  h.api.render(h.host, [game({neutral_site: false, venue: 'Ford Field'})]);
+  assert.equal(h.nodes('asb-neutral-venue').length, 0);
+});
 test('ordinary game clock, final and third-quarter status never become a countdown', () => {
   const h = harness();
   h.api.render(h.host, [game({ detail: '5:47 - 2nd', situation: { period: 2, clock: '5:47', halftime_ends_at: new Date(BASE + 10000).toISOString() } })]);

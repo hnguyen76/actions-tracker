@@ -59,6 +59,27 @@ def test_collect_live_only_games_in_progress_and_scores_table(tmp_path):
     assert s.loc[1, "updated_at"] == NOW and pd.isna(s.loc[3, "updated_at"])
 
 
+def test_collector_records_explicit_neutral_venue_for_live_and_upcoming(tmp_path, monkeypatch):
+    c = _db(tmp_path)
+    events = []
+    for event in BOARD["events"]:
+        comp = dict(event["competitions"][0], neutralSite=True,
+                    venue={"fullName": "Neutral Stadium", "address": {"city": "Charlotte", "state": "NC"}})
+        events.append(dict(event, competitions=[comp]))
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"events": events}
+
+    monkeypatch.setattr(live, "store_weather", lambda *args, **kwargs: None)
+    live.collect_espn(c, "ncaaf", NOW, get=lambda *args, **kwargs: R())
+    rows = {row["game_id"]: dict(row) for row in c.execute("SELECT * FROM game_venues")}
+    assert set(rows) == {1, 2}
+    assert all(row["neutral_site"] == 1 and row["venue"] == "Neutral Stadium" for row in rows.values())
+
+
 def test_no_request_when_nothing_is_being_played(tmp_path):
     c = _db(tmp_path)
     called = []

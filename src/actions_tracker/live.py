@@ -19,7 +19,7 @@ import requests
 from actions_tracker import betmgm, db
 from actions_tracker.config import TZ
 from actions_tracker.matching import match_events, normalize
-from actions_tracker.weather import parse_venue, store_weather
+from actions_tracker.weather import parse_venue, store_venues, store_weather
 from actions_tracker.game_context import parse_open, store_context, store_open
 
 ESPN = {
@@ -442,6 +442,12 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
             ids.append((gid, str(event_id)))
     conn.executemany("INSERT INTO live_game_ids(game_id, espn_event_id) VALUES (?, ?) "
                      "ON CONFLICT(game_id) DO UPDATE SET espn_event_id=excluded.espn_event_id", ids)
+    try:  # A venue must be assigned only to an exact, verified ESPN team pair.
+        verified = {gid for gid, _ in ids}
+        store_venues(conn, {gid: event.get("venue") for gid, event in (priced | scored).items()
+                            if gid in verified}, now)
+    except Exception:  # noqa: BLE001 - metadata should never stop live scores
+        pass
     mgm_second = {}
     halftime_ids = {gid for gid, event in scored.items() if event.get("state") == "in" and event.get("is_halftime") is True}
     if league == "ncaaf" and halftime_ids:

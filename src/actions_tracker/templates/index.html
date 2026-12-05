@@ -2368,6 +2368,18 @@ const DATA = /*__DATA__*/null;
     return ymd === today ? `Hôm nay (${d})` : ymd === tomorrow ? `Ngày mai (${d})` : d;
   };
 
+  function neutralVenueFor(gameId) {
+    const row = T("Venues").find((item) => Number(item.game_id) === Number(gameId));
+    return row && (row.neutral_site === 1 || row.neutral_site === true) ? row : null;
+  }
+  function matchWithNeutralVenue(r, showLeague = true) {
+    const venue = neutralVenueFor(r.game_id);
+    const match = r.match || `${r.away_abbr || "?"} @ ${r.home_abbr || "?"}`;
+    return el("span", { class: "match-venue" },
+      el("span", { text: showLeague ? `${leagueName(r.league)} · ${match}` : match }),
+      venue ? el("small", { class: "neutral-venue", text: [tr("Sân trung lập"), venue.venue].filter(Boolean).join(" · ") }) : null);
+  }
+
   // game-day decision: what to bet, how much, and why — for one US/Eastern date at a time
   function decideCard() {
     const all = rawFilter(T("Decisions")).filter(inRangeAhead);
@@ -2430,7 +2442,7 @@ const DATA = /*__DATA__*/null;
       text: (ACTION[r.action] || ACTION.skip).label + (r.stake_u > 0 ? ` ${num(r.stake_u, 1)}u` : "") });
     const cols = [
       { label: "Giờ đá", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
-      { label: "Trận", value: (r) => `${leagueName(r.league)} · ${r.match}` },
+      { label: "Trận", value: matchWithNeutralVenue },
       { label: "Expert", value: (r) => issuedExperts(r), sort: (r) => nExp(r) },
       { label: "Đặt bên", value: (r) => el("b", { text: r.pick }) },
       { label: "Vì sao", value: (r) => el("span", { class: "decision-reason" },
@@ -2454,7 +2466,7 @@ const DATA = /*__DATA__*/null;
     sk.querySelector("summary").textContent = `${skips.length} kèo chỉ có consensus — bỏ qua`;
     renderTable("decide-skip-table", skips, [
       { label: "Giờ đá", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
-      { label: "Trận", value: (r) => `${leagueName(r.league)} · ${r.match}` },
+      { label: "Trận", value: matchWithNeutralVenue },
       { label: "Kèo", value: (r) => MARKET_LABEL[r.market] || r.market },
       { label: "Expert", value: (r) => r.pick },
     ], null, HOT);
@@ -2464,7 +2476,9 @@ const DATA = /*__DATA__*/null;
   function liveCards(rows) {
     const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
     return new Map(groupLiveRows(rows).map((group) => {
-      const score = scoreOf(group), base = { ...group, ...games.get(Number(group.game_id)), ...score };
+      const score = scoreOf(group), venue = neutralVenueFor(group.game_id);
+      const base = { ...group, ...games.get(Number(group.game_id)), ...score,
+        neutral_site: venue ? true : null, venue: venue && venue.venue };
       return [Number(group.game_id), { ...base, plays: group.plays.map((play) => ({ ...base, ...play })) }];
     }));
   }
@@ -2512,7 +2526,7 @@ const DATA = /*__DATA__*/null;
     const grouped = groupLiveRows(rows);
     renderTable("inplay-table", grouped, [
       { label: "Giờ đá", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
-      { label: "Trận", value: (r) => `${leagueName(r.league)} · ${r.match.replace("@", " @ ")}` },
+      { label: "Trận", value: matchWithNeutralVenue },
       SCORE_COL,
       { label: "Các kèo", value: livePlayBadges, sort: (r) => (r.plays || []).length },
       { label: "Hiện tại", value: groupedLivePill, sort: (r) => liveSummaryTone(r.plays || [r]) },
@@ -2648,7 +2662,7 @@ const DATA = /*__DATA__*/null;
     renderTable("board-table", rawFilter(T("Upcoming_Board")).filter(inRangeAhead), [
       { label: "Giờ đá", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
       { label: "Giải", value: (r) => leagueName(r.league) },
-      { label: "Trận", value: (r) => `${r.away_abbr || "?"} @ ${r.home_abbr || "?"}` },
+      { label: "Trận", value: (r) => matchWithNeutralVenue(r, false) },
       { label: "Kèo", value: (r) => MARKET_LABEL[r.market] || r.market },
       { label: "Bên 1", value: (r) => boardSide(r, "a") },
       { label: "Bên 2", value: (r) => boardSide(r, "b") },
@@ -2658,7 +2672,7 @@ const DATA = /*__DATA__*/null;
     renderTable("upcoming-table", rows, [
       { label: "Giờ đá", value: (r) => fmtTime(r.start_time) },
       { label: "Giải", value: (r) => leagueName(r.league) },
-      { label: "Trận", value: (r) => `${r.away_abbr || "?"} @ ${r.home_abbr || "?"}` },
+      { label: "Trận", value: (r) => matchWithNeutralVenue(r, false) },
       { label: "Kèo", value: (r) => MARKET_LABEL[r.market] || r.market },
       { label: "Side đa số", value: (r) => sideName(r) },
       { label: "Expert", num: true, value: (r) => el("span", { class: "expert-ratio" },

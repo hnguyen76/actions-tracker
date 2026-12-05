@@ -12,6 +12,22 @@ test('runtime table sorting follows the selected locale', () => {
   assert.doesNotMatch(source, /localeCompare\(String\(y\), ["']vi["']/);
 });
 
+test('pick table labels only confirmed neutral venues and safely shows the stadium', () => {
+  const block = source.slice(source.indexOf('  function neutralVenueFor('), source.indexOf('  // game-day decision:'));
+  const venues = [{game_id: 1, neutral_site: 1, venue: 'Ford Field'},
+    {game_id: 2, neutral_site: 0, venue: 'Home Stadium'}, {game_id: 3, neutral_site: null, venue: 'Unknown'}];
+  const node = (tag, attrs, ...children) => ({tag, attrs, children: children.filter(Boolean)});
+  const render = vm.runInNewContext(`${block}\n matchWithNeutralVenue`, {
+    T: () => venues, el: node, leagueName: () => 'NCAAF', tr: text => text === 'Sân trung lập' ? 'Neutral' : text,
+  });
+  assert.equal(render({game_id: 1, match: 'TOL @ BUFF'}).children[1].attrs.text, 'Neutral · Ford Field');
+  assert.equal(render({game_id: 2, match: 'A @ B'}).children.length, 1);
+  assert.equal(render({game_id: 3, match: 'A @ B'}).children.length, 1);
+  assert.equal(render({game_id: 4, match: 'A @ B'}).children.length, 1);
+  venues[0].venue = null;
+  assert.equal(render({game_id: 1, match: 'A @ B'}).children[1].attrs.text, 'Neutral');
+});
+
 test('consensus verdict localizes the full template and its generated action', () => {
   assert.match(source, /tr\("Dễ dùng nhất: \{pct\}% expert cùng phía → \{action\}"/);
   assert.match(source, /action: tr\(best\.a\.action\)/);
