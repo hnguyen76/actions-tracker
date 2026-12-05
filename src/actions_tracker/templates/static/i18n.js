@@ -308,6 +308,7 @@
     "Closing line": ["Closing line", "收盘盘口", "Línea de cierre", "क्लोज़िंग लाइन", "클로징 라인"],
     "Nguồn line": ["Line source", "盘口来源", "Fuente de la línea", "लाइन स्रोत", "라인 출처"],
     "Line chưa xác minh": ["Line unverified", "盘口尚未核实", "Línea sin verificar", "लाइन सत्यापित नहीं", "라인 미확인"],
+    "Line điều chỉnh theo yêu cầu": ["Line adjusted at your request", "按您的要求调整盘口", "Línea ajustada a petición del usuario", "आपके अनुरोध पर समायोजित लाइन", "요청에 따라 조정된 라인"],
     "Số picks": ["Pick count", "投注数", "Número de jugadas", "पिक संख्या", "픽 수"],
     "Tỷ lệ expert": ["Expert consensus", "专家共识比例", "Consenso de expertos", "विशेषज्ञ सहमति", "전문가 동의율"],
     "Bên đông": ["Majority side", "多数方", "Lado mayoritario", "बहुमत की साइड", "다수 쪽"],

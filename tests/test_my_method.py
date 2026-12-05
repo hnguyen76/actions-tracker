@@ -226,9 +226,24 @@ def test_known_derived_miami_lock_is_not_graded_or_overwritten(tmp_path):
                  VALUES (309833,'spread','ncaaf','2026-12-05T17:00:00Z','2026-12-05','T7-CN','WF@MIA','WF',
                          5,7,'fade','home','MIA',-2.75,NULL,1,'2026-12-02T17:30:01Z')""")
     final = pd.DataFrame([{"game_id":309833,"status":"complete","home_score":24,"away_score":21}])
-    row = lock_decision_method_plays(conn, pd.DataFrame(columns=DECISION_PLAY_COLS), final, "2026-12-05T21:00:00Z").iloc[0]
+    row = lock_decision_method_plays(conn, pd.DataFrame(columns=DECISION_PLAY_COLS), final, "2026-12-05T17:30:00Z").iloc[0]
     assert (row.status, row.result, row.line_source) == ("unverified", None, "derived")
     assert conn.execute("SELECT line FROM decision_method_locks WHERE game_id=309833").fetchone()[0] == -2.75
+    conn.close()
+
+
+def test_miami_owner_correction_grades_minus_three_without_rewriting_original(tmp_path):
+    conn = db.connect(tmp_path / "corrected.db")
+    conn.execute("""INSERT INTO decision_method_locks(game_id,market,league,start_time,et_date,day_group,match,crowd,
+                 votes,total_votes,method,bet_side,pick,line,odds,stake_u,locked_at)
+                 VALUES (309833,'spread','ncaaf','2026-12-05T17:00:00Z','2026-12-05','T7-CN','WF@MIA','WF',
+                         5,7,'fade','home','MIA',-2.75,NULL,1,'2026-12-02T17:30:01Z')""")
+    for score, expected in [(24, "push"), (25, "win"), (23, "loss")]:
+        final = pd.DataFrame([{"game_id": 309833, "status": "complete", "home_score": score, "away_score": 21}])
+        row = lock_decision_method_plays(conn, pd.DataFrame(columns=DECISION_PLAY_COLS), final, "2026-12-05T21:00:00Z").iloc[0]
+        assert (row.line, row.odds, row.line_source, row.status, row.result, row.corrected_result) == (-3, None, "owner_correction", "corrected", None, expected)
+    original = conn.execute("SELECT line, odds, locked_at FROM decision_method_locks WHERE game_id=309833").fetchone()
+    assert tuple(original) == (-2.75, None, "2026-12-02T17:30:01Z")
     conn.close()
 
 

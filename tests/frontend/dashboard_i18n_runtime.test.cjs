@@ -60,12 +60,29 @@ test('decision source uses actual ESPN/WagerHub label or unverified warning', ()
   const block = source.slice(source.indexOf('  const decisionLineSource ='), source.indexOf('  const decisionDetail ='));
   const methods = [{game_id: 1, market: 'spread', line_source: 'ESPN'},
     {game_id: 2, market: 'spread', line_source: 'WagerHub'},
-    {game_id: 3, market: 'spread', line_source: 'derived', status: 'unverified'}];
+    {game_id: 3, market: 'spread', line_source: 'derived', status: 'unverified'},
+    {game_id: 4, market: 'spread', line_source: 'owner_correction'}];
   const getSource = vm.runInNewContext(`${block}\n decisionLineSource`, {T: () => methods, tr: x => x});
   assert.equal(getSource({game_id: 1, market: 'spread', action: 'mine'}), 'ESPN');
   assert.equal(getSource({game_id: 2, market: 'spread', action: 'mine'}), 'WagerHub');
   assert.equal(getSource({game_id: 3, market: 'spread', action: 'mine'}), 'Line chưa xác minh');
+  assert.equal(getSource({game_id: 4, market: 'spread', action: 'mine'}), 'Line điều chỉnh theo yêu cầu');
   assert.equal(getSource({game_id: 1, market: 'spread', action: 'paper'}), null);
+});
+
+test('owner-corrected line source is translated in all supported locales', () => {
+  const block = source.slice(source.indexOf('  const decisionLineSource ='), source.indexOf('  const decisionDetail ='));
+  const i18n = createI18n({});
+  const getSource = vm.runInNewContext(`${block}\n decisionLineSource`, {
+    T: () => [{game_id: 4, market: 'spread', line_source: 'owner_correction'}],
+    tr: text => i18n.text(text),
+  });
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const value = getSource({game_id: 4, market: 'spread', action: 'mine'});
+    assert.equal(value, i18n.dictionaries[locale]['Line điều chỉnh theo yêu cầu']);
+    assert.ok(value);
+  }
 });
 
 test('pick and unit signal shows both sides and discloses unavailable units across locales', () => {

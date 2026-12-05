@@ -51,15 +51,22 @@ def research_journal(decisions: pd.DataFrame, second_half: pd.DataFrame, owner_b
     rows: list[dict] = []
 
     for r in decisions.itertuples(index=False) if decisions is not None and not decisions.empty else []:
-        result = "unverified" if r.status == "unverified" else _value(r.result) or "pending"
+        corrected = getattr(r, "line_source", None) == "owner_correction"
+        if r.status == "unverified":
+            result = "unverified"
+        elif corrected:
+            result = _value(getattr(r, "corrected_result", None)) or "pending"
+        else:
+            result = _value(r.result) or "pending"
         rows.append({
             "entry_id": f"pregame-{int(r.game_id)}-{r.market}", "et_date": r.et_date,
             "start_time": r.start_time, "game_id": int(r.game_id), "league": r.league,
             "match": r.match, "kind": "pregame", "market": r.market, "method": r.method,
             "pick": r.pick, "line": _value(r.line), "odds": _value(r.odds), "votes": int(r.votes),
             "total_votes": int(r.total_votes), "status": r.status, "result": result,
-            "units": _units(result, _value(r.odds), _value(r.stake_u)), "title": None,
-            "observation": None, "hypothesis": None, "follow_up": None, "source": "Cách của bạn",
+            "units": None if corrected and _value(r.odds) is None else _units(result, _value(r.odds), _value(r.stake_u)), "title": None,
+            "observation": "Line -3 điều chỉnh theo yêu cầu; line gốc -2,75 là trung vị, odds chưa xác minh" if corrected else None,
+            "hypothesis": None, "follow_up": None, "source": "Điều chỉnh theo yêu cầu" if corrected else "Cách của bạn",
         })
 
     for r in second_half.itertuples(index=False) if second_half is not None and not second_half.empty else []:

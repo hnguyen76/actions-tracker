@@ -57,3 +57,15 @@ def test_research_journal_unverified_line_not_pending_or_graded():
     }])
     entry = research_journal(decisions, pd.DataFrame(), pd.DataFrame()).iloc[0]
     assert entry.status == "unverified" and entry.result == "unverified" and entry.units is None
+
+
+def test_research_owner_corrected_line_uses_separate_grade_without_assumed_odds():
+    decisions = pd.DataFrame([{
+        "game_id": 309833, "et_date": "2026-12-05", "start_time": "2026-12-05T17:00:00Z",
+        "league": "ncaaf", "match": "WF@MIA", "market": "spread", "method": "fade", "pick": "MIA",
+        "line": -3, "odds": None, "votes": 5, "total_votes": 7, "status": "corrected", "result": None,
+        "corrected_result": "push", "line_source": "owner_correction", "stake_u": 1.0,
+    }])
+    entry = research_journal(decisions, pd.DataFrame(), pd.DataFrame()).iloc[0]
+    assert (entry.line, entry.result, entry.status, entry.units) == (-3, "push", "corrected", None)
+    assert entry.source == "Điều chỉnh theo yêu cầu" and "odds chưa xác minh" in entry.observation
