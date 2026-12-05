@@ -27,6 +27,14 @@
 .asb-quarter-table tbody th { color: var(--ink); font-weight: 600; text-align: left; }
 .asb-quarter-table tbody tr:first-child { border-top: 1px solid var(--border-strong); }
 .asb-quarter-table .asb-total { color: var(--ink); font-weight: 700; }
+.asb-half-performance { margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); min-width: 0; }
+.asb-half-performance-title { color: var(--ink); font-size: 13px; }
+.asb-half-performance-updated { color: var(--muted); font-size: 11px; margin-left: 8px; }
+.asb-half-performance-table { width: 100%; margin: 8px 0 0; border-collapse: collapse; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.asb-half-performance-table th, .asb-half-performance-table td { padding: 5px 4px; border: 0; border-bottom: 1px solid var(--border); background: transparent; text-align: center; overflow-wrap: anywhere; }
+.asb-half-performance-table thead th { color: var(--ink); font-weight: 700; }
+.asb-half-performance-table tbody th { width: 48%; color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: normal; }
+.asb-half-performance-table tbody tr:last-child th, .asb-half-performance-table tbody tr:last-child td { border-bottom: 0; }
 .asb-situation { margin-top: 14px; padding: 9px 12px; border-radius: 9px; color: var(--ink-2); background: var(--raised); text-align: center; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .asb-red-zone { color: var(--warning); }
 .asb-drive { margin-top: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); min-width: 0; overflow: hidden; }

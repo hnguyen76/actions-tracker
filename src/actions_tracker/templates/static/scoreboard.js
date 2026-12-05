@@ -144,6 +144,52 @@
     return scroll;
   }
 
+  // ESPN box-score totals captured during the actual halftime, not live 2H totals.
+  function halftimePerformance(game) {
+    const data = game.halftime_performance;
+    if (!data || !data.away || !data.home || !data.away.stats || !data.home.stats) return null;
+    const fields = game.league === "nba" ? [
+      ["fieldGoalsMade-fieldGoalsAttempted", "Ném rổ thành công/thử"],
+      ["fieldGoalPct", "Tỷ lệ ném rổ"],
+      ["threePointFieldGoalsMade-threePointFieldGoalsAttempted", "Ném 3 điểm thành công/thử"],
+      ["threePointFieldGoalPct", "Tỷ lệ ném 3 điểm"],
+      ["totalRebounds", "Rebounds"], ["assists", "Assists"], ["totalTurnovers", "Mất bóng"],
+      ["pointsInPaint", "Điểm trong khu vực rổ"],
+    ] : [
+      ["firstDowns", "First downs"], ["totalYards", "Tổng yards"],
+      ["netPassingYards", "Passing yards"], ["rushingYards", "Rushing yards"],
+      ["yardsPerRushAttempt", "Yards mỗi lần chạy"], ["turnovers", "Mất bóng"],
+      ["thirdDownEff", "Third down"], ["possessionTime", "Thời gian giữ bóng"],
+    ];
+    const usable = fields.filter(([key]) => data.away.stats[key] != null || data.home.stats[key] != null);
+    if (!usable.length) return null;
+    const section = node("section", "asb-half-performance");
+    section.append(node("strong", "asb-half-performance-title", tr("Thống kê hiệp 1 · ESPN")));
+    const stamp = data.captured_at ? new Date(data.captured_at) : null;
+    if (stamp && Number.isFinite(stamp.getTime())) {
+      const updated = stamp.toLocaleTimeString(root.ActionsI18n ? root.ActionsI18n.localeTag() : "vi-VN",
+        { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      section.append(node("span", "asb-half-performance-updated", tr("Cập nhật {time}", { time: updated })));
+    }
+    const table = node("table", "asb-half-performance-table");
+    table.setAttribute("aria-label", tr("Thống kê hiệp 1 · ESPN"));
+    const thead = node("thead"), head = node("tr");
+    head.append(node("th", "", abbreviation(game, "away")), node("th", "", tr("Chỉ số")), node("th", "", abbreviation(game, "home")));
+    thead.append(head);
+    const tbody = node("tbody");
+    for (const [key, label] of usable) {
+      const row = node("tr");
+      const value = side => {
+        const v = data[side].stats[key];
+        return v === null || v === undefined || v === "" ? "–" : String(v);
+      };
+      row.append(node("td", "", value("away")), node("th", "", tr(label)), node("td", "", value("home")));
+      tbody.append(row);
+    }
+    table.append(thead, tbody); section.append(table);
+    return section;
+  }
+
   // Perspective field drawn in a 1200 x 100 box: 120 yards including both end zones, the far (top) edge 92.5% as wide
   // as the near (bottom) edge, so yard lines fan out from the 50. The ball and the drive bar sit at mid height.
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -585,6 +631,10 @@
       }
     }
     card.append(main);
+    if (halftime) {
+      const performance = halftimePerformance(game);
+      if (performance) card.append(performance);
+    }
     const nba = nbaVisual(game);
     if (nba) card.append(nba);
     const bet = betStrips(game);
@@ -659,14 +709,14 @@
     current.dataset.gameId = fresh.dataset.gameId;
     const label = typeof fresh.getAttribute === "function" ? fresh.getAttribute("aria-label") : fresh.attributes["aria-label"];
     if (label) current.setAttribute("aria-label", label);
-    const order = ["asb-meta", "asb-neutral-venue", "asb-main", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
+    const order = ["asb-meta", "asb-neutral-venue", "asb-main", "asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
     patchBlock(current, fresh, "asb-meta", order, "live-card-pregame");
     patchBlock(current, fresh, "asb-neutral-venue", order, "live-card-pregame");
     let main = directChild(current, "asb-main"), freshMain = directChild(fresh, "asb-main");
     if (!main || !freshMain) main = patchBlock(current, fresh, "asb-main", order, "live-card-pregame");
     else for (const name of ["asb-away", "asb-quarters", "asb-home"])
       patchBlock(main, freshMain, name, ["asb-away", "asb-quarters", "asb-home"]);
-    for (const name of ["asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"])
+    for (const name of ["asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"])
       patchBlock(current, fresh, name, order, "live-card-pregame");
     return current;
   }

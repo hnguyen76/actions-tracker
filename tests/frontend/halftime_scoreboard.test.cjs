@@ -128,6 +128,49 @@ test('official halftime status alone is retained while an empty status remains n
   const s = h.api.parseSituation({ status: { type: { name: 'STATUS_HALFTIME' } }, competitions: [{}] });
   assert.equal(s.is_halftime, true);
 });
+test('halftime team stats open below the scoreboard and update without replacing the card', () => {
+  const h = harness();
+  h.api.render(h.host, [game({ detail: '0:03 - 2nd', situation: { period: 2, clock: '0:03' } })]);
+  const card = h.nodes('asb-card')[0];
+  const perf = { captured_at: '2026-11-15T16:09:58Z',
+    away: {stats: {totalYards: '172', turnovers: '1', thirdDownEff: '2-5'}},
+    home: {stats: {totalYards: '198', turnovers: '0'}} };
+  h.api.render(h.host, [game({ halftime_performance: perf })]);
+  assert.equal(h.nodes('asb-card')[0], card);
+  const summary = h.nodes('asb-half-performance')[0];
+  assert.ok(summary);
+  assert.equal(card.children.indexOf(summary), card.children.findIndex(n => n.className === 'asb-main') + 1);
+  assert.match(summary.textContent, /Thống kê hiệp 1 · ESPN/);
+  assert.match(summary.textContent, /172Tổng yards198/);
+  assert.match(summary.textContent, /1Mất bóng0/);
+  assert.match(summary.textContent, /2-5Third down–/);
+  h.api.render(h.host, [game({detail: '14:55 - 3rd', situation: {period: 3, clock: '14:55'}, halftime_performance: perf})]);
+  assert.equal(h.nodes('asb-half-performance').length, 0);
+});
+test('halftime summary tolerates missing data and renders NBA statistics', () => {
+  const i18n = createI18n({}); i18n.setLocale('en');
+  const h = harness(i18n);
+  h.api.render(h.host, [game({ halftime_performance: null })]);
+  assert.equal(h.nodes('asb-half-performance').length, 0);
+  h.api.render(h.host, [game({ league: 'nba', halftime_performance: {
+    away: {stats: {totalRebounds: '22', totalTurnovers: '4'}},
+    home: {stats: {totalRebounds: '18', totalTurnovers: '2'}},
+  } })]);
+  const summary = h.nodes('asb-half-performance')[0];
+  assert.match(summary.textContent, /First-half stats · ESPN/);
+  assert.match(summary.textContent, /22Rebounds18/);
+  assert.match(summary.textContent, /4Turnovers2/);
+});
+test('halftime summary labels use the selected language', () => {
+  for (const [locale, title] of [['vi', 'Thống kê hiệp 1 · ESPN'], ['en', 'First-half stats · ESPN'],
+    ['zh', '上半场数据 · ESPN'], ['es', 'Estadísticas del primer tiempo · ESPN'],
+    ['hi', 'पहले हाफ के आँकड़े · ESPN'], ['ko', '전반전 통계 · ESPN']]) {
+    const i18n = createI18n({}); i18n.setLocale(locale);
+    const h = harness(i18n);
+    h.api.render(h.host, [game({ halftime_performance: { away: {stats: {totalYards: '100'}}, home: {stats: {totalYards: '120'}} } })]);
+    assert.equal(h.nodes('asb-half-performance-title')[0].textContent, title);
+  }
+});
 test('scoreboard localizes generated labels directly and a timestamp never references an undeclared root', () => {
   const interpolate = (value, vars) => String(value).replace(/\{(\w+)\}/g, (all, key) => vars && key in vars ? vars[key] : all);
   const messages = {
