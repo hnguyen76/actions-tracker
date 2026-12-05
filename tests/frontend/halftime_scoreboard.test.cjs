@@ -93,8 +93,8 @@ test('neutral venue is shown only when confirmed and updates on the live card', 
   const h = harness(i18n);
   h.api.render(h.host, [game({neutral_site: null, venue: 'Ford Field'})]);
   assert.equal(h.nodes('asb-neutral-venue').length, 0);
-  h.api.render(h.host, [game({neutral_site: true, venue: 'Ford Field'})]);
-  assert.equal(h.nodes('asb-neutral-venue')[0].textContent, 'Neutral · Ford Field');
+  h.api.render(h.host, [game({neutral_site: true, venue: 'Ford Field', venue_city: 'Detroit', venue_state: 'MI'})]);
+  assert.equal(h.nodes('asb-neutral-venue')[0].textContent, 'Neutral · Ford Field · Detroit, MI');
   h.api.render(h.host, [game({neutral_site: 1, venue: null})]);
   assert.equal(h.nodes('asb-neutral-venue')[0].textContent, 'Neutral');
   h.api.render(h.host, [game({neutral_site: false, venue: 'Ford Field'})]);

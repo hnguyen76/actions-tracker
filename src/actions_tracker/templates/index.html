@@ -2372,12 +2372,19 @@ const DATA = /*__DATA__*/null;
     const row = T("Venues").find((item) => Number(item.game_id) === Number(gameId));
     return row && (row.neutral_site === 1 || row.neutral_site === true) ? row : null;
   }
+  function venueDetails(venue) {
+    const name = String(venue.venue || "").trim();
+    const city = String(venue.city || "").trim(), stateName = String(venue.state || "").trim();
+    const location = [city, stateName].filter(Boolean).filter((value, index, all) =>
+      all.findIndex((part) => part.toLowerCase() === value.toLowerCase()) === index).join(", ");
+    return [name, location && !name.toLowerCase().includes(location.toLowerCase()) ? location : ""].filter(Boolean).join(" · ");
+  }
   function matchWithNeutralVenue(r, showLeague = true) {
     const venue = neutralVenueFor(r.game_id);
     const match = r.match || `${r.away_abbr || "?"} @ ${r.home_abbr || "?"}`;
     return el("span", { class: "match-venue" },
       el("span", { text: showLeague ? `${leagueName(r.league)} · ${match}` : match }),
-      venue ? el("small", { class: "neutral-venue", text: [tr("Sân trung lập"), venue.venue].filter(Boolean).join(" · ") }) : null);
+      venue ? el("small", { class: "neutral-venue", text: [tr("Sân trung lập"), venueDetails(venue)].filter(Boolean).join(" · ") }) : null);
   }
 
   // game-day decision: what to bet, how much, and why — for one US/Eastern date at a time
@@ -2478,7 +2485,8 @@ const DATA = /*__DATA__*/null;
     return new Map(groupLiveRows(rows).map((group) => {
       const score = scoreOf(group), venue = neutralVenueFor(group.game_id);
       const base = { ...group, ...games.get(Number(group.game_id)), ...score,
-        neutral_site: venue ? true : null, venue: venue && venue.venue };
+        neutral_site: venue ? true : null, venue: venue && venue.venue,
+        venue_city: venue && venue.city, venue_state: venue && venue.state };
       return [Number(group.game_id), { ...base, plays: group.plays.map((play) => ({ ...base, ...play })) }];
     }));
   }
