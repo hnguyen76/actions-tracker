@@ -48,7 +48,7 @@ def in_play(scores: pd.DataFrame, my_method: pd.DataFrame, rule_plays: pd.DataFr
                      **{name: getattr(r, name, None) for name in TICKET_META_COLS}})
 
     for r in my_method.itertuples() if len(my_method) else []:
-        if r.status != "graded":
+        if r.status not in {"graded", "unverified"}:
             add(r, "Cách của bạn", getattr(r, "market", "spread"), r.pick, r.line, r.bet_side,
                 f"{r.crowd} {r.votes}/{r.total_votes}")
     for r in rule_plays.itertuples() if len(rule_plays) else []:

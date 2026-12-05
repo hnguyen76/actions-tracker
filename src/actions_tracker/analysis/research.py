@@ -51,7 +51,7 @@ def research_journal(decisions: pd.DataFrame, second_half: pd.DataFrame, owner_b
     rows: list[dict] = []
 
     for r in decisions.itertuples(index=False) if decisions is not None and not decisions.empty else []:
-        result = _value(r.result) or "pending"
+        result = "unverified" if r.status == "unverified" else _value(r.result) or "pending"
         rows.append({
             "entry_id": f"pregame-{int(r.game_id)}-{r.market}", "et_date": r.et_date,
             "start_time": r.start_time, "game_id": int(r.game_id), "league": r.league,

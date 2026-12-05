@@ -213,7 +213,7 @@ def _collect_odds(conn, api, league: str, now: str, budget: bool = False) -> lis
                     by_event.setdefault(l["event_id"], []).append(l)
                 db.upsert_games(conn, [{"id": gid, "odds_event_id": e["event_id"]} for gid, e in matched.items()], now)
                 db.upsert_lines(conn, [{**l, "game_id": gid} for gid, e in matched.items()
-                                       for l in by_event[e["event_id"]]], now)
+                                       for l in by_event[e["event_id"]]], now, source="Odds API")
                 db.set_meta(conn, f"odds_at_{league}", now)
                 print(f"[{league}] odds: {len(matched)}/{len(upcoming)} tran sap da co line")
             except Exception as e:  # noqa: BLE001

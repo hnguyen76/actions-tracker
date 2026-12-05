@@ -33,8 +33,12 @@ WEEKDAY_DECISION_VOTES = 2
 WEEKDAY_DECISION_LEAGUES = ("nfl", "ncaaf", "nba")
 WEEKDAY_DECISION_MARKETS = ("spread", "total", "ml")
 DECISION_PLAY_COLS = ["game_id", "league", "market", "start_time", "et_date", "day_group", "match", "crowd",
-                      "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result"]
-_DECISION_LOCK_COLS = DECISION_PLAY_COLS[:-2]
+                      "votes", "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "status", "result", "line_source", "line_captured_at"]
+_DECISION_LOCK_COLS = DECISION_PLAY_COLS[:-4] + ["line_source", "line_captured_at"]
+
+# Audited 2026-12-05: Miami -2.75 was the median of -3 and -2.5 expert picks,
+# with no book quote at the lock time. Keep the original DB row, not a fabricated correction.
+_KNOWN_DERIVED_LOCKS = {(309833, "spread")}
 
 
 def _num(v):
@@ -195,6 +199,33 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
     if pd.isna(now_dt):
         raise ValueError(f"invalid current time: {now}")
 
+    # Old DBs may predate source tracking. A missing source remains unknown, never guessed.
+    if "line_source" not in {r[1] for r in conn.execute("PRAGMA table_info(decision_method_locks)")}:
+        conn.execute("ALTER TABLE decision_method_locks ADD COLUMN line_source TEXT")
+    if "line_captured_at" not in {r[1] for r in conn.execute("PRAGMA table_info(decision_method_locks)")}:
+        conn.execute("ALTER TABLE decision_method_locks ADD COLUMN line_captured_at TEXT")
+
+    snapshot_cols = {r[1] for r in conn.execute("PRAGMA table_info(line_snapshots)")}
+
+    def real_quote(row):
+        if "source" not in snapshot_cols:
+            return None
+        # Quotes must be pregame, observable by now, and recent; don't reconstruct a book price from picks.
+        quotes = conn.execute(
+            "SELECT line, odds, source, captured_at FROM line_snapshots "
+            "WHERE game_id=? AND market=? AND side=? AND source IN ('WagerHub','ESPN') "
+            "AND line IS NOT NULL ORDER BY CASE source WHEN 'WagerHub' THEN 0 ELSE 1 END, captured_at DESC",
+            (int(row.game_id), row.market, row.bet_side)).fetchall()
+        start = pd.to_datetime(row.start_time, utc=True, errors="coerce")
+        for line, odds, source, captured in quotes:
+            when = pd.to_datetime(captured, utc=True, errors="coerce")
+            # The record supports win/loss/push only, not split-settlement Asian quarter lines.
+            if (abs(float(line) * 2 - round(float(line) * 2)) < 1e-8 and pd.notna(when)
+                    and pd.notna(start) and when < start
+                    and pd.Timedelta(0) <= now_dt - when <= pd.Timedelta(minutes=15)):
+                return float(line), odds, source, captured
+        return None
+
     # A dated method change may invalidate recommendations for games that have not started yet. Retire only
     # those future locks; anything already started remains immutable historical evidence. Without this small
     # migration, a 2-expert row frozen under the former weekday rule would remain visible after the owner
@@ -213,11 +244,21 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
             start = pd.to_datetime(row.start_time, utc=True, errors="coerce")
             if row.status == "graded" or pd.isna(start) or start <= now_dt:
                 continue
-            if row.market != "ml" and (row.line is None or pd.isna(row.line)):
+            quote = real_quote(row) if row.market != "ml" else None
+            if row.market != "ml" and quote is None:
                 continue
             values = []
             for col in _DECISION_LOCK_COLS:
-                value = getattr(row, col)
+                if col == "line_source":
+                    value = quote[2] if quote else None
+                elif col == "line_captured_at":
+                    value = quote[3] if quote else None
+                elif col == "line" and quote:
+                    value = quote[0]
+                elif col == "odds" and quote:
+                    value = quote[1]
+                else:
+                    value = getattr(row, col)
                 if value is None or (not isinstance(value, str) and pd.isna(value)):
                     value = None
                 elif col in {"game_id", "votes", "total_votes", "odds"}:
@@ -246,15 +287,19 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
         game = picks[pd.to_numeric(picks["game_id"], errors="coerce") == int(row.game_id)] \
             if picks is not None and not picks.empty else pd.DataFrame()
         result = None
-        if not game.empty:
+        if not game.empty and (int(row.game_id), row.market) not in _KNOWN_DERIVED_LOCKS:
             rep = game.iloc[-1]
             if (rep.get("status") == "complete" and pd.notna(rep.get("home_score"))
                     and pd.notna(rep.get("away_score")) and (row.market == "ml" or pd.notna(row.line))):
                 result = grade_side(row.market, row.bet_side, None if row.market == "ml" else float(row.line),
                                     int(rep["home_score"]), int(rep["away_score"]))
         results.append(result)
-    locked["status"] = ["graded" if result else "pending" for result in results]
+    locked["status"] = ["unverified" if (int(row.game_id), row.market) in _KNOWN_DERIVED_LOCKS
+                        else "graded" if result else "pending"
+                        for row, result in zip(locked.itertuples(index=False), results)]
     locked["result"] = results
+    locked["line_source"] = ["derived" if (int(row.game_id), row.market) in _KNOWN_DERIVED_LOCKS
+                             else row.line_source or "unverified" for row in locked.itertuples(index=False)]
     locked = locked[DECISION_PLAY_COLS].astype(object)
 
     keys = set(zip(locked["game_id"].astype(int), locked["market"].astype(str)))
@@ -266,8 +311,9 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
         # An unpriced spread/total is not an actionable issued play. Keep old graded rows for legacy stats,
         # but do not let a current recommendation appear until it can be frozen at a real line.
         starts = pd.to_datetime(dynamic["start_time"], utc=True, errors="coerce")
-        unpriced_upcoming = ((starts > now_dt) & (dynamic["market"] != "ml")
-                             & pd.to_numeric(dynamic["line"], errors="coerce").isna())
+        # A modern unissued play must not reappear after kickoff using a synthetic expert median.
+        cutoff = pd.Timestamp("2026-12-05T00:00:00Z")
+        unpriced_upcoming = ((starts > now_dt) | (starts >= cutoff)) & (dynamic["market"] != "ml")
         dynamic = dynamic[~unpriced_upcoming]
     out = pd.concat([dynamic, locked], ignore_index=True)[DECISION_PLAY_COLS]
     return out.sort_values(["start_time", "market"], ascending=[False, True], kind="stable") \

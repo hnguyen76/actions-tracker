@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS closing_lines(
     PRIMARY KEY(game_id, market, side));
 CREATE TABLE IF NOT EXISTS line_snapshots(
     game_id INTEGER, market TEXT, side TEXT, line REAL, odds INTEGER,
-    tickets_pct REAL, money_pct REAL, captured_at TEXT,
+    tickets_pct REAL, money_pct REAL, captured_at TEXT, source TEXT,
     PRIMARY KEY(game_id, market, side, captured_at));
 CREATE TABLE IF NOT EXISTS league_status(
     league TEXT PRIMARY KEY, last_success_at TEXT, last_error TEXT, last_error_at TEXT);
@@ -98,6 +98,14 @@ def _migrate(conn: sqlite3.Connection) -> None:
     pick_cols = {r[1] for r in conn.execute("PRAGMA table_info(picks)")}
     if "expert_note" not in pick_cols:
         conn.execute("ALTER TABLE picks ADD COLUMN expert_note TEXT")
+    snapshot_cols = {r[1] for r in conn.execute("PRAGMA table_info(line_snapshots)")}
+    if "source" not in snapshot_cols:
+        conn.execute("ALTER TABLE line_snapshots ADD COLUMN source TEXT")
+    lock_cols = {r[1] for r in conn.execute("PRAGMA table_info(decision_method_locks)")}
+    if "line_source" not in lock_cols:
+        conn.execute("ALTER TABLE decision_method_locks ADD COLUMN line_source TEXT")
+    if "line_captured_at" not in lock_cols:
+        conn.execute("ALTER TABLE decision_method_locks ADD COLUMN line_captured_at TEXT")
     conn.commit()
 
 
@@ -149,7 +157,7 @@ def upsert_picks(conn: sqlite3.Connection, rows: list[dict], updated_at: str) ->
     conn.commit()
 
 
-def upsert_lines(conn: sqlite3.Connection, rows: list[dict], captured_at: str) -> None:
+def upsert_lines(conn: sqlite3.Connection, rows: list[dict], captured_at: str, source: str | None = None) -> None:
     """Store line + public % only while the game has not started, so the last write is the closing line."""
     cols = LINE_COLS + ["captured_at"]
     values = _values(rows, LINE_COLS, captured_at)
@@ -165,9 +173,9 @@ def upsert_lines(conn: sqlite3.Connection, rows: list[dict], captured_at: str) -
         [v + (v[0], captured_at) for v in values],
     )
     conn.executemany(
-        f"INSERT OR REPLACE INTO line_snapshots({', '.join(cols)}) "
-        f"VALUES ({', '.join('?' * len(cols))})",
-        eligible,
+        f"INSERT OR REPLACE INTO line_snapshots({', '.join(cols)}, source) "
+        f"VALUES ({', '.join('?' * (len(cols) + 1))})",
+        [v + (source,) for v in eligible],
     )
     conn.commit()
 

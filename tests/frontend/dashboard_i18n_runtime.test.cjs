@@ -45,6 +45,29 @@ test('pregame signals render structured kinds and retain legacy text fallback', 
     'all three archived pregame-signal renderers must use structured localization');
 });
 
+test('unverified research lines are not shown as pending or graded', () => {
+  const block = source.slice(source.indexOf('  function researchPlay('), source.indexOf('  function researchNote('));
+  const node = (tag, attrs, ...children) => ({tag, attrs, children});
+  const render = vm.runInNewContext(`${block}\n researchPlay`, {
+    el: node, tr: text => text, waitPill: () => ({label: 'pending'}), resultPill: () => ({label: 'graded'}),
+    leagueName: value => value, MARKET_LABEL: {spread: 'Spread'}, ln: () => '',
+  });
+  const result = render({status:'unverified', result:'unverified', league:'ncaaf', match:'WF@MIA', market:'spread'});
+  assert.equal(result.children[0].children[1].attrs.text, 'Line chưa xác minh');
+});
+
+test('decision source uses actual ESPN/WagerHub label or unverified warning', () => {
+  const block = source.slice(source.indexOf('  const decisionLineSource ='), source.indexOf('  const decisionDetail ='));
+  const methods = [{game_id: 1, market: 'spread', line_source: 'ESPN'},
+    {game_id: 2, market: 'spread', line_source: 'WagerHub'},
+    {game_id: 3, market: 'spread', line_source: 'derived', status: 'unverified'}];
+  const getSource = vm.runInNewContext(`${block}\n decisionLineSource`, {T: () => methods, tr: x => x});
+  assert.equal(getSource({game_id: 1, market: 'spread', action: 'mine'}), 'ESPN');
+  assert.equal(getSource({game_id: 2, market: 'spread', action: 'mine'}), 'WagerHub');
+  assert.equal(getSource({game_id: 3, market: 'spread', action: 'mine'}), 'Line chưa xác minh');
+  assert.equal(getSource({game_id: 1, market: 'spread', action: 'paper'}), null);
+});
+
 test('pick and unit signal shows both sides and discloses unavailable units across locales', () => {
   const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
   const i18n = createI18n({});
