@@ -408,7 +408,7 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
     # lines only before kickoff (upsert_lines ignores started games), so the last write is the closing line
     priced = match_events(upcoming, [e for e in events if e["state"] == "pre"]) if upcoming else {}
     db.upsert_lines(conn, [{**x, "game_id": gid, "tickets_pct": None, "money_pct": None}
-                           for gid, e in priced.items() for x in e["lines"]], now)
+                           for gid, e in priced.items() for x in e["lines"]], now, source="ESPN")
     # ESPN's NCAAF feed has no period props. Save the exact BetMGM 1H board while the game is still upcoming,
     # so it is available when the short-lived 2H board opens at halftime.
     try:

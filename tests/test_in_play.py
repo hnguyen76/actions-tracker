@@ -29,3 +29,18 @@ def test_in_play_lists_live_and_ungraded_finals_with_cover_status():
     assert (by[(1, "spread")].now, by[(1, "spread")].crowd) == ("win", "LSU 8/10")      # TEX +5 at 7-7
     assert by[(2, "total")].now == "win" and by[(2, "spread")].now == "win"           # 40 < 50.5; IU by 14 > 9.5
     assert out.iloc[0].state == "live"                                                  # live games first
+
+
+def test_unverified_method_is_excluded_but_same_game_owner_and_rule_remain():
+    scores = pd.DataFrame([dict(game_id=309833, away_score=14, home_score=17, state="live",
+                                detail="4th", graded=False)])
+    common = dict(game_id=309833, league="ncaaf", start_time="t1", match="WF@MIA", pick="MIA",
+                  bet_side="home")
+    method = pd.DataFrame([dict(common, status="unverified", line=-2.75, market="spread",
+                                crowd="WF", votes=5, total_votes=7)])
+    rule = pd.DataFrame([dict(common, status="pending", line=-3.0, market="spread", rule_name="Rule")])
+    owner = pd.DataFrame([dict(common, status="pending", line=-3.5, market="spread", source="Bet của bạn")])
+    out = in_play(scores, method, rule, owner)
+    assert set(out.source) == {"Rule", "Bet của bạn"}
+    assert set(out.line) == {-3.0, -3.5}
+    assert dict(zip(out.source, out.now)) == {"Rule": "push", "Bet của bạn": "loss"}

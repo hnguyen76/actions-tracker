@@ -43,7 +43,8 @@ def decisions(rule_plays: pd.DataFrame, rule_summary: pd.DataFrame, upcoming: pd
     rows = []
     mine = {}
     if my_method is not None and not my_method.empty:
-        up = my_method[(my_method["status"] != "graded") & (my_method["start_time"].astype(str) > now)]
+        up = my_method[~my_method["status"].isin(["graded", "unverified"])
+                       & (my_method["start_time"].astype(str) > now)]
         mine = {(int(m.game_id), getattr(m, "market", "spread")): m for m in up.itertuples()}
     covered = set()
     status = dict(zip(rule_summary["rule_id"], rule_summary["decision"])) if not rule_summary.empty else {}
@@ -90,7 +91,11 @@ def decisions(rule_plays: pd.DataFrame, rule_summary: pd.DataFrame, upcoming: pd
             action = "bet" if action == "bet" else "mine"
             if action == "mine":
                 states = [*states, "mine"]
-        rows.append(base | {"action": action, "pick": f"{first['pick']}{_line(market, first['line'])}",
+        # The user's method has its own frozen entry line. A same-side rule may carry a different,
+        # later, or proxy line; never substitute it while presenting the method as the action.
+        displayed_pick = (f"{m.pick}{_line(market, m.line)}" if m is not None and action == "mine"
+                          else f"{first['pick']}{_line(market, first['line'])}")
+        rows.append(base | {"action": action, "pick": displayed_pick,
                             "stake_u": (float(getattr(m, "stake_u", 0) or 0) if action == "mine"
                                         else max(STAKE.get(s, 0.0) for s in states)), "reason": reason})
     for (game_id, market), m in mine.items():

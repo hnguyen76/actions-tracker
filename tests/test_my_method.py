@@ -145,6 +145,7 @@ def test_decision_is_locked_at_first_line_and_survives_late_consensus_drop(tmp_p
         "votes": 7, "total_votes": 9, "method": "follow", "bet_side": "away", "pick": "LV",
         "line": 6.5, "odds": -105, "stake_u": .5, "status": "pending", "result": None,
     }], columns=DECISION_PLAY_COLS)
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (20,'spread','away',6.5,-105,'2026-11-30T00:00:00Z','ESPN')")
     locked = lock_decision_method_plays(conn, first, pd.DataFrame(), "2026-11-30T00:00:00Z")
     assert (locked.iloc[0]["pick"], locked.iloc[0]["line"], locked.iloc[0]["votes"],
             locked.iloc[0]["total_votes"]) == ("LV", 6.5, 7, 9)
@@ -173,6 +174,7 @@ def test_method_change_retires_only_future_locks_that_no_longer_qualify(tmp_path
         "votes": 2, "total_votes": 3, "method": "follow", "bet_side": "home", "pick": "B",
         "line": -3.0, "odds": -110, "stake_u": 1.0, "status": "pending", "result": None,
     }], columns=DECISION_PLAY_COLS)
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (30,'spread','home',-3,-110,'2026-11-30T20:00:00Z','ESPN')")
     lock_decision_method_plays(conn, old, pd.DataFrame(), "2026-11-30T20:00:00Z")
     assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 1
 
@@ -194,6 +196,39 @@ def test_unpriced_spread_is_not_issued_or_locked(tmp_path):
     out = lock_decision_method_plays(conn, candidate, pd.DataFrame(), "2026-11-30T01:00:00Z")
     assert out.empty
     assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 0
+    conn.close()
+
+
+def test_real_quote_required_and_source_priority(tmp_path):
+    conn = db.connect(tmp_path / "quotes.db")
+    candidate = pd.DataFrame([{
+        "game_id": 99, "league": "nfl", "market": "spread", "start_time": "2026-12-05T20:00:00Z",
+        "et_date": "2026-12-05", "day_group": "T7-CN", "match": "A@B", "crowd": "A",
+        "votes": 5, "total_votes": 6, "method": "fade", "bet_side": "home", "pick": "B",
+        "line": -2.75, "odds": None, "stake_u": 1.0, "status": "pending", "result": None,
+    }], columns=DECISION_PLAY_COLS)
+    # An expert-derived median or unlabelled old snapshot isn't a verified sportsbook line.
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at) VALUES (99,'spread','home',-2.75,-110,'2026-12-05T19:50:00Z')")
+    assert lock_decision_method_plays(conn, candidate, pd.DataFrame(), "2026-12-05T19:51:00Z").empty
+    assert lock_decision_method_plays(conn, candidate, pd.DataFrame(), "2026-12-05T20:01:00Z").empty
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (99,'spread','home',-3,-112,'2026-12-05T19:51:00Z','ESPN')")
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (99,'spread','home',-3.5,-105,'2026-12-05T19:50:30Z','WagerHub')")
+    row = lock_decision_method_plays(conn, candidate, pd.DataFrame(), "2026-12-05T19:52:00Z").iloc[0]
+    assert (row.line, row.odds, row.line_source) == (-3.5, -105, "WagerHub")
+    assert row.line_captured_at == "2026-12-05T19:50:30Z"
+    conn.close()
+
+
+def test_known_derived_miami_lock_is_not_graded_or_overwritten(tmp_path):
+    conn = db.connect(tmp_path / "legacy.db")
+    conn.execute("""INSERT INTO decision_method_locks(game_id,market,league,start_time,et_date,day_group,match,crowd,
+                 votes,total_votes,method,bet_side,pick,line,odds,stake_u,locked_at)
+                 VALUES (309833,'spread','ncaaf','2026-12-05T17:00:00Z','2026-12-05','T7-CN','WF@MIA','WF',
+                         5,7,'fade','home','MIA',-2.75,NULL,1,'2026-12-02T17:30:01Z')""")
+    final = pd.DataFrame([{"game_id":309833,"status":"complete","home_score":24,"away_score":21}])
+    row = lock_decision_method_plays(conn, pd.DataFrame(columns=DECISION_PLAY_COLS), final, "2026-12-05T21:00:00Z").iloc[0]
+    assert (row.status, row.result, row.line_source) == ("unverified", None, "derived")
+    assert conn.execute("SELECT line FROM decision_method_locks WHERE game_id=309833").fetchone()[0] == -2.75
     conn.close()
 
 

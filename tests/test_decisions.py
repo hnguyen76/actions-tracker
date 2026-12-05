@@ -82,3 +82,37 @@ def test_user_method_wins_when_a_rule_picks_the_other_side():
     rs = pd.DataFrame([dict(rule_id="r5", decision="collecting", hist_record="19-13", wins=0, losses=0, pushes=0, n=0, target_n=100)])
     d = decisions(rp, rs, pd.DataFrame(), now, mm).iloc[0]
     assert (d.action, d.pick, d.bet_side) == ("mine", "BUF -8,5", "away") and "quy tắc chọn ngược: NYJ +8,5" in d.reason
+
+
+def test_same_side_collecting_rule_displays_locked_method_line():
+    now = "2026-11-15T12:00:00.000Z"
+    start = "2026-11-15T18:00:00.000Z"
+    method = pd.DataFrame([dict(game_id=1, league="nfl", start_time=start, et_date="2026-11-15",
+                                match="BUF@NYJ", crowd="NYJ", votes=5, total_votes=6, method="fade",
+                                bet_side="away", pick="BUF", line=-3.0, stake_u=1, status="pending")])
+    rule = pd.DataFrame([play("r1", 1, "away", "BUF", line=-2.75, market="spread", start=start)])
+    result = decisions(rule, summary(r1="collecting"), pd.DataFrame(), now, method).iloc[0]
+    assert (result.action, result.pick, result.stake_u) == ("mine", "BUF -3", 1.0)
+
+
+def test_same_side_passed_rule_keeps_rule_entry_line():
+    now = "2026-11-15T12:00:00.000Z"
+    start = "2026-11-15T18:00:00.000Z"
+    method = pd.DataFrame([dict(game_id=1, league="nfl", start_time=start, et_date="2026-11-15",
+                                match="BUF@NYJ", crowd="NYJ", votes=5, total_votes=6, method="fade",
+                                bet_side="away", pick="BUF", line=-3.0, stake_u=1, status="pending")])
+    rule = pd.DataFrame([play("r1", 1, "away", "BUF", line=-2.5, market="spread", start=start)])
+    result = decisions(rule, summary(r1="pass"), pd.DataFrame(), now, method).iloc[0]
+    assert (result.action, result.pick) == ("bet", "BUF -2,5")
+
+
+def test_unverified_method_not_shown_as_actionable_pick():
+    now = "2026-11-15T12:00:00.000Z"
+    start = "2026-11-15T18:00:00.000Z"
+    method = pd.DataFrame([dict(game_id=1, league="nfl", start_time=start, et_date="2026-11-15",
+                                match="BUF@NYJ", crowd="NYJ", votes=5, total_votes=6, method="fade",
+                                bet_side="away", pick="BUF", line=-2.75, stake_u=1, status="unverified")])
+    assert decisions(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), now, method).empty
+    rule = pd.DataFrame([play("r1", 1, "away", "BUF", line=-3, market="spread", start=start)])
+    result = decisions(rule, summary(r1="collecting"), pd.DataFrame(), now, method).iloc[0]
+    assert (result.action, result.pick, result.stake_u) == ("paper", "BUF -3", 0.0)

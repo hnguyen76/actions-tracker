@@ -2122,7 +2122,16 @@ const DATA = /*__DATA__*/null;
   }
   const detailBlock = (label, content) => el("div", { class: "detail-block" }, el("div", { class: "detail-h", text: label }),
     content instanceof Node ? content : el("span", { class: "muted", text: content || "–" }));
+  const decisionLineSource = (r) => {
+    if (r.action !== "mine" && r.source !== "Cách của bạn") return null;
+    const issued = T("Decision_Method").find((m) => Number(m.game_id) === Number(r.game_id) && m.market === r.market);
+    if (!issued) return null;
+    if (issued.line_source === "ESPN" || issued.line_source === "WagerHub") return issued.line_source;
+    return ["derived", "unverified"].includes(issued.line_source) || issued.status === "unverified"
+      ? tr("Line chưa xác minh") : null;
+  };
   const decisionDetail = (r) => el("div", { class: "detail-grid" },
+    ...(decisionLineSource(r) ? [detailBlock("Nguồn line", decisionLineSource(r))] : []),
     detailBlock("Tín hiệu cho bên bạn đặt", signalsCell(r)), detailBlock("Tin tức", matchNewsCell(r)),
     detailBlock("Playoff", playoffContextCell(r)),
     detailBlock("Comment của expert", expertCommentsCell(r)), detailBlock("Chuyên gia chọn spread", atsPicksCell(r)),
@@ -4378,7 +4387,9 @@ const DATA = /*__DATA__*/null;
   }
 
   function researchPlay(row) {
-    const result = row.result === "pending" || !row.result ? waitPill() : resultPill(row.result);
+    const result = row.status === "unverified" || row.result === "unverified"
+      ? el("span", { class: "pill info", text: tr("Line chưa xác minh") })
+      : row.result === "pending" || !row.result ? waitPill() : resultPill(row.result);
     const phase = row.kind === "2h" ? "2H" : row.kind === "owner" ? "Vé của bạn" : "Pregame";
     const votes = row.votes === null || row.votes === undefined ? "" : ` · expert ${row.votes}/${row.total_votes}`;
     const method = row.method === "follow" ? "Theo" : row.method === "fade" ? "Ngược" : row.method || "";

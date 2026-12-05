@@ -46,3 +46,14 @@ def test_research_journal_combines_private_sources_without_ticket_amounts(tmp_pa
 def test_research_journal_empty_schema():
     out = research_journal(pd.DataFrame(), pd.DataFrame(), pd.DataFrame())
     assert out.empty and list(out.columns) == COLS
+
+
+def test_research_journal_unverified_line_not_pending_or_graded():
+    decisions = pd.DataFrame([{
+        "game_id": 309833, "et_date": "2026-12-05", "start_time": "2026-12-05T17:00:00Z",
+        "league": "ncaaf", "match": "WF@MIA", "market": "spread", "method": "fade", "pick": "MIA",
+        "line": -2.75, "odds": None, "votes": 5, "total_votes": 7, "status": "unverified",
+        "result": None, "stake_u": 1.0,
+    }])
+    entry = research_journal(decisions, pd.DataFrame(), pd.DataFrame()).iloc[0]
+    assert entry.status == "unverified" and entry.result == "unverified" and entry.units is None
