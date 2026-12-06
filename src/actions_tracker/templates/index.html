@@ -17,16 +17,16 @@
 <link rel="icon" href="icon-180.png">
 <title>Actions Expert Tracker</title>
 <link rel="stylesheet" href="scoreboard.css?v=__STATIC_V__">
-<script src="i18n.js?v=__STATIC_V__"></script>
-<script src="data-refresh.js?v=__STATIC_V__"></script>
-<script src="scoreboard.js?v=__STATIC_V__"></script>
-<script src="live-scores.js?v=__STATIC_V__"></script>
-<script src="second-half.js?v=__STATIC_V__"></script>
-<script src="snapshot-loader.js?v=__STATIC_V__"></script>
-<script src="soccer.js?v=__STATIC_V__"></script>
-<script src="soccer-live.js?v=__STATIC_V__"></script>
-<script src="big-play.js?v=__STATIC_V__"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
+<script defer src="i18n.js?v=__STATIC_V__"></script>
+<script defer src="data-refresh.js?v=__STATIC_V__"></script>
+<script defer src="scoreboard.js?v=__STATIC_V__"></script>
+<script defer src="live-scores.js?v=__STATIC_V__"></script>
+<script defer src="second-half.js?v=__STATIC_V__"></script>
+<script defer src="snapshot-loader.js?v=__STATIC_V__"></script>
+<script defer src="soccer.js?v=__STATIC_V__"></script>
+<script defer src="soccer-live.js?v=__STATIC_V__"></script>
+<script defer src="big-play.js?v=__STATIC_V__"></script>
+<script async id="chartjs-script" onload="window.actionsChartFailed=false;window.dispatchEvent(new Event('actions:chartready'))" onerror="window.actionsChartFailed=true;window.dispatchEvent(new Event('actions:charterror'))" src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
         integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD"
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
@@ -1243,7 +1243,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 const DATA = /*__DATA__*/null;
 </script>
 <script>
-(function () {
+document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const I18N = window.ActionsI18n || null;
   const tr = (value, vars) => I18N ? I18N.text(value, vars) : String(value ?? "");
@@ -1287,6 +1287,18 @@ const DATA = /*__DATA__*/null;
   const T = (name) => (D.tables && D.tables[name]) || [];
   const state = { league: "ALL", market: "ALL", range: 0, expert: null, day: null };
   const charts = {};
+  // Queue only the latest chart for each canvas while the optional CDN is loading.
+  // A late response must not rebuild the active tab or draw an off-screen chart.
+  const pendingCharts = new Map();
+  function whenChartAvailable(key, tab, draw) {
+    if (window.Chart) { pendingCharts.delete(key); draw(); }
+    else pendingCharts.set(key, { tab, draw });
+  }
+  function drawPendingCharts() {
+    const pending = [...pendingCharts.values()];
+    pendingCharts.clear();
+    for (const item of pending) if (item.tab === currentTab()) item.draw();
+  }
   const researchState = { rows: null, busy: false };
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -2910,10 +2922,12 @@ const DATA = /*__DATA__*/null;
     todayResultsCard();
   }
 
+  // Reuse the ET formatter: this function runs once per historical play on the first render.
+  const primeSlotFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+    weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   function primeSlot(r) {
     if (!r.start_time) return null;
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
-      weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(r.start_time))
+    const parts = Object.fromEntries(primeSlotFormatter.formatToParts(new Date(r.start_time))
       .filter((p) => p.type !== "literal").map((p) => [p.type, p.value]));
     const hour = Number(parts.hour) + Number(parts.minute || 0) / 60, day = parts.weekday;
     if (r.league === "nfl" && day === "Sun" && hour >= 16) return hour >= 19 ? "Sunday Night" : "Sunday national window";
@@ -3295,18 +3309,20 @@ const DATA = /*__DATA__*/null;
     ] : []));
     const daily = [...new Map(equity.map((r) => [r.et_date, r])).values()];
     const equityCtx = document.getElementById("equity-chart");
-    if (charts.equity) charts.equity.destroy();
     const equityOptions = baseOptions();
     delete equityOptions.scales.y.min; delete equityOptions.scales.y.max;
     equityOptions.scales.y.ticks.callback = (v) => v + "u";
     equityOptions.plugins.legend = { display: true, position: "top", align: "start",
       labels: { color: css("--ink-2"), usePointStyle: true, pointStyle: "line", boxWidth: 18 } };
-    charts.equity = new Chart(equityCtx, {
+    whenChartAvailable("equity", "trend", () => {
+      if (charts.equity) charts.equity.destroy();
+      charts.equity = new Chart(equityCtx, {
       type: "line",
       data: { labels: daily.map((r) => r.et_date.slice(5).replace("-", "/")), datasets: [
         { label: tr("Units"), data: daily.map((r) => r.cumulative_units), borderColor: css("--s1"), backgroundColor: css("--s1"), borderWidth: 2, pointRadius: 3, tension: 0 },
         { label: tr("Drawdown"), data: daily.map((r) => r.drawdown), borderColor: css("--critical"), backgroundColor: css("--critical"), borderWidth: 2, pointRadius: 2, tension: 0 },
       ] }, options: equityOptions,
+      });
     });
 
     const showFlips = state.market === "ALL" || state.market === "spread";
@@ -3336,7 +3352,6 @@ const DATA = /*__DATA__*/null;
     const weeks = [...new Set(rows.map((r) => r.week_start))].sort();
     const series = SERIES.map((item) => ({ ...item, name: tr(item.name) }));
     const ctx = document.getElementById("trend-chart");
-    if (charts.trend) charts.trend.destroy();
     const opts = baseOptions();
     opts.interaction = { mode: "index", intersect: false };
     opts.plugins.legend = { display: true, position: "top", align: "start",
@@ -3349,7 +3364,9 @@ const DATA = /*__DATA__*/null;
         return r ? `${pct(r.win_pct)} · ${series[item.datasetIndex].name} (n=${r.n})` : null;
       },
     };
-    charts.trend = new Chart(ctx, {
+    whenChartAvailable("trend", "trend", () => {
+      if (charts.trend) charts.trend.destroy();
+      charts.trend = new Chart(ctx, {
       type: "line",
       data: { labels: weeks, datasets: series.map((s) => ({
         label: s.name,
@@ -3358,6 +3375,7 @@ const DATA = /*__DATA__*/null;
         spanGaps: true, tension: 0,
       })) },
       options: opts, plugins: [refLinePlugin],
+      });
     });
     const name = Object.fromEntries(series.map((s) => [s.key, s.name]));
     renderTable("trend-table", rows.slice().sort((a, b) => (b.week_start > a.week_start ? 1 : -1)), [
@@ -3421,8 +3439,7 @@ const DATA = /*__DATA__*/null;
   // Grouped columns keep every exact expert ratio visible (2/2, 2/3, 3/3, 3/4, ...).
   function ratioCluster(target, rows) {
     const canvas = document.getElementById(target);
-    if (!canvas || typeof Chart === "undefined") return;
-    if (charts[target]) charts[target].destroy();
+    if (!canvas) return;
     const groups = new Map();
     for (const r of rows) {
       const votes = Number(r.votes), total = Number(r.total_votes);
@@ -3438,7 +3455,9 @@ const DATA = /*__DATA__*/null;
       || (b.loss / Math.max(1, b.win + b.loss + b.push) - a.loss / Math.max(1, a.win + a.loss + a.push))
       || (b.votes / b.total - a.votes / a.total) || (a.total - b.total) || (a.votes - b.votes));
     canvas.parentElement.style.width = `${Math.max(680, data.length * 76)}px`;
-    charts[target] = new Chart(canvas, {
+    whenChartAvailable(target, "past", () => {
+      if (charts[target]) charts[target].destroy();
+      charts[target] = new Chart(canvas, {
       type: "bar",
       data: {
         labels: data.map((r) => r.ratio),
@@ -3460,6 +3479,7 @@ const DATA = /*__DATA__*/null;
             borderColor: css("--border-strong"), borderWidth: 1, padding: 12 },
         },
       },
+      });
     });
   }
 
@@ -3925,7 +3945,8 @@ const DATA = /*__DATA__*/null;
     for (const play of filtered) byDay.set(play.et_date, [...(byDay.get(play.et_date) || []), play]);
     const daily = [...byDay].sort(([a], [b]) => String(a).localeCompare(String(b))).map(([et_date, rows]) => ({ et_date, ...summary(rows) }));
     const canvas = document.getElementById("second-half-chart");
-    if (charts.secondHalf) charts.secondHalf.destroy();
+    pendingCharts.delete("secondHalf");
+    if (!daily.length && charts.secondHalf) { charts.secondHalf.destroy(); delete charts.secondHalf; }
     canvas.parentElement.hidden = !daily.length;
     if (daily.length) {
       let wins = 0, losses = 0;
@@ -3936,13 +3957,16 @@ const DATA = /*__DATA__*/null;
         sort: (a, b) => a.datasetIndex - b.datasetIndex } };
       opts.scales.y = { beginAtZero: true, ticks: { color: css("--muted"), precision: 0 }, grid: { color: css("--grid") } };
       opts.scales.pct = { position: "right", min: 0, max: 100, ticks: { color: css("--muted"), callback: (v) => `${v}%` }, grid: { drawOnChartArea: false } };
-      charts.secondHalf = new Chart(canvas, { type: "bar", data: { labels: daily.map((r) => String(r.et_date).slice(5)), datasets: [
+      whenChartAvailable("secondHalf", "second-half", () => {
+        if (charts.secondHalf) charts.secondHalf.destroy();
+        charts.secondHalf = new Chart(canvas, { type: "bar", data: { labels: daily.map((r) => String(r.et_date).slice(5)), datasets: [
         { label: tr("Thắng"), data: daily.map((r) => r.wins), backgroundColor: css("--win"), order: 1 },
         { label: tr("Thua"), data: daily.map((r) => r.losses), backgroundColor: css("--loss"), order: 1 },
         { label: tr("Push"), data: daily.map((r) => r.pushes), backgroundColor: css("--push"), order: 1 },
         { type: "line", label: tr("Win% cộng dồn"), data: cumulative, yAxisID: "pct", borderColor: css("--s2"),
           backgroundColor: css("--s2"), tension: .25, pointRadius: 5, pointBorderWidth: 2, pointBorderColor: css("--surface"), order: 0 },
-      ] }, options: opts });
+        ] }, options: opts });
+      });
     }
     renderTable("second-half-history", filtered, [
       { label: "Ngày", value: (r) => r.et_date }, { label: "Giải", value: (r) => leagueName(r.league) },
@@ -5098,6 +5122,24 @@ const DATA = /*__DATA__*/null;
     else { refreshData(); refreshLiveScores(); }
   });
 
+  function showChartError() {
+    document.querySelectorAll(".chart-load-error").forEach((node) => node.remove());
+    const tab = currentTab();
+    if (!window.actionsChartFailed || !["past", "trend", "second-half"].includes(tab)) return;
+    const panel = document.getElementById("tab-" + tab), script = document.getElementById("chartjs-script");
+    if (!panel || !script) return;
+    const retry = el("button", { type: "button", text: "Thử lại" });
+    retry.addEventListener("click", () => {
+      window.actionsChartFailed = false;
+      panel.querySelectorAll(".chart-load-error").forEach((node) => node.remove());
+      // A failed script clone may retain its already-started flag; make a fresh request instead.
+      const fresh = document.createElement("script");
+      for (const attr of script.attributes) fresh.setAttribute(attr.name, attr.value);
+      script.replaceWith(fresh);
+    });
+    panel.prepend(el("div", { class: "chart-load-error", role: "status" }, "Không tải được biểu đồ.", " ", retry));
+  }
+
   function render(options = {}) {
     kpis();
     renderLiveSummary(liveInPlayRows());
@@ -5107,6 +5149,7 @@ const DATA = /*__DATA__*/null;
       experts: expertsTab, trend: trendTab, history: historyTab, nba: nbaTab, season: seasonTab,
       forecast: forecastTab, playoff: playoffTab, traffic: trafficTab };
     (views[active ? active.dataset.tab : "upcoming"] || upcomingTab)(options);
+    showChartError();
     if (I18N) I18N.translateDOM(document);
   }
 
@@ -5170,7 +5213,19 @@ const DATA = /*__DATA__*/null;
   window.addEventListener("actions:localechange", refreshLocaleUI);
 
   if (I18N) { I18N.bindSelector("language-select"); I18N.translateDOM(document); I18N.observe(document.body); }
-  if (window.Chart) { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.font.size = 13; }
+  // Chart.js loads without blocking the dashboard. Data and live scores remain usable if the CDN is slow.
+  const configureCharts = () => {
+    if (!window.Chart) return;
+    Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+    Chart.defaults.font.size = 13;
+  };
+  window.addEventListener("actions:chartready", () => {
+    configureCharts();
+    document.querySelectorAll(".chart-load-error").forEach((node) => node.remove());
+    drawPendingCharts();
+  });
+  window.addEventListener("actions:charterror", showChartError);
+  configureCharts();
   theme(); donate(); header(); filters(); updateFilterControlLabels(); addTabGuides(); tabs(); researchInit(); mobileNav(); restoreNavigation();
   // "EXPERT TRACKER" spans exactly the width of "Actions", whatever font the phone ends up using
   const fitTagline = () => {
@@ -5181,9 +5236,9 @@ const DATA = /*__DATA__*/null;
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTagline);
   // the TV dot pulses on the same wall-clock phase as the live game clocks (scoreboard.js pulseDelay)
   for (const dot of document.querySelectorAll(".live-tv-dot")) dot.style.animationDelay = window.ActionsScoreboard ? ActionsScoreboard.pulseDelay() : "0ms";
-  render();
+  // restoreNavigation() dispatches the tab click, which already renders the selected tab.
   refreshLiveScores();
-})();
+});
 </script>
 <script id="goatcounter-script" data-goatcounter="https://hieumercer.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script>

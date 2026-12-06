@@ -43,6 +43,36 @@ def test_empty_tables_render(tmp_path):
     assert _data(html)["tables"] == {}
 
 
+def test_picks_payload_keeps_counts_and_comment_fields_without_unused_columns(tmp_path):
+    rows = [
+        {"league": "nfl", "market": "spread", "expert_id": 1, "game_id": 10,
+         "expert_name": "Alice", "play_text": "Home", "expert_note": "Important context",
+         "created_at": "2026-12-01T12:00:00Z", "start_time": "2026-12-01T15:00:00Z", "unused": "large value"},
+        {"league": "nba", "market": "spread", "expert_id": 1, "game_id": 11,
+         "expert_name": "Alice", "play_text": "Away", "expert_note": None,
+         "created_at": "2026-12-02T12:00:00Z", "start_time": "2026-12-02T15:00:00Z", "unused": "large value"},
+        {"league": "nfl", "market": "total", "expert_id": 2, "game_id": 12,
+         "expert_name": "Bob", "play_text": "Over", "expert_note": "",
+         "created_at": None, "start_time": None, "unused": "large value"},
+    ]
+    picks = pd.DataFrame(rows)
+    page = build_site({"Picks": picks}, [], tmp_path / "site", None, "t")
+    public = _data(page.read_text("utf-8"))["tables"]["Picks"]
+
+    for league in ("ALL", "nfl", "nba"):
+        for market in ("ALL", "spread", "total"):
+            select = lambda entries: [r for r in entries if (league == "ALL" or r["league"] == league)
+                                      and (market == "ALL" or r["market"] == market)]
+            before, after = select(rows), select(public)
+            assert len(before) == len(after)
+            assert {r["expert_id"] for r in before} == {r["expert_id"] for r in after}
+
+    comment_fields = {"game_id", "expert_note", "created_at", "start_time", "expert_name", "play_text"}
+    assert {k: public[0][k] for k in comment_fields} == {k: rows[0][k] for k in comment_fields}
+    assert set(public[1]) == set(public[2]) == {"league", "market", "expert_id"}
+    assert "unused" not in public[0] and list(picks["unused"]) == ["large value"] * 3
+
+
 def test_pregame_archive_is_versioned_lazy_asset_and_research_stays_private(tmp_path):
     secret = "private journal entry"
     archive = [{"game_id": 42, "market": "spread", "snapshot_json": '{"news":["old news"]}'}]
