@@ -379,3 +379,32 @@ test('live NBA renders the latest ESPN shot on a stable full court and patches i
   assert.equal(h.nodes('asb-shot-x').length,1);
   assert.match(h.nodes('asb-nba-play')[0].textContent,/LaMelo Ball/);
 });
+
+// Live cards collapse (owner request, Dec 2026): compact = clock, both teams and scores, bet strips; ▾ opens the
+// graphics. Cards without the flag (Today's results) stay complete and have no toggle.
+test('a compact live card keeps the score and bets, and ▾ opens the quarters and graphics', () => {
+  const live = game({ detail: '7:00 - 3rd', bet_side: 'home', market: 'spread', line: -3.5,
+    situation: { period: 3, clock: '7:00', possession: 'home', possession_text: 'NE 30', down_distance: '1st & 10' } });
+  const h = harness();
+  h.api.render(h.host, [{ ...live, collapsed: true }]);
+  const card = h.nodes('asb-card')[0];
+  assert.ok(card.className.split(' ').includes('asb-collapsed'));
+  const toggle = h.nodes('asb-toggle')[0];
+  assert.equal(toggle.textContent, '▾');
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
+  assert.equal(h.nodes('asb-score').length, 2);
+  assert.equal(h.nodes('asb-bet').length, 1);
+  for (const graphic of ['asb-quarters', 'asb-situation', 'asb-drive', 'asb-live-odds', 'asb-2h', 'asb-abbr'])
+    assert.equal(h.nodes(graphic).length, 0, graphic);
+  h.api.render(h.host, [{ ...live, collapsed: false }]);            // the same card, opened in place
+  assert.equal(h.nodes('asb-card').length, 1);
+  assert.ok(!h.nodes('asb-card')[0].className.split(' ').includes('asb-collapsed'));
+  assert.equal(h.nodes('asb-toggle')[0].attributes['aria-expanded'], 'true');
+  assert.equal(h.nodes('asb-situation').length, 1);
+  assert.equal(h.nodes('asb-quarters').length, 1);
+});
+test('a card without the collapse flag is complete and has no toggle', () => {
+  const h = harness(); h.api.render(h.host, [game()]);
+  assert.equal(h.nodes('asb-toggle').length, 0);
+  assert.ok(!h.nodes('asb-card')[0].className.split(' ').includes('asb-collapsed'));
+});

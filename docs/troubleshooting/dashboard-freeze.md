@@ -15,3 +15,16 @@ A long ESPN player-ranking summary was passed to the frontend translator in Engl
 ## Prevent a repeat
 
 Keep translation tests for long source text, repeated separators, near matches with missing suffixes, and valid templates. Avoid adding adjacent unbounded regex captures. When changing matching logic, preserve interpolation, capitalization and Unicode behavior across supported locales. Run a page-opening check with representative live and archived data before merging a startup optimization. Measure how soon the page responds to input and renders scores alongside transfer time and page size.
+
+## Keep tab switches and live updates light
+
+December 2026 profiles (phone-like CPU) found tab switches of 2–4 s and a page that re-downloaded itself every 3 minutes. Keep these rules when changing the page:
+
+- Never write `<html lang>` or `<html class>` when the value is unchanged; any write restyles the whole page (i18n `applyLang`, the holiday logo timer).
+- Translate only what a render drew (`render()` translates the open tab; the i18n observer covers the rest). Vietnamese is the source language: an untouched Vietnamese page skips DOM translation passes.
+- Reuse formatters (`Intl.NumberFormat`, `Intl.DateTimeFormat`) instead of `toLocaleString` per value.
+- Build a row's detail when it is opened (`lazyDetail` tables, function entries in a phone card's `more`).
+- Live updates redraw only what changed: the live summary is skipped when unchanged, and the 2H tab redraws its live games but not its report.
+- Charts are rebuilt only when what they show changes (`chartShows` / `chartIsCurrent`).
+- Live score cards are compact until opened; a compact card fetches no court, field or halftime summary (`fetchGames` `graphics` option).
+- Large, rarely needed data stays out of the page (`Pregame_Snapshots` file, trimmed `Picks`); the open page checks `data-version.json` instead of downloading the page again.

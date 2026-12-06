@@ -237,3 +237,28 @@
 @media (prefers-reduced-motion: reduce) {
   .asb-shot-arc, .asb-shot-ring, .bp-overlay, .bp-card, .bp-bad .bp-card, .bp-overlay::before, .bp-toast { animation: none; }
 }
+/* Collapsible live cards: compact = clock, both teams on one row with their scores, the bet strips.
+   Tap a compact card (or ▾) to open its graphics; ▴ closes it. Rules carry two classes so they win over the
+   phone layout above. */
+.asb-toggle { grid-column: -2 / -1; grid-row: 1; justify-self: end; width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--raised); color: var(--ink-2);
+  font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.asb-toggle:hover, .asb-toggle:focus-visible { color: var(--ink); border-color: var(--accent, var(--ink-2)); }
+.asb-card.asb-collapsed { padding: 10px 12px; cursor: pointer; }
+.asb-card.asb-collapsed .asb-meta { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin-bottom: 8px; }
+.asb-card.asb-collapsed .asb-league { grid-column: 1; grid-row: 1; font-size: 11px; }
+.asb-card.asb-collapsed .asb-clock { grid-column: 2; grid-row: 1; font-size: 14px; }
+.asb-card.asb-collapsed .asb-updated, .asb-card.asb-collapsed .live-card-pregame { display: none; }
+.asb-card.asb-collapsed .asb-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; }
+.asb-card.asb-collapsed .asb-away { grid-column: 1; grid-row: 1; }
+.asb-card.asb-collapsed .asb-home { grid-column: 2; grid-row: 1; }
+.asb-card.asb-collapsed .asb-team { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.asb-card.asb-collapsed .asb-home { flex-direction: row-reverse; text-align: right; }
+.asb-card.asb-collapsed .asb-identity { width: auto; flex: 0 1 auto; }
+.asb-card.asb-collapsed .asb-name { display: inline-flex; align-items: center; font-size: 14px; white-space: nowrap; }
+.asb-card.asb-collapsed .asb-logo { width: 22px; height: 22px; margin-right: 6px; }
+.asb-card.asb-collapsed .asb-home .asb-logo { margin: 0 0 0 6px; order: 2; }
+.asb-card.asb-collapsed .asb-score { font-size: 28px; }
+.asb-card.asb-collapsed .asb-bets, .asb-card.asb-collapsed .asb-bet { margin-top: 8px; }
+.asb-card.asb-collapsed .asb-bets .asb-bet { margin-top: 0; }
+.asb-card.asb-collapsed .asb-away .asb-score::after { content: "–"; margin-left: 10px; color: var(--muted); font-weight: 600; }

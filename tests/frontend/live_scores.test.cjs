@@ -570,3 +570,31 @@ test('a unique NBA team match fetches and caches the shot graphic before its ESP
   assert.equal(summaries[0].opts.cache,'no-store');
   assert.equal(first.failed.length,0);
 });
+test('a compact card fetches no graphics: no NBA court, and the football drive only every 30 s', async () => {
+  const raw=event();raw.id='401873072';
+  const target={...game,start_time:raw.date,espn_event_id:raw.id},calls=[];
+  const mock=async (url,opts) => {
+    calls.push(url);
+    return {ok:true,json:async()=>url.includes('/summary?')?driveSummary(raw.id):url.includes('/odds?')?{items:[]}:{events:[raw]}};
+  };
+  const compact={graphics:()=>false};
+  const realNow=Date.now; let now=realNow();
+  Date.now=()=>now;
+  try {
+    await api.fetchGames([target],mock,compact);
+    now+=15000; await api.fetchGames([target],mock,compact);           // 15 s later: not yet due for a compact card
+    assert.equal(calls.filter(x=>x.includes('/summary?')).length,1);
+    await api.fetchGames([target],mock,{graphics:()=>true});            // opened: a 15 s old drive is refreshed now
+    assert.equal(calls.filter(x=>x.includes('/summary?')).length,2);
+  } finally { Date.now=realNow; }
+  // NBA: the court is one ESPN summary every 5 s per game, only for an opened card
+  for (const [id,open,expected] of [['401873073',true,1],['401873074',false,0]]) {
+    const nbaRaw={id,date:'2026-11-15T14:30:00Z',status:{period:2,displayClock:'5:47',type:{state:'in',completed:false,shortDetail:'5:47 - 2nd'}},
+      competitions:[{competitors:[{homeAway:'away',team:{id:'2',displayName:'Boston Celtics'},score:'30',linescores:[]},
+        {homeAway:'home',team:{id:'8',displayName:'Detroit Pistons'},score:'34',linescores:[]}]}]};
+    const nbaGame={game_id:5,league:'nba',start_time:nbaRaw.date,home_name:'Detroit Pistons',away_name:'Boston Celtics',espn_event_id:id};
+    const nbaCalls=[];
+    await api.fetchGames([nbaGame],async (url)=>{nbaCalls.push(url);return {ok:true,json:async()=>url.includes('/odds?')?{items:[]}:url.includes('/summary?')?{}:{events:[nbaRaw]}};},{graphics:()=>open});
+    assert.equal(nbaCalls.filter(x=>x.includes('/summary?')).length,expected,`graphics ${open}`);
+  }
+});
