@@ -561,3 +561,44 @@ test('long archived player rankings do not block startup when translated again',
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
 });
+
+// Tab switches froze ~2 s on phones (Dec 2026): every render rewrote <html lang> (a whole-page restyle) and
+// walked the whole page; in English the 2048-entry cache was wiped on overflow and each string was matched
+// against every phrase with freshly built patterns.
+test('translateDOM never rewrites an unchanged html lang', () => {
+  const { root } = environment('en');
+  let writes = 0, lang = '';
+  Object.defineProperty(root.document.documentElement, 'lang', { get: () => lang, set: (v) => { writes += 1; lang = v; } });
+  root.document.querySelectorAll = () => [];
+  const i18n = createI18n(root);
+  for (let i = 0; i < 5; i += 1) i18n.translateDOM(root.document);
+  assert.equal(lang, 'en');
+  assert.equal(writes, 1);
+});
+
+test('in Vietnamese, before any other language was shown, a DOM pass reads nothing', () => {
+  const { root } = environment('vi');
+  root.document.querySelectorAll = () => { throw new Error('walked the DOM'); };
+  root.document.createTreeWalker = () => { throw new Error('walked the DOM'); };
+  const i18n = createI18n(root);
+  assert.equal(i18n.translateDOM(root.document), 0);
+  // after English was shown, going back to Vietnamese restores the page: the pass runs again
+  root.document.querySelectorAll = () => [];
+  root.document.createTreeWalker = () => ({ nextNode: () => null });
+  i18n.setLocale('en'); i18n.setLocale('vi');
+  let walked = false;
+  root.document.createTreeWalker = () => { walked = true; return { nextNode: () => null }; };
+  i18n.translateDOM(root.document);
+  assert.equal(walked, true);
+});
+
+test('strings without letters come back unchanged and thousands of strings translate quickly', () => {
+  const i18n = createI18n({});
+  i18n.setLocale('en');
+  for (const value of ['−110', '3–2', '+0,45u', '26/11 13:00', '55,6%', '·']) assert.equal(i18n.text(value), value);
+  const sources = Array.from({ length: 3000 }, (_, i) => `Kèo đã qua · Đang thắng · ${i} · Kết quả`);
+  const start = Date.now();
+  const out = sources.map((value) => i18n.text(value));
+  assert.equal(out[7], 'Past Picks · Winning · 7 · Result');
+  assert.ok(Date.now() - start < 3000, `3000 strings took ${Date.now() - start} ms`);   // ~0,1 s now, ~1,5 s before
+});

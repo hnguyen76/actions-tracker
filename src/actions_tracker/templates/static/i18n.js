@@ -937,6 +937,8 @@
     try { return sharedLocale || normalize(storage() && storage().getItem(STORAGE_KEY)) || deviceLocale || "vi"; }
     catch (_) { return sharedLocale || deviceLocale || "vi"; }
   })();
+  // Vietnamese is the source language: until the page has been shown in another one, a DOM pass changes nothing.
+  let leftSource = current !== "vi";
   // A shared `?lang=` link becomes this visitor's preference, so later data/design refreshes keep the same language.
   if (sharedLocale) {
     try { if (storage()) storage().setItem(STORAGE_KEY, sharedLocale); } catch (_) { /* private browsing */ }
@@ -951,8 +953,18 @@
     vars && Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all);
   const preserveCase = (source, translated) => source === source.toLocaleUpperCase("vi") && source !== source.toLocaleLowerCase("vi")
     ? translated.toLocaleUpperCase(TAGS[current]) : translated;
-  const WORD_CHAR = /[\p{L}\p{N}_]/u;
+  const WORD_CHAR = /[\p{L}\p{N}_]/u, HAS_LETTER = /\p{L}/u, TRANSLATION_CACHE_MAX = 20000;
+  // Each phrase's lower-case form and pattern, built once (they were rebuilt for every phrase of every string).
+  let phrases = null;
+  const phraseIndex = () => phrases || (phrases = sourcePhrases.map((phrase) => ({
+    phrase, lowered: phrase.toLocaleLowerCase("vi"),
+    pattern: new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu"),
+    startsWithWord: WORD_CHAR.test(phrase[0] || ""), endsWithWord: WORD_CHAR.test(phrase.at(-1) || ""),
+  })));
   function translateText(source, vars) {
+    // Every dictionary key, template literal and phrase contains a letter, so a string without one (scores, odds,
+    // units, dates) can never change: skip the template and phrase scans for it.
+    if (!HAS_LETTER.test(source)) return interpolate(source, vars);
     const direct = dictionaries[current][source] || dictionaries.vi[source];
     if (direct) return interpolate(direct, vars);
     const caseKey = sourceByLower.get(source.toLocaleLowerCase("vi"));
@@ -974,16 +986,15 @@
     }
     // Composite UI labels are common (for example "Ngày · Kết quả"). Replace the longest known phrases
     // first, while leaving team names, odds, expert names and other unknown data untouched.
-    let translated = source;
-    for (const phrase of sourcePhrases) {
-      if (!translated.toLocaleLowerCase("vi").includes(phrase.toLocaleLowerCase("vi"))) continue;
-      const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const startsWithWord = WORD_CHAR.test(phrase[0] || ""), endsWithWord = WORD_CHAR.test(phrase.at(-1) || "");
-      translated = translated.replace(new RegExp(escaped, "giu"), (found, offset, full) => {
+    let translated = source, lower = source.toLocaleLowerCase("vi");
+    for (const { phrase, lowered, pattern, startsWithWord, endsWithWord } of phraseIndex()) {
+      if (!lower.includes(lowered)) continue;
+      const next = translated.replace(pattern, (found, offset, full) => {
         if (startsWithWord && offset > 0 && WORD_CHAR.test(full[offset - 1])) return found;
         if (endsWithWord && offset + found.length < full.length && WORD_CHAR.test(full[offset + found.length])) return found;
         return preserveCase(found, dictionaries[current][phrase] || phrase);
       });
+      if (next !== translated) { translated = next; lower = translated.toLocaleLowerCase("vi"); }
     }
     return interpolate(translated, vars);
   }
@@ -994,12 +1005,17 @@
     const cache = translationCache.get(current);
     if (cache.has(source)) return cache.get(source);
     const translated = translateText(source);
-    if (cache.size >= 2048) cache.clear();
+    // Bounded, oldest first out: a full page has more than a few thousand distinct strings, and clearing the whole
+    // cache when it filled up made every tab switch translate the page from scratch (3-9 s in English, Dec 2026).
+    if (cache.size >= TRANSLATION_CACHE_MAX) cache.delete(cache.keys().next().value);
     cache.set(source, translated);
     return translated;
   }
+  // Only write <html lang> when it changes: even an unchanged write makes the browser restyle the whole page, and
+  // translateDOM ends with this after every render (tab switches froze ~2 s on phones, Dec 2026).
   function applyLang() {
-    if (root.document && root.document.documentElement) root.document.documentElement.lang = current;
+    const html = root.document && root.document.documentElement;
+    if (html && html.lang !== current) html.lang = current;
   }
   const attributeMap = (store, node) => {
     let map = store.get(node);
@@ -1051,6 +1067,7 @@
     const next = normalize(value);
     if (!next) return false;
     const changed = next !== current; current = next;
+    if (next !== "vi") leftSource = true;
     try { if (storage()) storage().setItem(STORAGE_KEY, current); } catch (_) { /* private browsing */ }
     if (changed) syncUrlLocale(current);
     applyLang();
@@ -1069,6 +1086,7 @@
   function translateDOM(scope) {
     const target = scope || root.document;
     if (!target) return 0;
+    if (current === "vi" && !leftSource) { applyLang(); return 0; }
     let changed = 0;
     for (const node of all(target, "[data-i18n]")) {
       const source = node.getAttribute("data-i18n"), next = text(source);
