@@ -55,6 +55,9 @@ keeping established betting terms in English (spread, total, moneyline, favorite
 
 ## Verification
 
+For startup, rendering, or frontend translation changes, follow the regression checks in
+[Dashboard freezes while opening](docs/troubleshooting/dashboard-freeze.md).
+
 Install development dependencies when needed:
 
 ```bash
