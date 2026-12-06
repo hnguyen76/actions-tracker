@@ -18,9 +18,11 @@
 <title>Actions Expert Tracker</title>
 <link rel="stylesheet" href="scoreboard.css?v=__STATIC_V__">
 <script src="i18n.js?v=__STATIC_V__"></script>
+<script src="data-refresh.js?v=__STATIC_V__"></script>
 <script src="scoreboard.js?v=__STATIC_V__"></script>
 <script src="live-scores.js?v=__STATIC_V__"></script>
 <script src="second-half.js?v=__STATIC_V__"></script>
+<script src="snapshot-loader.js?v=__STATIC_V__"></script>
 <script src="soccer.js?v=__STATIC_V__"></script>
 <script src="soccer-live.js?v=__STATIC_V__"></script>
 <script src="big-play.js?v=__STATIC_V__"></script>
@@ -567,9 +569,10 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 <script>
   // Holiday logo changes on Eastern Time without requiring a reload.
   (function () {
+    const etFormat = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+      year: "numeric", month: "numeric", day: "numeric" });
     const holidayClass = (now) => {
-      const fields = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
-        year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now)
+      const fields = Object.fromEntries(etFormat.formatToParts(now)
         .filter((x) => x.type !== "literal").map((x) => [x.type, Number(x.value)]));
       const firstDow = new Date(Date.UTC(fields.year, 10, 1)).getUTCDay();
       const thanksgiving = 1 + ((4 - firstDow + 7) % 7) + 21;
@@ -578,10 +581,15 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       if ((fields.month === 11 && fields.day > thanksgiving + 1) || fields.month === 12) return "season-christmas";
       return "";
     };
+    // Touch the <html> classes only when the holiday changes: any class write on the root restyles the whole page,
+    // and this runs every 5 s.
+    let applied = null;
     const applyHoliday = () => {
-      document.documentElement.classList.remove("season-thanksgiving", "season-black-friday", "season-christmas");
       const name = holidayClass(new Date());
+      if (name === applied) return;
+      document.documentElement.classList.remove("season-thanksgiving", "season-black-friday", "season-christmas");
       if (name) document.documentElement.classList.add(name);
+      applied = name;
     };
     applyHoliday();
     setInterval(applyHoliday, 5000);
@@ -1288,6 +1296,12 @@ const DATA = /*__DATA__*/null;
   const researchState = { rows: null, busy: false };
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // US/Eastern date formatters, built once: these run for every row of the board and of the past plays
+  const ET_DATE_FORMAT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit" });
+  const ET_WEEKDAY_FORMAT = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/New_York" });
+  const ET_SLOT_FORMAT = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+    weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   // One Intl.NumberFormat per locale and digits: toLocaleString builds a new formatter on every call, and a table
   // tab formats thousands of numbers (Kèo đã qua spent ~0,25 s in num() alone on each switch).
   const numberFormats = new Map();
@@ -1349,9 +1363,18 @@ const DATA = /*__DATA__*/null;
     const rowAttrs = { class: "crow" + (hot ? " " + hot : "") + (more.length ? " tap" : ""),
       "data-game-id": r.game_id ?? "" };
     if (more.length) Object.assign(rowAttrs, { role: "button", tabindex: "0", "aria-expanded": "false" });
-    const row = el("div", rowAttrs, ...compactSummary(c),
-      more.length ? el("div", { class: "cexp" }, ...more) : null);
+    // an entry of `more` may be a function: it is built when the row is first opened (past rows: hundreds of details)
+    const expand = more.length ? el("div", { class: "cexp" }) : null;
+    let built = false;
+    const buildMore = () => {
+      if (built || !expand) return;
+      built = true;
+      expand.append(...more.map((item) => typeof item === "function" ? item() : item).filter(Boolean));
+    };
+    if (!more.some((item) => typeof item === "function")) buildMore();
+    const row = el("div", rowAttrs, ...compactSummary(c), expand);
     const toggleMore = () => {
+      buildMore();
       row.classList.toggle("open");
       row.setAttribute("aria-expanded", String(row.classList.contains("open")));
     };
@@ -1417,12 +1440,15 @@ const DATA = /*__DATA__*/null;
         tr.addEventListener("click", () => onRow(r));
         tr.addEventListener("keydown", (e) => { if (e.key === "Enter") onRow(r); });
       }
-      const detail = opts && opts.detail ? opts.detail(r) : null;
+      const collapsible = Boolean(opts && opts.collapsibleDetail);
+      const detailKey = opts && opts.detailKey ? String(opts.detailKey(r)) : `${r.game_id ?? ""}|${r.market ?? ""}`;
+      const open = !collapsible || (st.openDetails && st.openDetails.has(detailKey));
+      // opts.lazyDetail: a closed row's detail is built when it is opened (the toggle redraws the table); the past
+      // tables have hundreds of rows and built every detail on each tab switch
+      const lazyClosed = collapsible && Boolean(opts.lazyDetail) && !open;
+      const detail = opts && opts.detail ? (lazyClosed ? true : opts.detail(r)) : null;
       if (detail) {
         tr.classList.add("has-detail");
-        const collapsible = Boolean(opts && opts.collapsibleDetail);
-        const detailKey = opts && opts.detailKey ? String(opts.detailKey(r)) : `${r.game_id ?? ""}|${r.market ?? ""}`;
-        const open = !collapsible || (st.openDetails && st.openDetails.has(detailKey));
         if (collapsible) {
           if (!st.openDetails) st.openDetails = new Set();
           tr.classList.add("detail-toggle");
@@ -1434,7 +1460,8 @@ const DATA = /*__DATA__*/null;
           tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
         }
         tbody.append(tr);
-        const detailRow = el("tr", { class: "detail-row" + (hot ? " " + hot : "") }, el("td", { colspan: String(columns.length) }, detail));
+        const detailRow = el("tr", { class: "detail-row" + (hot ? " " + hot : "") },
+          el("td", { colspan: String(columns.length) }, lazyClosed ? null : detail));
         if (!open) detailRow.hidden = true;
         tbody.append(detailRow);
       } else {
@@ -1776,8 +1803,7 @@ const DATA = /*__DATA__*/null;
   };
   const weekdayThreePickTrend = (r) => {
     if (!r.start_time || !WEEKDAY_THREE_PICK_RATIOS.has(pickRatioOf(r))) return false;
-    const day = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/New_York" })
-      .format(new Date(r.start_time));
+    const day = ET_WEEKDAY_FORMAT.format(new Date(r.start_time));
     return day !== "Sat" && day !== "Sun";
   };
   const threePickTrendBadge = (r) => weekdayThreePickTrend(r)
@@ -2319,16 +2345,66 @@ const DATA = /*__DATA__*/null;
     detail.append(detailBlock("Chuyên gia chọn winner", mediaPicksCell(Object.assign({}, r, { market: "spread", total_votes: 99 }))));
     return detail;
   };
-  let pregameSnapshotMap = null;
-  function pregameSnapshot(r) {
-    if (!pregameSnapshotMap) {
-      pregameSnapshotMap = new Map();
-      for (const item of T("Pregame_Snapshots")) {
-        try { pregameSnapshotMap.set(`${item.game_id}|${item.market}`, { meta: item, data: JSON.parse(item.snapshot_json) }); }
-        catch (_) { }
-      }
+  // Historical snapshots are large. Fetch them only when a visible game detail needs them.
+  const snapshotLoader = window.ActionsSnapshotLoader && ActionsSnapshotLoader.create((url) => fetch(url));
+  let snapshotFile = null, snapshotRows = null, pregameSnapshotMap = null, snapshotMapFile = null;
+  const waitingSnapshots = new Set();
+  let snapshotCheckQueued = false;
+  const currentSnapshotFile = () => D.table_files && D.table_files.Pregame_Snapshots || null;
+  function snapshotLoaded() {
+    const url = currentSnapshotFile();
+    return !url || (snapshotFile === url && Array.isArray(snapshotRows));
+  }
+  function checkSnapshotDetails() {
+    snapshotCheckQueued = false;
+    for (const host of waitingSnapshots) {
+      if (!host.isConnected) { waitingSnapshots.delete(host); continue; }
+      if (!host.getClientRects().length) continue;
+      waitingSnapshots.delete(host);
+      host.loadSnapshots();
     }
-    return pregameSnapshotMap.get(`${r.game_id}|${r.market}`) || null;
+  }
+  function queueSnapshotCheck() {
+    if (snapshotCheckQueued) return;
+    snapshotCheckQueued = true;
+    requestAnimationFrame(checkSnapshotDetails);
+  }
+  document.addEventListener("click", queueSnapshotCheck, true);
+  document.addEventListener("toggle", queueSnapshotCheck, true);
+  function deferredSnapshotDetail(renderDetail) {
+    const host = el("div", { class: "detail-grid" });
+    host.loadSnapshots = () => {
+      const url = currentSnapshotFile();
+      if (!url) { host.replaceChildren(renderDetail()); return; }
+      host.replaceChildren(detailBlock("Thông tin trước trận", tr("Đang tải dữ liệu…")));
+      const request = snapshotLoader ? snapshotLoader.loadLatest(currentSnapshotFile, refreshData)
+        : Promise.reject(new Error("Snapshot loader unavailable"));
+      request.then(({ url: loadedFile, rows }) => {
+        if (currentSnapshotFile() === loadedFile) {
+          snapshotFile = loadedFile; snapshotRows = rows; pregameSnapshotMap = null;
+        }
+        host.replaceChildren(renderDetail());
+      }).catch(() => {
+        const retry = el("button", { type: "button", text: tr("Thử lại") });
+        retry.addEventListener("click", (event) => { event.stopPropagation(); host.loadSnapshots(); });
+        host.replaceChildren(detailBlock("Thông tin trước trận", el("span", {}, tr("Không tải được dữ liệu."), " ", retry)));
+      });
+    };
+    waitingSnapshots.add(host); queueSnapshotCheck();
+    return host;
+  }
+  function pregameSnapshot(r) {
+    const file = currentSnapshotFile();
+    if (!pregameSnapshotMap || snapshotMapFile !== file) {
+      pregameSnapshotMap = new Map();
+      snapshotMapFile = file;
+      for (const item of file && snapshotFile === file ? snapshotRows : T("Pregame_Snapshots"))
+        pregameSnapshotMap.set(`${item.game_id}|${item.market}`, item);
+    }
+    const item = pregameSnapshotMap.get(`${r.game_id}|${r.market}`);
+    if (!item) return null;
+    try { return { meta: item, data: JSON.parse(item.snapshot_json) }; }
+    catch (_) { return null; }
   }
   const archivedList = (items, text, cls = "") => items && items.length
     ? el("ul", { class: cls || "signals" }, ...items.map((x) => {
@@ -2355,6 +2431,7 @@ const DATA = /*__DATA__*/null;
     return archivedList(items, (x) => `${x.expert || "Expert"}: ${x.pick_team || "–"} · ${x.source || "Nguồn"}`);
   }
   function pastSnapshotDetail(r) {
+    if (!snapshotLoaded()) return deferredSnapshotDetail(() => pastSnapshotDetail(r));
     const saved = pregameSnapshot(r);
     if (!saved) return el("div", { class: "detail-grid" },
       detailBlock("Thông tin trước trận", "Trận cũ này chưa có snapshot trước trận."));
@@ -2376,6 +2453,7 @@ const DATA = /*__DATA__*/null;
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
   }
   function methodSnapshotDetail(r) {
+    if (!snapshotLoaded()) return deferredSnapshotDetail(() => methodSnapshotDetail(r));
     const saved = pregameSnapshot(r);
     if (!saved) return el("div", { class: "detail-grid" },
       detailBlock("Thông tin trước trận", "Game này chưa có snapshot trước trận."));
@@ -2392,6 +2470,7 @@ const DATA = /*__DATA__*/null;
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
   }
   function ownerBetSnapshotDetail(r) {
+    if (!snapshotLoaded()) return deferredSnapshotDetail(() => ownerBetSnapshotDetail(r));
     const saved = pregameSnapshot(r), d = saved && saved.data || {};
     const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
       : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
@@ -2510,8 +2589,7 @@ const DATA = /*__DATA__*/null;
   // Do not rely on en-CA producing YYYY-MM-DD: iOS Safari can return 11/28/2026, which makes every
   // "today" row miss the backend's ISO et_date and leaves the results card empty.
   const etDate = (d) => {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
-      year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(d))
+    const parts = Object.fromEntries(ET_DATE_FORMAT.formatToParts(new Date(d))
       .filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
     return `${parts.year}-${parts.month}-${parts.day}`;
   };
@@ -2735,8 +2813,18 @@ const DATA = /*__DATA__*/null;
     if (isUnder && Number.isFinite(total) && Number.isFinite(line) && total > line) return "Lost";
     return { win: "Đang thắng", loss: "Đang thua", push: "Đang hòa" }[play.now] || "Chưa tính";
   };
+  // What the live summary shows, as text: when a tab switch or a data refresh leaves it unchanged, it is not redrawn
+  // (the redraw reads the page layout first, forcing the browser to lay out the newly opened tab twice).
+  let liveSummaryShown = null;
   function renderLiveSummary(rows = liveInPlayRows()) {
     const live = rows.filter((r) => r.state === "live");
+    const shown = JSON.stringify([localeTag(), live.map((r) => {
+      const score = scoreOf(r);
+      return [r.game_id, r.league, r.match, r.now, score && [score.away_score, score.home_score, score.detail],
+        livePlayLabel(r), liveBetStatusText(r, score)];
+    })]);
+    if (shown === liveSummaryShown) return;
+    liveSummaryShown = shown;
     const box = document.getElementById("live-summary"), host = document.getElementById("live-summary-list");
     const oldHeight = box.offsetHeight, oldY = window.scrollY;
     const preserveViewport = oldY > box.offsetTop + oldHeight + 20;
@@ -2869,8 +2957,7 @@ const DATA = /*__DATA__*/null;
 
   function primeSlot(r) {
     if (!r.start_time) return null;
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
-      weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(r.start_time))
+    const parts = Object.fromEntries(ET_SLOT_FORMAT.formatToParts(new Date(r.start_time))
       .filter((p) => p.type !== "literal").map((p) => [p.type, p.value]));
     const hour = Number(parts.hour) + Number(parts.minute || 0) / 60, day = parts.weekday;
     if (r.league === "nfl" && day === "Sun" && hour >= 16) return hour >= 19 ? "Sunday Night" : "Sunday national window";
@@ -3490,7 +3577,7 @@ const DATA = /*__DATA__*/null;
       lollipop(`past-chart-${suffix}`, methodRows, { label: (r) => `${group === "T7-CN" ? "Ngược" : "Theo"} ${r.pick} · ${r.match} · ${num(r.votes)}/${num(r.total_votes)}`,
         ariaLabel: group === "T7-CN" ? "Kết quả đánh ngược bên đông cuối tuần" : "Kết quả theo bên đông trong tuần" });
       renderTable(`past-table-${suffix}`, displayRows, columns, null, {
-        detail: pastSnapshotDetail, collapsibleDetail: true, detailKey: (r) => `${r.game_id}|${r.market}`,
+        detail: pastSnapshotDetail, collapsibleDetail: true, lazyDetail: true, detailKey: (r) => `${r.game_id}|${r.market}`,
       });
     }
   }
@@ -3846,7 +3933,9 @@ const DATA = /*__DATA__*/null;
           !secondSpread && !secondTotal && halfSource ? el("span", { text: `2H · ${halfSource}` }) : null),
         picks.length ? el("div", { class: "second-half-picks" }, ...picks) : waiting));
     }
-    secondHalfReport(strategy);
+    // The report (record tiles, daily chart, every graded play) depends only on the published data: a live score
+    // update redraws the live games, not the report (~85% of this tab's drawing time).
+    if (!options.liveOnly) secondHalfReport(strategy);
     if (options.refreshLive !== false && !browserLive.busy) refreshLiveScores();
   }
 
@@ -3911,7 +4000,7 @@ const DATA = /*__DATA__*/null;
       { label: "1H", value: (r) => `${r.score_1h} · ${A ? A.firstResultLabel(r) : tr(r.first_result || "–")}` },
       { label: "2H điểm", value: (r) => r.score_2h || "–" },
       { label: "Kết quả", value: (r) => r.result === "pending" ? "⏳" : resultPill(r.result), sort: (r) => r.result },
-    ]);
+    ], null, { pageSize: 25 });   // every 2H play since 22/11 (200+): drawing them all slowed each visit to this tab
   }
 
   const seasonChartState = { key: null, page: {}, openWeeks: {}, openDetails: {}, week: "ALL" };
@@ -4706,7 +4795,7 @@ const DATA = /*__DATA__*/null;
       sub: `${leagueName(r.league)} · ${r.team} ${lineFmt(r.open_line)} → ${lineFmt(r.crossed_line)} · close ${lineFmt(r.close_line)}` }),
     "past-table-": (r) => ({ title: `${r.et_date} · ${leagueName(r.league)} · ${vs(r.match)}`,
       right: resultPill(r.method_result || r.side_result), sub: `${MARKET_LABEL[r.market] || r.market} · ${r.day_group === "T7-CN" ? "Ngược" : "Theo"} ${r.pick} · ${num(r.votes)}/${num(r.total_votes)} (${num(r.majority_pct)}%)`,
-      more: [moreBlock("Thông tin trước trận và kết quả", pastSnapshotDetail(r))] }),
+      more: [() => moreBlock("Thông tin trước trận và kết quả", pastSnapshotDetail(r))] }),
     "decide-table-": (r) => { const b = boardOf(r) || {};
       return { title: `${fmtShort(r.start_time)} · ${vs(r.match)}`, right: el("b", { text: r.pick }),
         sub: [`${leagueName(r.league)} · ${num(b.total_votes)} expert · đám đông ${crowdCount(r)}`,
@@ -4947,7 +5036,10 @@ const DATA = /*__DATA__*/null;
   function updateLiveCard() {
     const allRows = liveInPlayRows();
     renderLiveSummary(allRows);
-    if (currentTab() === "second-half") { preserveLiveViewport(secondHalfTab); return; }
+    if (currentTab() === "second-half") {
+      preserveLiveViewport(() => secondHalfTab({ liveOnly: true, refreshLive: false }));
+      return;
+    }
     if (currentTab() !== "upcoming") return;
     ownerTicketsCard();
     const rows = rawFilter(allRows);
@@ -5002,7 +5094,7 @@ const DATA = /*__DATA__*/null;
     }
   }
 
-  // Picks and settled statistics still pull the published snapshot every 3 minutes.
+  // Check for new picks and settled statistics every 3 minutes.
   const SITE_V = "__STATIC_V__";  // this page's version (build_site.site_version)
   const DATA_REFRESH_MS = 180000;
   let nextDataRefresh = Date.now() + DATA_REFRESH_MS;
@@ -5018,25 +5110,25 @@ const DATA = /*__DATA__*/null;
     dataRefreshing = true;
     updateRefreshCountdown();
     try {
-      const res = await fetch(location.pathname + "?t=" + Date.now(), { cache: "no-store" });
-      if (!res.ok) return;
-      const html = await res.text();
-      // a new design was published (template or scripts changed): load it, an open page would keep the old code
-      const published = (html.match(/scoreboard\.js\?v=([0-9a-f]{10})/) || [])[1];
-      if (published && /^[0-9a-f]{10}$/.test(SITE_V) && published !== SITE_V) {
+      const result = await ActionsDataRefresh.check(fetch, D, SITE_V);
+      if (!result) return;
+      // Preserve the selected tab and query parameters when a new design is published.
+      if (result.type === "reload") {
+        const published = result.siteVersion;
         const params = new URLSearchParams(location.search);
         params.delete("t"); params.set("v", published);
         location.replace(location.pathname + "?" + params.toString() + location.hash);
         return;
       }
-      const i = html.indexOf("const DATA = ");
-      if (i < 0) return;
-      const j = html.indexOf("\n", i);
-      const json = html.slice(i + "const DATA = ".length, j).trim().replace(/;$/, "");
-      const next = JSON.parse(json);
-      if (!next || Date.parse(next.generated_at) <= Date.parse(D.generated_at)) return;
-      D = next;
+      if (result.type === "timestamp") {
+        D.generated_at = result.generatedAt;
+        header();
+        return;
+      }
+      if (result.type !== "update") return;
+      D = result.data;
       pickCount = null; boardStatus = null; boardRow = null; scoreMap = null; atsByGame = null; weatherMap = null; signalMap = null; pregameSnapshotMap = null;
+      expertCommentsMap = null; pregamePlayoffMap = null;
       header(); render();
     } catch (e) { /* offline or not published: keep what is shown */ }
     finally {

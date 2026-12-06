@@ -13,6 +13,12 @@ PLACEHOLDER = "/*__DATA__*/null"
 STALE_SUFFIXES = {".js", ".css", ".png", ".svg", ".webmanifest", ".txt", ".json", ".map"}  # static asset kinds
 RESEARCH_TABLE = "Research_Journal"
 RESEARCH_PIN = "2014"
+LAZY_TABLE = "Pregame_Snapshots"
+# The page reads Picks only to count picks/experts for the league and market filters (KPI tiles) and to list expert
+# comments (expertCommentsCell). The full records stay in the database and the Excel report; sending only these
+# fields drops ~1,9 MB that every visit had to parse.
+PICK_COUNT_FIELDS = ("league", "market", "expert_id")
+PICK_COMMENT_FIELDS = ("game_id", "market", "expert_note", "created_at", "start_time", "expert_name", "play_text")
 
 
 def _plain(v):
@@ -29,6 +35,16 @@ def _plain(v):
 
 def _records(df: pd.DataFrame) -> list[dict]:
     return [{k: _plain(v) for k, v in row.items()} for row in df.astype(object).to_dict("records")]
+
+
+def _site_records(name: str, df: pd.DataFrame) -> list[dict]:
+    if name != "Picks":
+        return _records(df)
+    keep = list(dict.fromkeys(c for c in PICK_COUNT_FIELDS + PICK_COMMENT_FIELDS if c in df.columns))
+    rows = _records(df[keep])
+    # a pick without a comment only counts: keep its count fields, not its game and comment fields
+    return [row if str(row.get("expert_note") or "").strip() else {k: row[k] for k in PICK_COUNT_FIELDS if k in row}
+            for row in rows]
 
 
 def site_version(template: str, static_files: list[tuple[str, bytes]]) -> str:
@@ -77,8 +93,18 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
         "generated_at": generated_at,
         "meta": {k: _plain(v) for k, v in (meta or {}).items()},
         "league_status": [{k: _plain(v) for k, v in s.items()} for s in status],
-        "tables": {name: _records(df) for name, df in tables.items() if name != RESEARCH_TABLE},
+        "tables": {name: _site_records(name, df) for name, df in tables.items() if name not in (RESEARCH_TABLE, LAZY_TABLE)},
     }
+    chunk = None
+    if LAZY_TABLE in tables:
+        chunk = json.dumps(_records(tables[LAZY_TABLE]), ensure_ascii=False, allow_nan=False,
+                           separators=(",", ":")).encode("utf-8")
+        chunk_name = "pregame-snapshots-" + hashlib.sha256(chunk).hexdigest()[:20] + ".json"
+        payload["table_files"] = {LAZY_TABLE: chunk_name}
+    # The build timestamp alone does not represent a change in any dashboard data.
+    content = {key: value for key, value in payload.items() if key != "generated_at"}
+    content_json = json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
+    payload["data_version"] = hashlib.sha256(content_json.encode("utf-8")).hexdigest()
     data = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
     template = resources.files("actions_tracker").joinpath("templates/index.html").read_text("utf-8")
     if template.count(PLACEHOLDER) != 1:
@@ -88,7 +114,8 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
     out = out_dir / "index.html"
     static = resources.files("actions_tracker").joinpath("templates/static")
     files = [(f.name, f.read_bytes()) for f in static.iterdir() if f.is_file()] if static.is_dir() else []
-    html = template.replace(PLACEHOLDER, data).replace("__STATIC_V__", site_version(template, files))
+    version = site_version(template, files)
+    html = template.replace(PLACEHOLDER, data).replace("__STATIC_V__", version)
     out.write_text(html, encoding="utf-8")
     static = resources.files("actions_tracker").joinpath("templates/static")
     if static.is_dir():  # home-screen icons and the web app manifest (iPhone "Add to Home Screen")
@@ -97,9 +124,16 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
                 (out_dir / f.name).write_bytes(f.read_bytes())
     # the same site/ folder is rebuilt and published again and again: drop asset files removed from the code
     current = {name for name, _ in files}
+    if chunk is not None:
+        current.add(chunk_name)
+        (out_dir / chunk_name).write_bytes(chunk)
     for old in out_dir.iterdir():
         if old.is_file() and old.suffix.lower() in STALE_SUFFIXES and old.name not in current:
             old.unlink()
+    # Write after cleanup; these are generated from the public payload only.
+    (out_dir / "snapshot-data.json").write_text(data, encoding="utf-8")
+    (out_dir / "data-version.json").write_text(json.dumps({"site_version": version,
+        "data_version": payload["data_version"], "generated_at": generated_at}, separators=(",", ":")), encoding="utf-8")
     # Write after stale-asset cleanup: this generated Worker is not part of the packaged static directory.
     (out_dir / "_worker.js").write_text(_research_worker(research), encoding="utf-8")
     if xlsx is not None and Path(xlsx).exists():
