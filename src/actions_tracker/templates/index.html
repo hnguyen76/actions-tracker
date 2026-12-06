@@ -18,9 +18,11 @@
 <title>Actions Expert Tracker</title>
 <link rel="stylesheet" href="scoreboard.css?v=__STATIC_V__">
 <script src="i18n.js?v=__STATIC_V__"></script>
+<script src="data-refresh.js?v=__STATIC_V__"></script>
 <script src="scoreboard.js?v=__STATIC_V__"></script>
 <script src="live-scores.js?v=__STATIC_V__"></script>
 <script src="second-half.js?v=__STATIC_V__"></script>
+<script src="snapshot-loader.js?v=__STATIC_V__"></script>
 <script src="soccer.js?v=__STATIC_V__"></script>
 <script src="soccer-live.js?v=__STATIC_V__"></script>
 <script src="big-play.js?v=__STATIC_V__"></script>
@@ -2307,16 +2309,66 @@ const DATA = /*__DATA__*/null;
     detail.append(detailBlock("Chuyên gia chọn winner", mediaPicksCell(Object.assign({}, r, { market: "spread", total_votes: 99 }))));
     return detail;
   };
-  let pregameSnapshotMap = null;
-  function pregameSnapshot(r) {
-    if (!pregameSnapshotMap) {
-      pregameSnapshotMap = new Map();
-      for (const item of T("Pregame_Snapshots")) {
-        try { pregameSnapshotMap.set(`${item.game_id}|${item.market}`, { meta: item, data: JSON.parse(item.snapshot_json) }); }
-        catch (_) { }
-      }
+  // Historical snapshots are large. Fetch them only when a visible game detail needs them.
+  const snapshotLoader = window.ActionsSnapshotLoader && ActionsSnapshotLoader.create((url) => fetch(url));
+  let snapshotFile = null, snapshotRows = null, pregameSnapshotMap = null, snapshotMapFile = null;
+  const waitingSnapshots = new Set();
+  let snapshotCheckQueued = false;
+  const currentSnapshotFile = () => D.table_files && D.table_files.Pregame_Snapshots || null;
+  function snapshotLoaded() {
+    const url = currentSnapshotFile();
+    return !url || (snapshotFile === url && Array.isArray(snapshotRows));
+  }
+  function checkSnapshotDetails() {
+    snapshotCheckQueued = false;
+    for (const host of waitingSnapshots) {
+      if (!host.isConnected) { waitingSnapshots.delete(host); continue; }
+      if (!host.getClientRects().length) continue;
+      waitingSnapshots.delete(host);
+      host.loadSnapshots();
     }
-    return pregameSnapshotMap.get(`${r.game_id}|${r.market}`) || null;
+  }
+  function queueSnapshotCheck() {
+    if (snapshotCheckQueued) return;
+    snapshotCheckQueued = true;
+    requestAnimationFrame(checkSnapshotDetails);
+  }
+  document.addEventListener("click", queueSnapshotCheck, true);
+  document.addEventListener("toggle", queueSnapshotCheck, true);
+  function deferredSnapshotDetail(renderDetail) {
+    const host = el("div", { class: "detail-grid" });
+    host.loadSnapshots = () => {
+      const url = currentSnapshotFile();
+      if (!url) { host.replaceChildren(renderDetail()); return; }
+      host.replaceChildren(detailBlock("Thông tin trước trận", tr("Đang tải dữ liệu…")));
+      const request = snapshotLoader ? snapshotLoader.loadLatest(currentSnapshotFile, refreshData)
+        : Promise.reject(new Error("Snapshot loader unavailable"));
+      request.then(({ url: loadedFile, rows }) => {
+        if (currentSnapshotFile() === loadedFile) {
+          snapshotFile = loadedFile; snapshotRows = rows; pregameSnapshotMap = null;
+        }
+        host.replaceChildren(renderDetail());
+      }).catch(() => {
+        const retry = el("button", { type: "button", text: tr("Thử lại") });
+        retry.addEventListener("click", (event) => { event.stopPropagation(); host.loadSnapshots(); });
+        host.replaceChildren(detailBlock("Thông tin trước trận", el("span", {}, tr("Không tải được dữ liệu."), " ", retry)));
+      });
+    };
+    waitingSnapshots.add(host); queueSnapshotCheck();
+    return host;
+  }
+  function pregameSnapshot(r) {
+    const file = currentSnapshotFile();
+    if (!pregameSnapshotMap || snapshotMapFile !== file) {
+      pregameSnapshotMap = new Map();
+      snapshotMapFile = file;
+      for (const item of file && snapshotFile === file ? snapshotRows : T("Pregame_Snapshots"))
+        pregameSnapshotMap.set(`${item.game_id}|${item.market}`, item);
+    }
+    const item = pregameSnapshotMap.get(`${r.game_id}|${r.market}`);
+    if (!item) return null;
+    try { return { meta: item, data: JSON.parse(item.snapshot_json) }; }
+    catch (_) { return null; }
   }
   const archivedList = (items, text, cls = "") => items && items.length
     ? el("ul", { class: cls || "signals" }, ...items.map((x) => {
@@ -2343,6 +2395,7 @@ const DATA = /*__DATA__*/null;
     return archivedList(items, (x) => `${x.expert || "Expert"}: ${x.pick_team || "–"} · ${x.source || "Nguồn"}`);
   }
   function pastSnapshotDetail(r) {
+    if (!snapshotLoaded()) return deferredSnapshotDetail(() => pastSnapshotDetail(r));
     const saved = pregameSnapshot(r);
     if (!saved) return el("div", { class: "detail-grid" },
       detailBlock("Thông tin trước trận", "Trận cũ này chưa có snapshot trước trận."));
@@ -2364,6 +2417,7 @@ const DATA = /*__DATA__*/null;
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
   }
   function methodSnapshotDetail(r) {
+    if (!snapshotLoaded()) return deferredSnapshotDetail(() => methodSnapshotDetail(r));
     const saved = pregameSnapshot(r);
     if (!saved) return el("div", { class: "detail-grid" },
       detailBlock("Thông tin trước trận", "Game này chưa có snapshot trước trận."));
@@ -2380,6 +2434,7 @@ const DATA = /*__DATA__*/null;
       detailBlock("Chuyên gia chọn winner", archivedWinner(d.winner)));
   }
   function ownerBetSnapshotDetail(r) {
+    if (!snapshotLoaded()) return deferredSnapshotDetail(() => ownerBetSnapshotDetail(r));
     const saved = pregameSnapshot(r), d = saved && saved.data || {};
     const line = r.line === null || r.line === undefined || r.market === "ml" ? ""
       : ` ${r.market === "spread" && Number(r.line) > 0 ? "+" : ""}${String(r.line).replace(".", ",")}`;
@@ -4990,7 +5045,7 @@ const DATA = /*__DATA__*/null;
     }
   }
 
-  // Picks and settled statistics still pull the published snapshot every 3 minutes.
+  // Check for new picks and settled statistics every 3 minutes.
   const SITE_V = "__STATIC_V__";  // this page's version (build_site.site_version)
   const DATA_REFRESH_MS = 180000;
   let nextDataRefresh = Date.now() + DATA_REFRESH_MS;
@@ -5006,25 +5061,25 @@ const DATA = /*__DATA__*/null;
     dataRefreshing = true;
     updateRefreshCountdown();
     try {
-      const res = await fetch(location.pathname + "?t=" + Date.now(), { cache: "no-store" });
-      if (!res.ok) return;
-      const html = await res.text();
-      // a new design was published (template or scripts changed): load it, an open page would keep the old code
-      const published = (html.match(/scoreboard\.js\?v=([0-9a-f]{10})/) || [])[1];
-      if (published && /^[0-9a-f]{10}$/.test(SITE_V) && published !== SITE_V) {
+      const result = await ActionsDataRefresh.check(fetch, D, SITE_V);
+      if (!result) return;
+      // Preserve the selected tab and query parameters when a new design is published.
+      if (result.type === "reload") {
+        const published = result.siteVersion;
         const params = new URLSearchParams(location.search);
         params.delete("t"); params.set("v", published);
         location.replace(location.pathname + "?" + params.toString() + location.hash);
         return;
       }
-      const i = html.indexOf("const DATA = ");
-      if (i < 0) return;
-      const j = html.indexOf("\n", i);
-      const json = html.slice(i + "const DATA = ".length, j).trim().replace(/;$/, "");
-      const next = JSON.parse(json);
-      if (!next || Date.parse(next.generated_at) <= Date.parse(D.generated_at)) return;
-      D = next;
+      if (result.type === "timestamp") {
+        D.generated_at = result.generatedAt;
+        header();
+        return;
+      }
+      if (result.type !== "update") return;
+      D = result.data;
       pickCount = null; boardStatus = null; boardRow = null; scoreMap = null; atsByGame = null; weatherMap = null; signalMap = null; pregameSnapshotMap = null;
+      expertCommentsMap = null; pregamePlayoffMap = null;
       header(); render();
     } catch (e) { /* offline or not published: keep what is shown */ }
     finally {
