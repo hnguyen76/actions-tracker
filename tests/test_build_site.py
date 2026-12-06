@@ -43,6 +43,29 @@ def test_empty_tables_render(tmp_path):
     assert _data(html)["tables"] == {}
 
 
+def test_pregame_archive_is_versioned_lazy_asset_and_research_stays_private(tmp_path):
+    secret = "private journal entry"
+    archive = [{"game_id": 42, "market": "spread", "snapshot_json": '{"news":["old news"]}'}]
+    tables = {"Pregame_Snapshots": pd.DataFrame(archive),
+              "Research_Journal": pd.DataFrame([{"hypothesis": secret}])}
+    out = build_site(tables, [], tmp_path / "site", None, "t")
+    page = out.read_text("utf-8")
+    data = _data(page)
+    name = data["table_files"]["Pregame_Snapshots"]
+    assert re.fullmatch(r"pregame-snapshots-[0-9a-f]{20}\.json", name)
+    assert "Pregame_Snapshots" not in data["tables"]
+    assert "old news" not in page and secret not in page
+    assert json.loads((out.parent / name).read_text("utf-8")) == archive
+    assert secret not in (out.parent / name).read_text("utf-8")
+    assert secret in (out.parent / "_worker.js").read_text("utf-8")
+    assert (out.parent / "snapshot-loader.js").is_file()
+    tables["Pregame_Snapshots"].at[0, "snapshot_json"] = '{"news":["new news"]}'
+    data2 = _data(build_site(tables, [], out.parent, None, "t2").read_text("utf-8"))
+    name2 = data2["table_files"]["Pregame_Snapshots"]
+    assert name2 != name and (out.parent / name2).is_file()
+    assert not (out.parent / name).exists()
+
+
 def test_research_journal_is_worker_gated_and_not_embedded_in_public_page(tmp_path):
     secret = "private hypothesis that must not be public"
     tables = {"Research_Journal": pd.DataFrame([{
@@ -538,3 +561,21 @@ def test_playoff_tab_has_live_nfl_and_cfp_prediction_trees(tmp_path):
     assert "Seed #1 vs seed thấp nhất còn lại" in html
     assert "#1 vs đội thắng 8/9" in html and "Hai đội thắng bán kết" in html
     assert 'Number(r.projected_seed)' in html and "projection_reason" in html
+
+
+def test_the_page_gets_only_the_pick_fields_it_reads(tmp_path):
+    import json
+    picks = pd.DataFrame([
+        {"pick_id": 1, "league": "nfl", "market": "spread", "expert_id": 7, "game_id": 9, "expert_note": "Like the D",
+         "created_at": "2026-12-06T12:00:00Z", "start_time": "2026-12-06T18:00:00Z", "expert_name": "A", "play_text": "KC -3",
+         "close_captured_at": "x", "opp_close_odds": -110},
+        {"pick_id": 2, "league": "nba", "market": "total", "expert_id": 8, "game_id": 10, "expert_note": "  ",
+         "created_at": "2026-12-06T12:00:00Z", "start_time": "2026-12-06T23:00:00Z", "expert_name": "B", "play_text": "Over"},
+    ])
+    html = build_site({"Picks": picks}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    start = html.index("const DATA = ") + len("const DATA = ")
+    rows = json.loads(html[start:html.index("\n", start)].rstrip(";"))["tables"]["Picks"]
+    assert rows[0] == {"league": "nfl", "market": "spread", "expert_id": 7, "game_id": 9, "expert_note": "Like the D",
+                       "created_at": "2026-12-06T12:00:00Z", "start_time": "2026-12-06T18:00:00Z", "expert_name": "A",
+                       "play_text": "KC -3"}
+    assert rows[1] == {"league": "nba", "market": "total", "expert_id": 8}     # no comment: counted only
