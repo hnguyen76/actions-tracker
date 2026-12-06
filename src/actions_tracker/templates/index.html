@@ -2768,12 +2768,39 @@ const DATA = /*__DATA__*/null;
     if (wins && losses) return el("span", { class: "pill info", text: `${wins} thắng · ${losses} thua` });
     return nowPill(wins ? "win" : losses ? "loss" : "push", r.state === "final");
   };
+  // Live score graphics: each game's card is compact (clock, score, bet strips) until the viewer opens it; the
+  // games opened in this browser are remembered. A compact card also skips the heavy ESPN summaries behind the
+  // graphics (court, drive, halftime stats), so live updates stay light on a phone.
+  const LIVE_OPEN_KEY = "actions-live-open";
+  const liveOpen = (() => {
+    try { return new Set((JSON.parse(localStorage.getItem(LIVE_OPEN_KEY) || "[]") || []).map(String)); }
+    catch (_) { return new Set(); }
+  })();
+  const liveGraphicsOpen = (game) => liveOpen.has(String(game && game.game_id));
+  function toggleLiveCard(event) {
+    const card = event.target.closest(".asb-card[data-game-id]");
+    if (!card) return;
+    const compact = card.classList.contains("asb-collapsed"), toggle = event.target.closest(".asb-toggle");
+    // inside an open card only ▴ closes it: its graphics, links and details keep their own clicks
+    if (!toggle && (!compact || event.target.closest("a, summary, details, button"))) return;
+    const id = String(card.dataset.gameId);
+    if (compact) liveOpen.add(id); else liveOpen.delete(id);
+    try { localStorage.setItem(LIVE_OPEN_KEY, JSON.stringify([...liveOpen].slice(-40))); } catch (_) { /* private mode */ }
+    renderLiveScoreboards(rawFilter(liveInPlayRows()));
+    if (compact && !browserLive.busy) refreshLiveScores();   // fetch the opened game's graphics now
+  }
   function renderLiveScoreboards(rows) {
     if (window.ActionsScoreboard) {
       const cards = liveCards(rows);
       const scoreHost = document.getElementById("live-scoreboards");
-      ActionsScoreboard.render(scoreHost, [...cards.values()]);
-      for (const game of cards.values()) {
+      if (!scoreHost.dataset.toggleBound) {
+        scoreHost.dataset.toggleBound = "1";
+        scoreHost.addEventListener("click", toggleLiveCard);
+      }
+      const games = [...cards.values()].map((game) => ({ ...game, collapsed: !liveGraphicsOpen(game) }));
+      ActionsScoreboard.render(scoreHost, games);
+      for (const game of games) {
+        if (game.collapsed) continue;   // the pregame block joins a card when it is opened
         const card = [...scoreHost.querySelectorAll(".asb-card")].find((node) => Number(node.dataset.gameId) === Number(game.game_id));
         // closed by default to keep the live card short; the viewer opens it when needed (kept open across live updates)
         if (card && !card.querySelector(".live-card-pregame")) card.append(el("details", { class: "live-card-pregame" },
@@ -3091,6 +3118,10 @@ const DATA = /*__DATA__*/null;
     },
   };
 
+  // Charts are rebuilt only when what they show changes (data, language, light/dark): every tab switch redraws the
+  // tab, and building a Chart.js chart measures its canvas, which forces the browser to lay the page out.
+  const chartShows = (value) => JSON.stringify([value, localeTag(), document.documentElement.getAttribute("data-theme")]);
+  const chartIsCurrent = (key, canvas, shows) => Boolean(charts[key] && charts[key].canvas === canvas && charts[key].$shows === shows);
   function baseOptions() {
     return {
       responsive: true, maintainAspectRatio: false, animation: false,
@@ -3466,7 +3497,6 @@ const DATA = /*__DATA__*/null;
   function ratioCluster(target, rows) {
     const canvas = document.getElementById(target);
     if (!canvas || typeof Chart === "undefined") return;
-    if (charts[target]) charts[target].destroy();
     const groups = new Map();
     for (const r of rows) {
       const votes = Number(r.votes), total = Number(r.total_votes);
@@ -3481,6 +3511,9 @@ const DATA = /*__DATA__*/null;
     const data = [...groups.values()].sort((a, b) => (b.loss - a.loss)
       || (b.loss / Math.max(1, b.win + b.loss + b.push) - a.loss / Math.max(1, a.win + a.loss + a.push))
       || (b.votes / b.total - a.votes / a.total) || (a.total - b.total) || (a.votes - b.votes));
+    const shows = chartShows(data);
+    if (chartIsCurrent(target, canvas, shows)) return;
+    if (charts[target]) charts[target].destroy();
     canvas.parentElement.style.width = `${Math.max(680, data.length * 76)}px`;
     charts[target] = new Chart(canvas, {
       type: "bar",
@@ -3505,6 +3538,7 @@ const DATA = /*__DATA__*/null;
         },
       },
     });
+    charts[target].$shows = shows;
   }
 
   function pastTab() {
@@ -3971,9 +4005,10 @@ const DATA = /*__DATA__*/null;
     for (const play of filtered) byDay.set(play.et_date, [...(byDay.get(play.et_date) || []), play]);
     const daily = [...byDay].sort(([a], [b]) => String(a).localeCompare(String(b))).map(([et_date, rows]) => ({ et_date, ...summary(rows) }));
     const canvas = document.getElementById("second-half-chart");
-    if (charts.secondHalf) charts.secondHalf.destroy();
+    const halfShows = chartShows(daily);
+    if (!chartIsCurrent("secondHalf", canvas, halfShows) && charts.secondHalf) { charts.secondHalf.destroy(); delete charts.secondHalf; }
     canvas.parentElement.hidden = !daily.length;
-    if (daily.length) {
+    if (daily.length && !charts.secondHalf) {
       let wins = 0, losses = 0;
       const cumulative = daily.map((r) => { wins += r.wins; losses += r.losses; return wins + losses ? wins / (wins + losses) * 100 : null; });
       const opts = baseOptions();
@@ -3989,6 +4024,7 @@ const DATA = /*__DATA__*/null;
         { type: "line", label: tr("Win% cộng dồn"), data: cumulative, yAxisID: "pct", borderColor: css("--s2"),
           backgroundColor: css("--s2"), tension: .25, pointRadius: 5, pointBorderWidth: 2, pointBorderColor: css("--surface"), order: 0 },
       ] }, options: opts });
+      charts.secondHalf.$shows = halfShows;
     }
     renderTable("second-half-history", filtered, [
       { label: "Ngày", value: (r) => r.et_date }, { label: "Giải", value: (r) => leagueName(r.league) },
@@ -5082,7 +5118,7 @@ const DATA = /*__DATA__*/null;
         return localChange;
       };
       const result = await ActionsLiveScores.fetchGames(games, undefined, {
-        fast: true,
+        fast: true, graphics: liveGraphicsOpen,
         onUpdate: (scores) => applyScores(scores, false),
       });
       applyScores(result.scores, true);

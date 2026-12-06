@@ -552,12 +552,16 @@
     return tr(text(game && game.detail) || "Chờ kết quả");
   }
 
+  // game.collapsed (true/false) makes the card collapsible: a compact card is the clock, both teams with their
+  // scores and the bet strips; opening it adds the quarters and the graphics (court, drive, situation, odds, 2H).
+  // Without the flag (the Today's results boards) the card is always complete, as before.
   function scorecard(game) {
     const situation = game.situation && typeof game.situation === "object" ? game.situation : {};
     const final = game.state === "final", live = game.state === "live";
     const period = integer(situation.period);
     const halftime = live && (period === null || period < 3) && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail || "")));
-    const card = node("article", "asb-card");
+    const collapsible = typeof game.collapsed === "boolean", compact = game.collapsed === true;
+    const card = node("article", "asb-card" + (compact ? " asb-collapsed" : ""));
     card.dataset.gameId = String(game.game_id);
     const neutral = game.neutral_site === true || game.neutral_site === 1;
     const venueName = text(game.venue), city = text(game.venue_city), stateName = text(game.venue_state);
@@ -591,8 +595,16 @@
       ? source + " · " + stamp.toLocaleTimeString(root.ActionsI18n ? root.ActionsI18n.localeTag() : "vi-VN",
         { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : source;
     meta.append(node("span", "asb-updated", checked));
+    if (collapsible) {
+      const toggle = node("button", "asb-toggle", compact ? "▾" : "▴"), label = tr(compact ? "Mở graphic" : "Thu gọn graphic");
+      toggle.setAttribute("type", "button");
+      toggle.setAttribute("aria-expanded", String(!compact));
+      toggle.setAttribute("aria-label", label);
+      toggle.setAttribute("title", label);
+      meta.append(toggle);
+    }
     card.append(meta);
-    if (neutral) {
+    if (neutral && !compact) {
       card.append(node("div", "asb-neutral-venue", [tr("Sân trung lập"), venue].filter(Boolean).join(" · ")));
     }
     const main = node("div", "asb-main");
@@ -600,7 +612,8 @@
       const section = node("div", "asb-team asb-" + side);
       const identity = node("div", "asb-identity");
       // ESPN logo + nickname once the live data is there; the full name until then
-      const name = text(situation[side + "_nick"]) || text(game[side + "_name"]) || abbreviation(game, side);
+      const name = compact ? abbreviation(game, side)
+        : text(situation[side + "_nick"]) || text(game[side + "_name"]) || abbreviation(game, side);
       const title = node("div", "asb-name", name);
       const logoUrl = espnImage(situation[side + "_logo"]);
       if (logoUrl) {
@@ -620,24 +633,29 @@
         dot.title = tr("{team} đang cầm banh", { team: name });
         title.append(dot);
       }
-      identity.append(title, node("span", "asb-abbr", abbreviation(game, side)));
+      identity.append(title);
+      if (!compact) identity.append(node("span", "asb-abbr", abbreviation(game, side)));
       const score = integer(game[side + "_score"]);
       section.append(identity, node("strong", "asb-score", score === null ? "–" : score));
       main.append(section);
-      if (side === "away") {
+      if (side === "away" && !compact) {
         const quarters = quarterTable(game, situation);
         if (quarters) main.append(quarters);
         else main.append(node("div", "asb-quarters asb-quarters-empty"));
       }
     }
     card.append(main);
+    const bet = betStrips(game);
+    if (compact) {
+      if (bet) card.append(bet);
+      return card;
+    }
     if (halftime) {
       const performance = halftimePerformance(game);
       if (performance) card.append(performance);
     }
     const nba = nbaVisual(game);
     if (nba) card.append(nba);
-    const bet = betStrips(game);
     if (bet) card.append(bet);
     const liveOdds = liveOddsLine(game);
     if (liveOdds) card.append(liveOdds);

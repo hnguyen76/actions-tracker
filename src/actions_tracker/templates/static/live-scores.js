@@ -5,6 +5,8 @@
   // The referee's actual restart can differ; these are explicitly labelled estimates.
   const HALFTIME_MINUTES = { nfl: 13, ncaaf: 20 };
   const DRIVE_POLL_MS = 10000;
+  // a compact live card shows no field: its drive is read only for the big-play alerts (interception, lost fumble)
+  const DRIVE_IDLE_POLL_MS = 30000;
   const halftimeCache = new Map();
   const driveCache = new Map();
   const NBA_VISUAL_POLL_MS = 5000;  // follow the existing five-second live-score rhythm
@@ -356,13 +358,14 @@
       updated_at: new Date().toISOString(),
     };
   }
-  async function fetchDrive(game, event, fetcher) {
+  async function fetchDrive(game, event, fetcher, every = DRIVE_POLL_MS) {
     if (!["nfl", "ncaaf"].includes(game.league) || !canFetchMatchedEvent(game, event)) return null;
     const key = game.league + "/" + event.event_id;
     let cached = driveCache.get(key);
-    if (cached && (cached.promise || Date.now() < cached.nextTry)) return cached.promise || cached.value;
-    if (!cached) cached = { value: null, nextTry: 0, promise: null };
-    cached.nextTry = Date.now() + DRIVE_POLL_MS;
+    // `every` is measured from the last request, so opening a compact card refreshes a stale drive at once
+    if (cached && (cached.promise || Date.now() < cached.requestedAt + every)) return cached.promise || cached.value;
+    if (!cached) cached = { value: null, requestedAt: 0, promise: null };
+    cached.requestedAt = Date.now();
     driveCache.set(key, cached);
     cached.promise = (async () => {
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 4000);
@@ -608,8 +611,11 @@
     })().finally(() => { cached.promise = null; });
     return cached.promise;
   }
+  // options.graphics(game) === false: the game's card is compact, so its court, halftime stats and field are not
+  // fetched (each is a large ESPN summary) and its drive only every DRIVE_IDLE_POLL_MS for the big-play alerts.
   async function fetchGames(games, fetcher = root.fetch.bind(root), options = {}) {
     const fast = options && options.fast === true;
+    const graphicsFor = options && typeof options.graphics === "function" ? options.graphics : () => true;
     const onUpdate = options && typeof options.onUpdate === "function" ? options.onUpdate : null;
     const groups = new Map(), result = { scores: [], failed: [] };
     for (const g of games) {
@@ -634,11 +640,12 @@
         const enrich = async (game, e, base) => {
           let situation = e.situation;
           let drive = null;
+          const graphics = graphicsFor(game) !== false;
           if (e.state === "live" && e.is_halftime && e.season_type === 2 && /^\d+$/.test(e.event_id) && HALFTIME_MINUTES[game.league]) {
             situation = { ...situation, is_halftime: true, halftime_ends_at: await estimateHalftime(game, e, fetcher) };
           } else if (!e.is_halftime) {
             halftimeCache.delete(game.league + "/" + e.event_id);
-            if (e.state === "live") drive = await fetchDrive(game, e, fetcher);
+            if (e.state === "live") drive = await fetchDrive(game, e, fetcher, graphics ? DRIVE_POLL_MS : DRIVE_IDLE_POLL_MS);
           }
           if (e.state !== "live") {
             driveCache.delete(game.league + "/" + e.event_id);
@@ -648,8 +655,8 @@
             nbaVisualCache.delete("nba/" + e.event_id);
           }
           const [liveOdds, nbaVisual, halfPerformance] = e.state === "live"
-            ? await Promise.all([fetchLiveOdds(game, e, fetcher), fetchNbaVisual(game, e, fetcher),
-              fetchHalftimePerformance(game, e, fetcher)]) : [null, null, null];
+            ? await Promise.all([fetchLiveOdds(game, e, fetcher), graphics ? fetchNbaVisual(game, e, fetcher) : null,
+              graphics ? fetchHalftimePerformance(game, e, fetcher) : null]) : [null, null, null];
           // Lock the halftime board through the rest of the game. Dropping this when Q3 starts made the 2H
           // pick disappear exactly when the user needed to track it.
           let secondHalf = null;
