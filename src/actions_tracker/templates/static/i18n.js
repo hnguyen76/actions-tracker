@@ -16,7 +16,6 @@
   const rows = {
     "Đang tải dữ liệu…": ["Loading data…", "正在加载数据…", "Cargando datos…", "डेटा लोड हो रहा है…", "데이터를 불러오는 중…"],
     "Không tải được dữ liệu.": ["Could not load data.", "无法加载数据。", "No se pudieron cargar los datos.", "डेटा लोड नहीं हो सका।", "데이터를 불러오지 못했습니다."],
-    "Không tải được biểu đồ.": ["Could not load charts.", "无法加载图表。", "No se pudieron cargar los gráficos.", "चार्ट लोड नहीं हो सके।", "차트를 불러오지 못했습니다."],
     "Thử lại": ["Try again", "重试", "Reintentar", "फिर से कोशिश करें", "다시 시도"],
     "Kèo sắp tới": ["Upcoming picks", "即将开始的投注", "Próximas jugadas", "आगामी पिक्स", "예정 픽"],
     "Kèo 2H": ["Second-half picks", "下半场投注", "Jugadas del segundo tiempo", "दूसरे हाफ के पिक्स", "후반전 픽"],
