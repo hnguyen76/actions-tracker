@@ -14,10 +14,6 @@ STALE_SUFFIXES = {".js", ".css", ".png", ".svg", ".webmanifest", ".txt", ".json"
 RESEARCH_TABLE = "Research_Journal"
 RESEARCH_PIN = "2014"
 LAZY_TABLE = "Pregame_Snapshots"
-# The browser reads Picks only for the filtered pick/expert counts and the optional
-# expert comments. The full records remain in the database and analysis tables.
-PICK_COUNT_FIELDS = frozenset({"league", "market", "expert_id"})
-PICK_COMMENT_FIELDS = frozenset({"game_id", "expert_note", "created_at", "start_time", "expert_name", "play_text"})
 
 
 def _plain(v):
@@ -36,17 +32,6 @@ def _records(df: pd.DataFrame) -> list[dict]:
     return [{k: _plain(v) for k, v in row.items()} for row in df.astype(object).to_dict("records")]
 
 
-def _site_records(name: str, df: pd.DataFrame) -> list[dict]:
-    if name != "Picks":
-        return _records(df)
-    used = PICK_COUNT_FIELDS | PICK_COMMENT_FIELDS
-    rows = _records(df[[column for column in df.columns if column in used]])
-    # Empty notes cannot produce a comment. Avoid repeating game/comment fields
-    # for those rows, while retaining each record for accurate counts and filters.
-    return [row if row.get("expert_note") not in (None, "") else
-            {key: value for key, value in row.items() if key in PICK_COUNT_FIELDS} for row in rows]
-
-
 def site_version(template: str, static_files: list[tuple[str, bytes]]) -> str:
     """Cache-busting version of the published page: changes whenever the page template or a static file changes.
     An open dashboard compares it with the published page and reloads itself when a new design is out."""
@@ -56,7 +41,7 @@ def site_version(template: str, static_files: list[tuple[str, bytes]]) -> str:
     return digest.hexdigest()[:10]
 
 
-def _research_worker(records: list[dict], version: str, versioned_assets: list[str]) -> str:
+def _research_worker(records: list[dict]) -> str:
     """Pages advanced-mode worker: private journal data never enters the public index payload.
 
     The four-digit owner PIN is intentionally a lightweight shared gate, not an account system. A small
@@ -65,12 +50,8 @@ def _research_worker(records: list[dict], version: str, versioned_assets: list[s
     data = json.dumps({"rows": records}, ensure_ascii=False, allow_nan=False, separators=(",", ":")) \
         .replace("</", "<\\/")
     pin = json.dumps(RESEARCH_PIN)
-    asset_version = json.dumps(version)
-    cacheable_assets = json.dumps(["/" + name for name in versioned_assets])
     return f'''const RESEARCH={data};
 const PIN={pin};
-const ASSET_VERSION={asset_version};
-const VERSIONED_ASSETS=new Set({cacheable_assets});
 const ATTEMPTS=new Map();
 const JSON_HEADERS={{"content-type":"application/json; charset=utf-8","cache-control":"no-store, private", "x-robots-tag":"noindex, nofollow, noarchive"}};
 function reply(body,status=200){{return new Response(JSON.stringify(body),{{status,headers:JSON_HEADERS}})}}
@@ -85,20 +66,7 @@ export default {{async fetch(request,env){{
     if(!same(body&&body.pin,PIN)){{const count=prior.count+1;ATTEMPTS.set(ip,count>=5?{{count:0,until:now+15*60*1000}}:{{count,until:0}});return reply({{error:"denied"}},401)}}
     ATTEMPTS.delete(ip);return reply(RESEARCH);
   }}
-  const response=await env.ASSETS.fetch(request);
-  // Only cache actual, correctly-versioned CSS/JS. The HTML, API, data and
-  // unversioned/old assets must stay fresh after the phone publishes a build.
-  if((request.method==="GET"||request.method==="HEAD") && url.searchParams.get("v")===ASSET_VERSION &&
-     VERSIONED_ASSETS.has(url.pathname) && response.status===200){{
-    const type=response.headers.get("content-type")||"";
-    if((url.pathname.endsWith(".css")&&type.includes("text/css"))||
-       (url.pathname.endsWith(".js")&&/(?:application|text)[/](?:x-)?javascript/i.test(type))){{
-      const cached=new Response(response.body,response);
-      cached.headers.set("cache-control","public, max-age=31536000, immutable");
-      return cached;
-    }}
-  }}
-  return response;
+  return env.ASSETS.fetch(request);
 }}}};
 '''
 
@@ -110,7 +78,7 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
         "generated_at": generated_at,
         "meta": {k: _plain(v) for k, v in (meta or {}).items()},
         "league_status": [{k: _plain(v) for k, v in s.items()} for s in status],
-        "tables": {name: _site_records(name, df) for name, df in tables.items() if name not in (RESEARCH_TABLE, LAZY_TABLE)},
+        "tables": {name: _records(df) for name, df in tables.items() if name not in (RESEARCH_TABLE, LAZY_TABLE)},
     }
     chunk = None
     if LAZY_TABLE in tables:
@@ -152,8 +120,7 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
     (out_dir / "data-version.json").write_text(json.dumps({"site_version": version,
         "data_version": payload["data_version"], "generated_at": generated_at}, separators=(",", ":")), encoding="utf-8")
     # Write after stale-asset cleanup: this generated Worker is not part of the packaged static directory.
-    versioned_assets = [name for name, _ in files if name.endswith((".js", ".css"))]
-    (out_dir / "_worker.js").write_text(_research_worker(research, version, versioned_assets), encoding="utf-8")
+    (out_dir / "_worker.js").write_text(_research_worker(research), encoding="utf-8")
     if xlsx is not None and Path(xlsx).exists():
         shutil.copyfile(xlsx, out_dir / "actions_report.xlsx")
     return out
