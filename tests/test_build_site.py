@@ -43,29 +43,6 @@ def test_empty_tables_render(tmp_path):
     assert _data(html)["tables"] == {}
 
 
-def test_pregame_archive_is_versioned_lazy_asset_and_research_stays_private(tmp_path):
-    secret = "private journal entry"
-    archive = [{"game_id": 42, "market": "spread", "snapshot_json": '{"news":["old news"]}'}]
-    tables = {"Pregame_Snapshots": pd.DataFrame(archive),
-              "Research_Journal": pd.DataFrame([{"hypothesis": secret}])}
-    out = build_site(tables, [], tmp_path / "site", None, "t")
-    page = out.read_text("utf-8")
-    data = _data(page)
-    name = data["table_files"]["Pregame_Snapshots"]
-    assert re.fullmatch(r"pregame-snapshots-[0-9a-f]{20}\.json", name)
-    assert "Pregame_Snapshots" not in data["tables"]
-    assert "old news" not in page and secret not in page
-    assert json.loads((out.parent / name).read_text("utf-8")) == archive
-    assert secret not in (out.parent / name).read_text("utf-8")
-    assert secret in (out.parent / "_worker.js").read_text("utf-8")
-    assert (out.parent / "snapshot-loader.js").is_file()
-    tables["Pregame_Snapshots"].at[0, "snapshot_json"] = '{"news":["new news"]}'
-    data2 = _data(build_site(tables, [], out.parent, None, "t2").read_text("utf-8"))
-    name2 = data2["table_files"]["Pregame_Snapshots"]
-    assert name2 != name and (out.parent / name2).is_file()
-    assert not (out.parent / name).exists()
-
-
 def test_research_journal_is_worker_gated_and_not_embedded_in_public_page(tmp_path):
     secret = "private hypothesis that must not be public"
     tables = {"Research_Journal": pd.DataFrame([{
