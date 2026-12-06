@@ -858,14 +858,54 @@
   const templates = Object.keys(rows).filter((value) => value.includes("{"))
     .sort((a, b) => templateLiteralLength(b) - templateLiteralLength(a) || b.length - a.length)
     .map((source) => {
-    const keys = [];
-    const pattern = source.split(/(\{[A-Za-z0-9_]+\})/).map((part) => {
-      const match = part.match(/^\{([A-Za-z0-9_]+)\}$/);
-      if (match) { keys.push(match[1]); return "(.+?)"; }
-      return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }).join("");
-    return { source, keys, pattern: new RegExp(`^${pattern}$`), patternInsensitive: new RegExp(`^${pattern}$`, "i") };
+    const groups = [], literals = [], literalMinGaps = [], parts = source.split(/(\{[A-Za-z0-9_]+\})/);
+    const escape = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let pattern = "", minimumGap = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      const match = parts[i].match(/^\{([A-Za-z0-9_]+)\}$/);
+      if (!match) {
+        if (parts[i]) { literals.push(parts[i]); literalMinGaps.push(minimumGap); minimumGap = 0; pattern += escape(parts[i]); }
+        continue;
+      }
+      const keys = [match[1]];
+      // Adjacent lazy groups have exponentially many partitions. Their first
+      // groups always capture one code unit, leaving the remainder to the last.
+      while (parts[i + 1] === "" && /^\{[A-Za-z0-9_]+\}$/.test(parts[i + 2] || "")) {
+        keys.push(parts[i + 2].slice(1, -1)); i += 2;
+      }
+      groups.push(keys);
+      minimumGap += keys.length;
+      pattern += keys.length === 1 ? "(.+?)" : `(.{${keys.length},}?)`;
+    }
+    return { source, groups, literals, literalMinGaps, minimumTail: minimumGap,
+      literalPatterns: literals.map((part) => new RegExp(escape(part), "i")),
+      pattern: new RegExp(`^${pattern}$`), patternInsensitive: new RegExp(`^${pattern}$`, "i") };
   });
+
+  // A translated or unrelated string often shares punctuation with a template
+  // but lacks one of its required words. Reject it before invoking the variable
+  // regex: otherwise long live-score descriptions can cause catastrophic
+  // backtracking on the browser's main thread.
+  const hasTemplateLiterals = (value, template, insensitive) => {
+    let position = 0;
+    for (let i = 0; i < template.literals.length; i += 1) {
+      const literal = template.literals[i];
+      // Each placeholder consumes at least one UTF-16 code unit in the original
+      // regex. Starting after that minimum cannot skip a valid match.
+      position += template.literalMinGaps[i];
+      if (position > value.length) return false;
+      if (insensitive) {
+        const match = template.literalPatterns[i].exec(value.slice(position));
+        if (!match) return false;
+        position += match.index + match[0].length;
+      } else {
+        const index = value.indexOf(literal, position);
+        if (index < 0) return false;
+        position = index + literal.length;
+      }
+    }
+    return value.length - position >= template.minimumTail;
+  };
 
   const normalize = (value) => {
     const short = String(value || "").trim().toLowerCase().split(/[-_]/)[0];
@@ -922,9 +962,13 @@
     // can swallow an entire longer label before its exact template is considered.
     for (const insensitive of [false, true]) {
       for (const template of templates) {
+        if (!hasTemplateLiterals(source, template, insensitive)) continue;
         const match = source.match(insensitive ? template.patternInsensitive : template.pattern);
         if (!match) continue;
-        const values = Object.fromEntries(template.keys.map((key, index) => [key, match[index + 1]]));
+        const values = Object.fromEntries(template.groups.flatMap((keys, index) => {
+          const captured = match[index + 1];
+          return keys.map((key, i) => [key, i === keys.length - 1 ? captured.slice(i) : captured.slice(i, i + 1)]);
+        }));
         return interpolate(dictionaries[current][template.source] || template.source, { ...values, ...(vars || {}) });
       }
     }

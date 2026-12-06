@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
 const { createI18n } = require('../../src/actions_tracker/templates/static/i18n.js');
 
 const INDEX_PATH = path.join(__dirname, '../../src/actions_tracker/templates/index.html');
@@ -529,4 +530,34 @@ test('past summaries translate an empty nested record in every non-Vietnamese lo
     const record = i18n.text('Chưa có dữ liệu');
     assert.equal(i18n.text('Kết quả theo bên đông: {record}', { record }), value);
   }
+});
+
+test('long archived player rankings do not block startup when translated again', () => {
+  // This reproduces an archived ESPN ranking shown while building today's results.
+  // The previous template matcher spent minutes backtracking on this input.
+  // Isolate it so a regression fails with a timeout instead of hanging the suite.
+  const script = `
+    const assert = require('node:assert/strict');
+    const { createI18n } = require(process.argv[1]);
+    const input = '⚪ ESPN · League-wide top 10 by statistic: ' + Array.from({ length: 9 }, (_, n) =>
+      'CIN · Player ' + n + ' · #1 Passing TD: 30 · season 2026 · updated 12/06/2026, 12:30 PM ET').join('; ');
+    for (const locale of ['vi', 'en', 'zh', 'es', 'hi', 'ko']) {
+      const i18n = createI18n({ navigator: { language: locale } });
+      const translated = i18n.text(input);
+      assert.equal(typeof translated, 'string');
+      if (locale === 'en') assert.equal(translated, input);
+      // A required literal is present, but does not leave enough characters
+      // for all adjacent placeholders in the old catastrophic template.
+      assert.equal(typeof i18n.text(input + ' · đã tải lúc a'), 'string');
+      if (locale === 'en') {
+        // Lots of possible earlier separators, but the final two placeholders
+        // cannot both fit after the last literal. This previously took >4 s.
+        assert.equal(typeof i18n.text(('a · a ').repeat(1500) + ' · đã tải lúc a'), 'string');
+      }
+    }
+  `;
+  const modulePath = path.resolve(__dirname, '../../src/actions_tracker/templates/static/i18n.js');
+  const result = spawnSync(process.execPath, ['-e', script, modulePath], { encoding: 'utf8', timeout: 5000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
 });
