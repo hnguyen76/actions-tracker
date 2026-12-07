@@ -42,6 +42,7 @@ def include_live_decisions(decisions: pd.DataFrame, in_play: pd.DataFrame) -> pd
     if "source" in live.columns:
         live = live[live["source"] == "Cách của bạn"]
     live = live[["game_id", "market", "bet_side"]].drop_duplicates(["game_id", "market"])
+    live["action"] = "live_method"
     return pd.concat([base, live], ignore_index=True, sort=False).drop_duplicates(
         ["game_id", "market"], keep="first"
     )
@@ -442,7 +443,8 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             expert_form_history: pd.DataFrame | None = None,
             consensus_history: pd.DataFrame | None = None,
             trend_radar_history: pd.DataFrame | None = None,
-            pick_totals: dict | None = None, player_rankings: dict | None = None) -> pd.DataFrame:
+            pick_totals: dict | None = None, player_rankings: dict | None = None,
+            draftkings: dict | None = None) -> pd.DataFrame:
     if decisions is None or decisions.empty:
         return pd.DataFrame(columns=SIGNAL_COLS)
     g_by = {int(r.id): r for r in games.itertuples()} if len(games) else {}
@@ -469,6 +471,13 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
         if player_items:
             out.append(_signal("⚪", "ESPN · Top 10 cầu thủ theo chỉ số mùa giải", "player_rankings", items=player_items))
         play = method.get((gid, market))
+        action = getattr(d, "action", None)
+        stake = getattr(play, "stake_u", 0) if action == "live_method" else getattr(d, "stake_u", 0)
+        dk = (draftkings or {}).get((gid, market))
+        if dk and action in {"mine", "bet", "live_method"} and pd.notna(stake) and stake > 0:
+            details = " | ".join(f"{s['label']} · vé {s['tickets_pct']:g}% · tiền {s['money_pct']:g}%"
+                                 for s in dk["sides"])
+            out.append(_signal("⚪", f"DraftKings · {details}", "draftkings_public", **dk))
         consensus_signal = _green_consensus_signal(play, consensus_history)
         if consensus_signal:
             out.append(consensus_signal)

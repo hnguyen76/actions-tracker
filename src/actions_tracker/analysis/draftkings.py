@@ -1,0 +1,60 @@
+"""Pregame DraftKings observations used by the private journal and issued picks."""
+
+import csv
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from actions_tracker.config import TZ
+from actions_tracker.draftkings_store import read_draftkings_splits
+
+
+def _recorded_splits(path: Path):
+    """Initial public board readings saved before the phone collector was installed."""
+    if path.exists():
+        with path.open(encoding="utf-8", newline="") as file:
+            for row in csv.DictReader(file):
+                yield {**row, "game_id": int(row["game_id"]), "captured_at": row["captured_at"] or None,
+                       "line": float(row["line"]) if row["line"] else None, "odds": int(row["odds"]),
+                       "tickets_pct": int(row["tickets_pct"]), "money_pct": int(row["money_pct"])}
+
+
+def draftkings_history(data_dir: Path, as_of: str) -> list[dict]:
+    cutoff = datetime.fromisoformat(as_of).timestamp()
+    records = {}
+    for row in [*_recorded_splits(data_dir / "draftkings_recorded.csv"), *read_draftkings_splits(data_dir)]:
+        source = row["source_updated_at"]
+        first = row.get("captured_at") or source
+        if datetime.fromisoformat(first).timestamp() > cutoff:
+            continue
+        if row.get("last_captured_at") and datetime.fromisoformat(row["last_captured_at"]).timestamp() > cutoff:
+            row = {**row, "last_captured_at": first, "last_source_updated_at": source}
+        entry_id = f"dk-{row['game_id']}-{row['market']}-{row['side']}-{source}"
+        records[entry_id] = {
+            **row, "entry_id": entry_id, "kind": "draftkings", "league": "nfl",
+            "match": f"{row['away_abbr']}@{row['home_abbr']}",
+            "et_date": datetime.fromisoformat(row["start_time"]).astimezone(ZoneInfo(TZ)).date().isoformat(),
+        }
+    return list(records.values())
+
+
+def latest_market_splits(rows: list[dict]) -> dict:
+    """Select both sides of the same most recent market observation."""
+    latest = {}
+    for row in rows:
+        key = row["game_id"], row["market"]
+        stamp = row.get("last_source_updated_at") or row["source_updated_at"]
+        if key not in latest or stamp > latest[key]["source_updated_at"]:
+            latest[key] = {"market": row["market"], "source_updated_at": stamp,
+                           "captured_at": row.get("last_captured_at") or row.get("captured_at"), "sides": {}}
+        if stamp == latest[key]["source_updated_at"]:
+            side = row["side"]
+            label = row.get(f"{side}_abbr") or side.title()
+            latest[key]["sides"][side] = {"label": label, "line": row["line"],
+                                          "tickets_pct": row["tickets_pct"], "money_pct": row["money_pct"]}
+    result = {}
+    for key, quote in latest.items():
+        pair = ("over", "under") if key[1] == "total" else ("away", "home")
+        if all(side in quote["sides"] for side in pair):
+            result[key] = {**quote, "sides": [quote["sides"][s] for s in pair]}
+    return result

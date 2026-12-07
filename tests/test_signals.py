@@ -488,3 +488,34 @@ def test_store_context_uses_nfl_depth_chart_starter(tmp_path):
     assert store_context(c, "nfl", {1: {"event_id": "9", "start_time": "2026-11-15T18:00:00Z"}}, "2026-11-15T12:00:00Z", get) == 1
     row = dict(c.execute("SELECT home_qb, away_qb FROM game_context WHERE game_id=1").fetchone())
     assert row == {"home_qb": None, "away_qb": "C.J. Stroud (Doubtful)"}    # CLE's injured QB is the backup
+
+
+def test_draftkings_split_only_for_issued_pick_and_its_own_market(tmp_path):
+    import shutil
+    from pathlib import Path
+    from actions_tracker.analysis.draftkings import draftkings_history, latest_market_splits
+
+    seed = Path(__file__).resolve().parents[1] / "data" / "draftkings_recorded.csv"
+    shutil.copyfile(seed, tmp_path / seed.name)
+    before = draftkings_history(tmp_path, "2026-12-07T23:05:06Z")
+    assert not any(r["game_id"] == 291021 for r in before)
+    rows = draftkings_history(tmp_path, "2026-12-07T23:07:00Z")
+    assert {r["et_date"] for r in rows} == {"2026-12-06", "2026-12-07"}
+    splits = latest_market_splits(rows)
+    decisions = pd.DataFrame([
+        dict(game_id=291021, market="spread", action="mine", stake_u=1.0, bet_side="away"),
+        dict(game_id=291021, market="ml", action="skip", stake_u=0.0, bet_side="away"),
+        dict(game_id=291020, market="spread", action="paper", stake_u=0.0, bet_side="away"),
+    ])
+    out = signals(decisions, **_NO, forecast=pd.DataFrame(), draftkings=splits)
+    [signal] = list(out.itertuples())
+    assert (signal.game_id, signal.market, signal.signal_kind) == (291021, "spread", "draftkings_public")
+    args = _signal_args(signal)
+    assert args["sides"] == [
+        {"label": "DAL", "line": 6.0, "tickets_pct": 48, "money_pct": 43},
+        {"label": "SEA", "line": -6.0, "tickets_pct": 52, "money_pct": 57},
+    ]
+    assert args["source_updated_at"] == "2026-12-07T23:05:05.000Z"
+    # A newer incomplete snapshot cannot silently combine sides from different observations.
+    later = dict(rows[-1], source_updated_at="2026-12-07T23:07:00.000Z")
+    assert (later["game_id"], later["market"]) not in latest_market_splits([*rows, later])

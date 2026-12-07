@@ -16,6 +16,8 @@ from actions_tracker import db
 from actions_tracker.analysis import build_tables
 from actions_tracker.build_site import build_site
 from actions_tracker.config import LEAGUES
+from actions_tracker.draftkings import fetch_draftkings_splits
+from actions_tracker.draftkings_store import store_draftkings_splits
 from actions_tracker.export_excel import write_report
 from actions_tracker.fetch import FetchError, Fetcher, fetch_bygame, fetch_picks, fetch_public
 from actions_tracker.matching import match_events
@@ -274,7 +276,7 @@ def _prepare_second_half_decisions(conn, db_path: Path, now: str) -> int:
 
 def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fetcher, now: str,
         odds_api=None, budget: bool = False, telegram: tuple | None = None, news_fetcher=None,
-        live_get=None, samples: bool = False, soccer: bool = False) -> int:
+        live_get=None, samples: bool = False, soccer: bool = False, draftkings_fetch=None) -> int:
     """Exit codes: 0 ok, 1 every league failed, 2 page structure changed, 3 unexpected error,
     4 Excel file open, 5 no The Odds API key."""
     conn = db.connect(db_path)
@@ -346,8 +348,19 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
         except (PlayoffError, requests.RequestException, ValueError, KeyError) as e:
             print(f"ESPN standings/playoff chua cap nhat duoc: {e}; dung cache hien co.")
 
+    research_options = {}
+    if "nfl" in leagues and draftkings_fetch is not None:
+        try:
+            splits = draftkings_fetch(utc_now())
+            observed = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            added = store_draftkings_splits(conn, Path(db_path).parent, splits, observed)
+            research_options["draftkings_as_of"] = observed
+            print(f"[DraftKings] Đã lưu {added} thay đổi kèo NFL vào Research.")
+        except Exception as exc:  # Optional research source; retain history and publish even during outages.
+            print(f"[DraftKings] Chưa cập nhật được tỷ lệ NFL ({type(exc).__name__}).")
+
     _prepare_second_half_decisions(conn, db_path, now)
-    tables = build_tables(conn, now, Path(db_path).parent / "history")
+    tables = build_tables(conn, now, Path(db_path).parent / "history", **research_options)
     if news_fetcher is not None:
         from actions_tracker.sports_news import load_sports_news, refresh_sports_news
         try:
@@ -730,7 +743,8 @@ def main(argv: list[str] | None = None) -> int:
     return run(Path(args.db), Path(args.report), Path(args.site), leagues, fetcher, utc_now(), api, args.budget,
                telegram=tg, news_fetcher=None if getattr(args, "offline", None) else Fetcher(delay=(0.3, 0.8)),
                live_get=None if getattr(args, "offline", None) else requests.get,
-               samples=not getattr(args, "offline", None), soccer=not getattr(args, "offline", None))
+               samples=not getattr(args, "offline", None), soccer=not getattr(args, "offline", None),
+               draftkings_fetch=None if getattr(args, "offline", None) else fetch_draftkings_splits)
 
 
 if __name__ == "__main__":

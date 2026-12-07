@@ -1,8 +1,11 @@
 import json
 import re
+import shutil
+import subprocess
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from actions_tracker.build_site import build_site
 
@@ -80,6 +83,38 @@ def test_research_journal_is_worker_gated_and_not_embedded_in_public_page(tmp_pa
     assert secret in worker and 'const PIN="2014"' in worker
     assert 'url.pathname==="/api/research"' in worker and "env.ASSETS.fetch(request)" in worker
     assert '"cache-control":"no-store, private"' in worker and "15*60*1000" in worker
+
+
+def test_draftkings_history_round_trips_only_through_unlocked_worker(tmp_path):
+    if shutil.which("node") is None:
+        pytest.skip("Node.js is required to exercise the Pages Worker")
+    rows = [
+        {"kind": "note", "title": "tình huống riêng"},
+        {"kind": "draftkings", "match": "DAL@SEA", "side": "home", "tickets_pct": 0, "money_pct": 93},
+    ]
+    out = build_site({"Research_Journal": pd.DataFrame(rows)}, [], tmp_path / "site", None, "now")
+    for path in out.parent.iterdir():
+        if path.name != "_worker.js":
+            assert b"DAL@SEA" not in path.read_bytes()
+    worker = tmp_path / "worker.mjs"
+    shutil.copy(out.parent / "_worker.js", worker)
+    script = """
+      const {default: worker} = await import('./worker.mjs');
+      async function call(method, pin) {
+        const options = method === 'POST' ? {method, body: JSON.stringify({pin})} : {method};
+        const response = await worker.fetch(new Request('https://site.test/api/research', options), {});
+        return {status: response.status, body: await response.json(), cache: response.headers.get('cache-control')};
+      }
+      console.log(JSON.stringify([await call('GET'), await call('POST', 'wrong'), await call('POST', '2014')]));
+    """
+    result = subprocess.run(["node", "--input-type=module", "-e", script], check=True, cwd=tmp_path,
+                            capture_output=True, text=True, timeout=10)
+    missing, denied, unlocked = json.loads(result.stdout)
+    assert missing["status"] == 404 and denied["status"] == 401
+    assert "rows" not in missing["body"] and "rows" not in denied["body"]
+    assert unlocked["status"] == 200 and "no-store" in unlocked["cache"]
+    assert unlocked["body"]["rows"][0]["title"] == rows[0]["title"]
+    assert unlocked["body"]["rows"][1] == rows[1]
 
 
 def test_research_tab_has_locked_mobile_navigation_and_private_fetch(tmp_path):
