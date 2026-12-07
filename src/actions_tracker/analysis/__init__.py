@@ -28,6 +28,7 @@ from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision
                                                 lock_decision_method_plays, merge_locked_weekend_method,
                                                 my_method_plays, my_method_summary, season_plays,
                                                 season_sensitivity, season_summary)
+from actions_tracker.analysis.draftkings import draftkings_history, latest_market_splits
 from actions_tracker.analysis.research import research_journal
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
 from actions_tracker.analysis.owner_bets import owner_bets, owner_tickets
@@ -43,7 +44,8 @@ from actions_tracker.pregame_archive import load_snapshots
 from actions_tracker.playoffs import load_playoff_tables, pregame_playoff_table
 
 
-def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = None) -> dict[str, pd.DataFrame]:
+def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = None,
+                 *, draftkings_as_of: str | None = None) -> dict[str, pd.DataFrame]:
     picks = load_graded_picks(conn)
     eligible = pregame_picks(picks)
     late = len(picks) - len(eligible)
@@ -166,10 +168,15 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     from actions_tracker.player_rankings import ranking_signals
     signal_game_ids = set(pd.to_numeric(signal_inputs["game_id"], errors="coerce").dropna().astype(int)) if not signal_inputs.empty else set()
     player_ranks = ranking_signals(conn, games[games["id"].isin(signal_game_ids)], now)
+    dk_history = draftkings_history(history_dir.parent, draftkings_as_of or now) if history_dir is not None else []
     tables["Signals"] = signals(signal_inputs, games, current, opening, ctx, public,
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
-                                tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now), player_ranks)
+                                tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now), player_ranks,
+                                draftkings=latest_market_splits(dk_history))
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
+    if dk_history:
+        tables["Research_Journal"] = pd.concat([tables["Research_Journal"], pd.DataFrame(dk_history)],
+                                               ignore_index=True, sort=False)
     return tables

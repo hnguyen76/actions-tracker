@@ -249,3 +249,22 @@ test('locale refresh preserves viewport and never starts a second live refresh',
   assert.match(body, /window\.scrollTo/);
   assert.doesNotMatch(body, /location\.reload|refreshLiveScores\s*\(/);
 });
+
+test('DraftKings signal preserves ticket versus money shares and the source time across languages', () => {
+  const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
+  const i18n = createI18n({});
+  const render = vm.runInNewContext(block + '\n signalText', {
+    tr: (s, vars) => i18n.text(s, vars), localeTag: () => i18n.localeTag(),
+    numberFormat: (max, min) => new Intl.NumberFormat(i18n.localeTag(), {maximumFractionDigits:max, minimumFractionDigits:min}),
+  });
+  const args = {market:'spread', sides:[
+    {label:'DAL', line:6, tickets_pct:0, money_pct:null}, {label:'SEA', line:-6, tickets_pct:100, money_pct:57},
+  ], source_updated_at:'2026-12-07T23:05:00.000Z', captured_at:'2026-12-07T23:10:00Z'};
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const output = render({signal_kind:'draftkings_public', signal_args:JSON.stringify(args)});
+    assert.match(output, /DAL \+6.*0%.*–.*SEA -6.*100%.*57%/, locale);
+    assert.match(output, /18:05.* ET/, locale);
+    assert.doesNotMatch(output, /NaN|undefined|\{\w+\}|–%/, locale);
+  }
+});

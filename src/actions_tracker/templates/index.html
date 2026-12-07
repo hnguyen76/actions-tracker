@@ -901,6 +901,10 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <button class="btn" id="research-relock" type="button">Khóa lại</button>
       </div>
       <div class="past-overview" id="research-overview"></div>
+      <div class="card" id="research-draftkings" hidden>
+        <h2>Tỷ lệ vé và tiền tại DraftKings</h2>
+        <div id="research-draftkings-games" class="research-journal"></div>
+      </div>
       <div class="card"><h2>Điều đã học</h2><div class="research-lessons" id="research-lessons"></div></div>
       <div class="card"><h2>Nhật ký theo ngày</h2><div class="research-journal" id="research-journal"></div></div>
     </div>
@@ -1917,6 +1921,24 @@ const DATA = /*__DATA__*/null;
     reboundsPerGame: "Rebounds mỗi trận", stealsPerGame: "Steals mỗi trận",
     blocksPerGame: "Blocks mỗi trận", "3PointsMadePerGame": "3 điểm thành công mỗi trận",
   });
+  const draftKingsDates = new Map();
+  function draftKingsTime(iso) {
+    const date = new Date(iso);
+    if (!iso || !Number.isFinite(date.getTime())) return "–";
+    const locale = localeTag();
+    if (!draftKingsDates.has(locale)) draftKingsDates.set(locale, new Intl.DateTimeFormat(locale, {
+      timeZone: "America/New_York", month: "2-digit", day: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }));
+    return draftKingsDates.get(locale).format(date) + " ET";
+  }
+  const draftKingsPct = (value) => value == null ? "–" : numberFormat(1, 0).format(value) + "%";
+  function draftKingsSide(label, market, line) {
+    const name = tr(label);
+    if (line == null || market === "ml") return name;
+    return name + " " + (market === "spread" && line > 0 ? "+" : "") + numberFormat(2, 0).format(line);
+  }
+
   function signalText(signal) {
     const fallback = tr(signal && signal.text || ""), kind = signal && signal.signal_kind;
     const args = signalArgs(signal && signal.signal_args);
@@ -1937,6 +1959,15 @@ const DATA = /*__DATA__*/null;
         });
       });
       return lines.length ? tr("ESPN · Top 10 toàn giải theo chỉ số: {players}", { players: lines.join("; ") }) : fallback;
+    }
+    if (kind === "draftkings_public") {
+      if (!Array.isArray(args.sides) || !args.sides.length) return fallback;
+      const parts = args.sides.map((row) => tr("{label}: vé {tickets} · tiền {money}", {
+        label: draftKingsSide(row.label, args.market, row.line),
+        tickets: draftKingsPct(row.tickets_pct), money: draftKingsPct(row.money_pct),
+      }));
+      const stamp = args.source_updated_at || args.captured_at;
+      return ["DraftKings", ...parts, stamp && draftKingsTime(stamp)].filter(Boolean).join(" · ");
     }
     if (kind === "expert_pick_units") {
       const counts = [args.a_count, args.b_count].map((value) =>
@@ -4689,13 +4720,92 @@ const DATA = /*__DATA__*/null;
       row.follow_up ? el("p", {}, el("b", { text: "Cần kiểm tra: " }), row.follow_up) : null);
   }
 
+  function draftKingsSnapshot(rows) {
+    const first = rows[0], [away, home] = first.match.split("@").map((s) => s.trim());
+    const labels = { away, home, over: "Over", under: "Under" };
+    const cells = rows.map((r) => el("tr", {},
+      el("th", { scope: "row", text: draftKingsSide(labels[r.side] || r.side, r.market, r.line) }),
+      el("td", { text: r.odds == null ? "–" : (r.odds > 0 ? "+" : "") + r.odds }),
+      el("td", { text: draftKingsPct(r.tickets_pct) }), el("td", { text: draftKingsPct(r.money_pct) })));
+    const sourceTime = first.last_source_updated_at || first.source_updated_at;
+    const firstTime = first.source_updated_at || first.captured_at;
+    const lastTime = sourceTime || first.last_captured_at || first.captured_at;
+    const label = sourceTime ? "DraftKings cập nhật {time}" : "Ghi nhận lúc {time}";
+    const times = [tr(label, { time: draftKingsTime(lastTime) })];
+    if (Date.parse(firstTime) < Date.parse(lastTime)) {
+      times.push(tr("Ghi nhận lần đầu {time}", { time: draftKingsTime(firstTime) }));
+    }
+    return el("table", { class: "research-splits-table" },
+      el("caption", { text: times.join(" · ") }),
+      el("thead", {}, el("tr", {}, ...["Lựa chọn", "Odds", "% số vé", "% số tiền"]
+        .map((text) => el("th", { scope: "col", text })))),
+      el("tbody", {}, ...cells));
+  }
+
+  function draftKingsMarket(market, rows) {
+    const snapshots = new Map();
+    for (const row of rows) {
+      const stamp = row.captured_at || row.source_updated_at;
+      if (!snapshots.has(stamp)) snapshots.set(stamp, []);
+      snapshots.get(stamp).push(row);
+    }
+    const [latest, ...history] = [...snapshots.keys()].sort((a, b) => Date.parse(b) - Date.parse(a));
+    const block = el("section", { class: "research-splits-market" },
+      el("h3", { text: MARKET_LABEL[market] }), draftKingsSnapshot(snapshots.get(latest)));
+    if (history.length) {
+      const previous = el("details", { class: "research-splits-history" },
+        el("summary", { text: tr("Các lần ghi trước ({count})", { count: history.length }) }));
+      previous.addEventListener("toggle", () => {
+        if (previous.open && previous.childElementCount === 1) {
+          previous.append(...history.map((stamp) => draftKingsSnapshot(snapshots.get(stamp))));
+        }
+      });
+      block.append(previous);
+    }
+    return block;
+  }
+
+  function renderDraftKingsResearch(rows) {
+    const panel = document.getElementById("research-draftkings");
+    const host = document.getElementById("research-draftkings-games");
+    panel.hidden = !rows.length;
+    const games = new Map();
+    for (const row of rows) {
+      if (!games.has(row.game_id)) games.set(row.game_id, { first: row, markets: new Map(), latest: 0 });
+      const game = games.get(row.game_id);
+      const time = Date.parse(row.last_captured_at || row.last_source_updated_at || row.captured_at || row.source_updated_at);
+      if (time > game.latest) game.latest = time;
+      if (!game.markets.has(row.market)) game.markets.set(row.market, []);
+      game.markets.get(row.market).push(row);
+    }
+    const ordered = [...games.values()].sort((a, b) => b.latest - a.latest
+      || Date.parse(a.first.start_time) - Date.parse(b.first.start_time));
+    host.replaceChildren(...ordered.map(({ first, markets }) => {
+      const game = el("details", { class: "research-day" }, el("summary", {},
+        el("b", { text: first.match }), el("span", { text: draftKingsTime(first.start_time) })));
+      game.addEventListener("toggle", () => {
+        if (game.open && game.childElementCount === 1) {
+          game.append(el("div", { class: "research-day-list" }, ...["spread", "total", "ml"]
+            .filter((key) => markets.has(key)).map((key) => draftKingsMarket(key, markets.get(key)))));
+        }
+      });
+      return game;
+    }));
+  }
+
   function researchTab() {
     const gate = document.getElementById("research-lock"), content = document.getElementById("research-content");
     const rows = researchState.rows;
     gate.hidden = Array.isArray(rows); content.hidden = !Array.isArray(rows);
-    if (!Array.isArray(rows)) return;
-
-    const plays = rows.filter((r) => r.kind !== "note"), notes = rows.filter((r) => r.kind === "note");
+    if (!Array.isArray(rows)) {
+      for (const id of ["research-overview", "research-lessons", "research-journal", "research-draftkings-games"]) {
+        document.getElementById(id).replaceChildren();
+      }
+      return;
+    }
+    renderDraftKingsResearch(rows.filter((r) => r.kind === "draftkings"));
+    const journal = rows.filter((r) => r.kind !== "draftkings");
+    const plays = journal.filter((r) => r.kind !== "note"), notes = journal.filter((r) => r.kind === "note");
     const all = researchRecord(plays), pregame = researchRecord(plays.filter((r) => r.kind === "pregame"));
     const half = researchRecord(plays.filter((r) => r.kind === "2h"));
     document.getElementById("research-overview").replaceChildren(
@@ -4723,9 +4833,9 @@ const DATA = /*__DATA__*/null;
       }),
       !notes.length && !lessons.length ? el("div", { class: "empty", text: emptyText() }) : null);
 
-    const dates = [...new Set(rows.map((r) => r.et_date).filter(Boolean))].sort().reverse();
+    const dates = [...new Set(journal.map((r) => r.et_date).filter(Boolean))].sort().reverse();
     document.getElementById("research-journal").replaceChildren(...dates.map((date, index) => {
-      const day = rows.filter((r) => r.et_date === date), dayRecord = researchRecord(day.filter((r) => r.kind !== "note"));
+      const day = journal.filter((r) => r.et_date === date), dayRecord = researchRecord(day.filter((r) => r.kind !== "note"));
       const details = el("details", { class: "research-day" });
       if (index === 0) details.open = true;
       details.append(el("summary", {}, el("b", { text: date }),

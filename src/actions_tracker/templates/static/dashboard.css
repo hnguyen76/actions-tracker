@@ -367,6 +367,15 @@ section.panel { padding-top: 14px; }
 .research-entry { background: var(--surface); }
 .research-entry-main > div { min-width: 0; }
 .research-entry-main p { overflow-wrap: anywhere; }
+.research-splits-market { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
+.research-splits-market h3 { margin: 0; }
+.research-splits-table { width: 100%; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.research-splits-table caption { padding: 8px 0; text-align: left; color: var(--ink-2); font-size: 13px; }
+.research-splits-table th, .research-splits-table td { position: static; padding: 7px 4px; white-space: normal;
+  text-align: right; overflow-wrap: anywhere; }
+.research-splits-table th:first-child { width: 32%; text-align: left; }
+.research-splits-table th[scope="row"] { background: transparent; color: var(--ink); text-transform: none; letter-spacing: normal; }
+.research-splits-history > summary { padding: 10px 0 4px; color: var(--ink-2); cursor: pointer; }
 .research-entry-note { font-size: 14px; }
 .card p.note { color: var(--ink-2); line-height: 1.6; }
 .board-details > summary { border-radius: 14px; }

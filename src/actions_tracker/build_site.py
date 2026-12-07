@@ -1,5 +1,7 @@
 """Render the static dashboard: one HTML file with the analysis tables embedded as JSON (spec §8)."""
 
+import base64
+import gzip
 import hashlib
 import json
 import math
@@ -62,10 +64,31 @@ def _research_worker(records: list[dict]) -> str:
     The four-digit owner PIN is intentionally a lightweight shared gate, not an account system. A small
     per-isolate failure limit slows casual guessing; Cloudflare Access would be the upgrade for strong auth.
     """
-    data = json.dumps({"rows": records}, ensure_ascii=False, allow_nan=False, separators=(",", ":")) \
-        .replace("</", "<\\/")
+    has_splits = any(row.get("kind") == "draftkings" for row in records)
+    if has_splits:
+        # The union with ordinary journal entries adds unrelated fields to each snapshot.
+        # Missing optional fields have the same meaning as null for the Research renderer.
+        records = [
+            {k: v for k, v in row.items() if v is not None} if row.get("kind") == "draftkings" else row
+            for row in records
+        ]
+    data = json.dumps({"rows": records}, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if has_splits:
+        # Keep the history inside the Worker. Only an authorized read expands it, via a
+        # stream of already-serialized JSON rather than creating one JS object per row.
+        packed = base64.b64encode(gzip.compress(data.encode("utf-8"), compresslevel=3, mtime=0)).decode("ascii")
+        research_response = f'''const RESEARCH_GZIP="{packed}";
+function researchReply(){{
+  const binary=atob(RESEARCH_GZIP), bytes=new Uint8Array(binary.length);
+  for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+  const body=new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"));
+  return new Response(body,{{headers:JSON_HEADERS}});
+}}'''
+    else:
+        data = data.replace("</", "<\\/")
+        research_response = f'const RESEARCH={data};\nfunction researchReply(){{return reply(RESEARCH)}}'
     pin = json.dumps(RESEARCH_PIN)
-    return f'''const RESEARCH={data};
+    return f'''{research_response}
 const PIN={pin};
 const ATTEMPTS=new Map();
 const JSON_HEADERS={{"content-type":"application/json; charset=utf-8","cache-control":"no-store, private", "x-robots-tag":"noindex, nofollow, noarchive"}};
@@ -79,7 +102,7 @@ export default {{async fetch(request,env){{
     if(prior.until>now)return reply({{error:"locked"}},429);
     let body;try{{body=await request.json()}}catch{{return reply({{error:"invalid"}},400)}}
     if(!same(body&&body.pin,PIN)){{const count=prior.count+1;ATTEMPTS.set(ip,count>=5?{{count:0,until:now+15*60*1000}}:{{count,until:0}});return reply({{error:"denied"}},401)}}
-    ATTEMPTS.delete(ip);return reply(RESEARCH);
+    ATTEMPTS.delete(ip);return researchReply();
   }}
   return env.ASSETS.fetch(request);
 }}}};
