@@ -88,6 +88,29 @@ Chạy riêng phần tin và picks chuyên gia, rồi dựng lại dashboard; kh
 
 Tạo lại shortcut: `powershell -ExecutionPolicy Bypass -File scripts/install_shortcut.ps1`
 
+### Tỷ lệ công chúng NFL trên S21
+
+Mỗi lượt `update` đọc bảng NFL của DraftKings và mục **Odds → Public Bet %** trên trang Yahoo Sports của những trận sắp đấu đang theo dõi. Cả hai nguồn hiển thị riêng tỷ lệ vé và tỷ lệ tiền theo spread, total và moneyline. Yahoo ghi nguồn Action Network cho các thị trường đã xác minh. Tab Research lưu lịch sử từng nguồn và thời điểm thu thập. Kèo đã được chọn hiển thị tỷ lệ mới nhất của đúng thị trường.
+
+#### Fliff Summary
+
+Trong Fliff, mở trận NFL → **Summary** và chụp từng thẻ **Moneyline**, **Point Spread** hoặc **Total Score** trước giờ đấu. Giữ nguyên tiêu đề hai đội và hai hàng **% of Picks**, **% of Coins**. Tỷ lệ Coins tính theo đồng chơi của Fliff.
+
+Chuẩn bị một lần trong Termux. Nếu Android hỏi, cấp quyền truy cập bộ nhớ cho Termux.
+
+```bash
+pkg install tesseract python-pillow
+termux-setup-storage
+mkdir -p ~/storage/downloads/Fliff
+```
+
+Chép ảnh vào **Download/Fliff**, giữ tên gốc của Samsung, ví dụ `Screenshot_20261207_181801_Fliff.jpg`. Lượt cập nhật picks kế tiếp sẽ đọc ảnh, ghép hai đội và giờ chụp với lịch NFL, rồi chuyển ảnh đã nhập sang thư mục con `imported`. Giờ trên tên ảnh được hiểu theo múi giờ Android của S21. Để nhập ngay một ảnh chuyển từ điện thoại khác, chỉ định giờ chụp kèm múi giờ, ví dụ:
+
+```bash
+cd ~/actions-tracker
+PYTHONPATH=src python -m actions_tracker.fliff_screen --at 2026-12-07T18:18:00-05:00 ~/storage/downloads/Fliff/photo.jpg
+```
+
 ### WagerHub — lịch sử tài khoản riêng tư trên S21
 
 Collector WagerHub chỉ dùng để đọc và phân tích các bảng **History / Settled / Transactions**. Code chặn

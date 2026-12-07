@@ -250,13 +250,18 @@ test('locale refresh preserves viewport and never starts a second live refresh',
   assert.doesNotMatch(body, /location\.reload|refreshLiveScores\s*\(/);
 });
 
-test('DraftKings signal preserves ticket versus money shares and the source time across languages', () => {
+function publicSplitRenderer() {
   const block = source.slice(source.indexOf('  const SIGNAL_TEMPLATES ='), source.indexOf('  function signalsCell('));
   const i18n = createI18n({});
   const render = vm.runInNewContext(block + '\n signalText', {
     tr: (s, vars) => i18n.text(s, vars), localeTag: () => i18n.localeTag(),
     numberFormat: (max, min) => new Intl.NumberFormat(i18n.localeTag(), {maximumFractionDigits:max, minimumFractionDigits:min}),
   });
+  return {render, i18n};
+}
+
+test('DraftKings signal preserves ticket versus money shares and the source time across languages', () => {
+  const {render, i18n} = publicSplitRenderer();
   const args = {market:'spread', sides:[
     {label:'DAL', line:6, tickets_pct:0, money_pct:null}, {label:'SEA', line:-6, tickets_pct:100, money_pct:57},
   ], source_updated_at:'2026-12-07T23:05:00.000Z', captured_at:'2026-12-07T23:10:00Z'};
@@ -267,4 +272,36 @@ test('DraftKings signal preserves ticket versus money shares and the source time
     assert.match(output, /18:05.* ET/, locale);
     assert.doesNotMatch(output, /NaN|undefined|\{\w+\}|–%/, locale);
   }
+});
+
+
+test('Fliff signals localize picks and Coins without inheriting DraftKings odds or money', () => {
+  const {render, i18n} = publicSplitRenderer();
+  const args = {market:'total', captured_at:'2026-12-07T23:18:00Z', time_basis:'assumed_et', sides:[
+    {label:'Under', picks_pct:37, coins_pct:32}, {label:'Over', picks_pct:63, coins_pct:68},
+  ]};
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const output = render({signal_kind:'fliff_public', signal_args:JSON.stringify(args)});
+    assert.match(output, /Fliff.*37%.*Coins 32%.*63%.*Coins 68%.*18:18.*ET/, locale);
+    assert.doesNotMatch(output, /money|DraftKings|undefined|NaN|51[.,]5/i, locale);
+  }
+});
+
+test('Yahoo signals preserve Yahoo prices and both observation times in the screenshots', () => {
+  const {render, i18n} = publicSplitRenderer();
+  i18n.setLocale('en');
+  const args = {market:'spread', captured_at:'2026-12-07T23:24:00Z', time_basis:'device_clock_et_assumed',
+    bets_captured_at:'2026-12-07T23:23:00Z', money_captured_at:'2026-12-07T23:24:00Z', sides:[
+      {label:'DAL', line:6.5, tickets_pct:49, money_pct:45}, {label:'SEA', line:-6.5, tickets_pct:51, money_pct:55},
+    ]};
+  const renderArgs = () => render({signal_kind:'yahoo_public', signal_args:JSON.stringify(args)});
+  assert.match(renderArgs(), /Yahoo Sports.*DAL \+6\.5.*49%.*45%.*SEA -6\.5.*51%.*55%.*Bets recorded.*18:23.*money recorded.*18:24.*ET assumed/);
+  args.time_basis = 'observed_utc';
+  args.sides[0].money_pct = 44.37;
+  args.sides[1].money_pct = 55.63;
+  args.bets_captured_at = args.money_captured_at;
+  const web = renderArgs();
+  assert.match(web, /44\.37%.*55\.63%.*Recorded .*18:24.*ET/);
+  assert.doesNotMatch(web, /ET assumed|money recorded|Coins|DraftKings/);
 });

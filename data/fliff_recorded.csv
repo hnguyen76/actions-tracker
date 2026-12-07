@@ -1,0 +1,4 @@
+game_id,away_abbr,home_abbr,start_time,market,captured_at,time_basis,first_picks,first_coins,second_picks,second_coins
+291021,DAL,SEA,2026-12-08T01:15:00.000Z,ml,2026-12-07T23:18:00.000Z,assumed_et,34,43,66,57
+291021,DAL,SEA,2026-12-08T01:15:00.000Z,spread,2026-12-07T23:18:00.000Z,assumed_et,58,64,42,36
+291021,DAL,SEA,2026-12-08T01:15:00.000Z,total,2026-12-07T23:18:00.000Z,assumed_et,63,68,37,32

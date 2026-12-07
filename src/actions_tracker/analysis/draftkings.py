@@ -47,6 +47,9 @@ def latest_market_splits(rows: list[dict]) -> dict:
         if key not in latest or stamp > latest[key]["source_updated_at"]:
             latest[key] = {"market": row["market"], "source_updated_at": stamp,
                            "captured_at": row.get("last_captured_at") or row.get("captured_at"), "sides": {}}
+            for field in ("bets_captured_at", "money_captured_at", "provider", "time_basis"):
+                if row.get(field):
+                    latest[key][field] = row[field]
         if stamp == latest[key]["source_updated_at"]:
             side = row["side"]
             label = row.get(f"{side}_abbr") or side.title()

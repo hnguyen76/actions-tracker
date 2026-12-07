@@ -115,3 +115,4 @@ def test_normal_command_only_enables_draftkings_when_online(tmp_path, monkeypatc
         args += ["--offline", str(tmp_path)]
     assert cli.main(args) == 0
     assert options["draftkings_fetch"] is (None if offline else cli.fetch_draftkings_splits)
+    assert options["yahoo_collect"] is (None if offline else cli.collect_yahoo_splits)

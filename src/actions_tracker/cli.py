@@ -18,6 +18,7 @@ from actions_tracker.build_site import build_site
 from actions_tracker.config import LEAGUES
 from actions_tracker.draftkings import fetch_draftkings_splits
 from actions_tracker.draftkings_store import store_draftkings_splits
+from actions_tracker.yahoo_web import collect_yahoo_splits
 from actions_tracker.export_excel import write_report
 from actions_tracker.fetch import FetchError, Fetcher, fetch_bygame, fetch_picks, fetch_public
 from actions_tracker.matching import match_events
@@ -276,7 +277,7 @@ def _prepare_second_half_decisions(conn, db_path: Path, now: str) -> int:
 
 def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fetcher, now: str,
         odds_api=None, budget: bool = False, telegram: tuple | None = None, news_fetcher=None,
-        live_get=None, samples: bool = False, soccer: bool = False, draftkings_fetch=None) -> int:
+        live_get=None, samples: bool = False, soccer: bool = False, draftkings_fetch=None, yahoo_collect=None) -> int:
     """Exit codes: 0 ok, 1 every league failed, 2 page structure changed, 3 unexpected error,
     4 Excel file open, 5 no The Odds API key."""
     conn = db.connect(db_path)
@@ -358,6 +359,14 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
             print(f"[DraftKings] Đã lưu {added} thay đổi kèo NFL vào Research.")
         except Exception as exc:  # Optional research source; retain history and publish even during outages.
             print(f"[DraftKings] Chưa cập nhật được tỷ lệ NFL ({type(exc).__name__}).")
+
+    if "nfl" in leagues and yahoo_collect is not None:
+        try:
+            added = yahoo_collect(conn, Path(db_path).parent, utc_now())
+            research_options["yahoo_as_of"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            print(f"[Yahoo Sports] Đã lưu {added} thay đổi kèo NFL vào Research.")
+        except Exception as exc:
+            print(f"[Yahoo Sports] Chưa cập nhật được tỷ lệ NFL ({type(exc).__name__}).")
 
     _prepare_second_half_decisions(conn, db_path, now)
     tables = build_tables(conn, now, Path(db_path).parent / "history", **research_options)
@@ -744,7 +753,8 @@ def main(argv: list[str] | None = None) -> int:
                telegram=tg, news_fetcher=None if getattr(args, "offline", None) else Fetcher(delay=(0.3, 0.8)),
                live_get=None if getattr(args, "offline", None) else requests.get,
                samples=not getattr(args, "offline", None), soccer=not getattr(args, "offline", None),
-               draftkings_fetch=None if getattr(args, "offline", None) else fetch_draftkings_splits)
+               draftkings_fetch=None if getattr(args, "offline", None) else fetch_draftkings_splits,
+               yahoo_collect=None if getattr(args, "offline", None) else collect_yahoo_splits)
 
 
 if __name__ == "__main__":

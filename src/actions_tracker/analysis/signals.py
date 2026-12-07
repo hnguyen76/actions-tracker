@@ -444,7 +444,7 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             consensus_history: pd.DataFrame | None = None,
             trend_radar_history: pd.DataFrame | None = None,
             pick_totals: dict | None = None, player_rankings: dict | None = None,
-            draftkings: dict | None = None) -> pd.DataFrame:
+            draftkings: dict | None = None, fliff: dict | None = None, yahoo: dict | None = None) -> pd.DataFrame:
     if decisions is None or decisions.empty:
         return pd.DataFrame(columns=SIGNAL_COLS)
     g_by = {int(r.id): r for r in games.itertuples()} if len(games) else {}
@@ -473,11 +473,20 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
         play = method.get((gid, market))
         action = getattr(d, "action", None)
         stake = getattr(play, "stake_u", 0) if action == "live_method" else getattr(d, "stake_u", 0)
-        dk = (draftkings or {}).get((gid, market))
-        if dk and action in {"mine", "bet", "live_method"} and pd.notna(stake) and stake > 0:
-            details = " | ".join(f"{s['label']} · vé {s['tickets_pct']:g}% · tiền {s['money_pct']:g}%"
-                                 for s in dk["sides"])
-            out.append(_signal("⚪", f"DraftKings · {details}", "draftkings_public", **dk))
+        issued = action in {"mine", "bet", "live_method"} and pd.notna(stake) and stake > 0
+        if issued:
+            for source, kind, quotes in (("DraftKings", "draftkings_public", draftkings),
+                                         ("Yahoo Sports", "yahoo_public", yahoo)):
+                quote = (quotes or {}).get((gid, market))
+                if quote:
+                    details = " | ".join(f"{s['label']} · vé {s['tickets_pct']:g}% · tiền {s['money_pct']:g}%"
+                                         for s in quote["sides"])
+                    out.append(_signal("⚪", f"{source} · {details}", kind, **quote))
+        coins = (fliff or {}).get((gid, market))
+        if issued and coins:
+            details = " | ".join(f"{s['label']} · lượt chọn {s['picks_pct']}% · Fliff Coins {s['coins_pct']}%"
+                                 for s in coins["sides"])
+            out.append(_signal("⚪", f"Fliff · {details}", "fliff_public", **coins))
         consensus_signal = _green_consensus_signal(play, consensus_history)
         if consensus_signal:
             out.append(consensus_signal)
