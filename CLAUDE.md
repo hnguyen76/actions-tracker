@@ -23,10 +23,14 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   digest of the tables packaged inside (`ask.py`, `templates/ask.html`); it asks Claude with the viewer's own Claude
   account (`sample` capability). No API key, no server, and no data in the link (only a plain `#name` survives).
   It knows what was packaged when it was built. To refresh: `python -m actions_tracker ask --db data/actions.db
-  --out <scratchpad>/hoi-actions.html`, then publish that file with the Artifact tool and `url` (omit `capabilities`).
-  The page runs "Pick tối nay" by itself (once per data refresh) from the `tonight` section: expert board, signals,
-  line movement, DraftKings / Yahoo / Fliff splits and the owner's research notes. A play that comes only from that
-  reading is labelled THEO DÕI (tracked, no money); only the method's own decisions carry a stake.
+  --out <scratchpad>/hoi-actions.html --espn [--pick <file>]`, then publish that file with the Artifact tool and
+  `url` (omit `capabilities`). `--espn` adds both teams' technique of tonight's games (ESPN game summary: record,
+  per-game numbers, last five, leaders, injuries). "Pick tối nay" reads the `tonight` section: expert board, signals,
+  line movement, DraftKings / Yahoo / Fliff splits, that technique and the owner's research notes. `--pick` packages
+  an answer written in the session (same `PICK | … ` shape as `PICK_TASK` in `ask.html`; `{as_of}` becomes the data
+  time): the page shows it at once, with no Claude call. Without one the page asks Claude by itself, once per data
+  refresh. A play that comes only from that reading is labelled THEO DÕI (tracked, no money); only the method's own
+  decisions carry a stake.
 
 ## Hard rules
 - Never fetch actionnetwork.com from a cloud machine and never work around its bot block (no internal/app

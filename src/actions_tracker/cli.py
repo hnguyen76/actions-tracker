@@ -649,6 +649,8 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("ask", help="build the Hỏi Actions page (data packaged inside) to publish as a claude.ai Artifact")
     q.add_argument("--db", default="data/actions.db")
     q.add_argument("--out", default="ask/hoi-actions.html")
+    q.add_argument("--espn", action="store_true", help="also read both teams' technique of tonight's games from ESPN")
+    q.add_argument("--pick", help="a text file with a ready 'Pick tối nay' answer to package in the page")
     n = sub.add_parser("news", help="refresh news and expert winners for upcoming/live games, then rebuild")
     n.add_argument("--db", default="data/actions.db")
     n.add_argument("--site", default="site")
@@ -713,10 +715,13 @@ def main(argv: list[str] | None = None) -> int:
         conn = db.connect(Path(args.db))
         try:
             now = utc_now()
-            made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out))
+            pick = Path(args.pick).read_text("utf-8") if args.pick else None
+            made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out),
+                                  get=requests.get if args.espn else None, pick=pick)
         finally:
             conn.close()
-        print(f"Da build trang Hoi Actions: {made['path']} ({made['bytes'] // 1024} KB du lieu, den {made['as_of']}). "
+        print(f"Da build trang Hoi Actions: {made['path']} ({made['bytes'] // 1024} KB du lieu, den {made['as_of']}; "
+              f"technique {made['teams']} doi; pick dong goi: {'co' if made['pick'] else 'khong'}). "
               f"Publish len {ask_page.ASK_URL}")
         return 0
     if args.cmd == "live":
