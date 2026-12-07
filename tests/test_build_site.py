@@ -88,7 +88,7 @@ def test_research_tab_has_locked_mobile_navigation_and_private_fetch(tmp_path):
     css = (out.parent / "dashboard.css").read_text("utf-8")
 
     assert 'data-tab="research"' in html and 'id="tab-research"' in html
-    assert 'data-go="research"' in html and 'id="research-form"' in html
+    assert '"research", "traffic"]' in html and 'id="research-form"' in html
     assert 'type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"' in html
     assert 'fetch("/api/research", { method: "POST", cache: "no-store"' in html
     assert "researchState.rows = null" in html and 'id="research-relock"' in html
@@ -192,7 +192,7 @@ def test_second_half_tab_sits_after_upcoming_and_uses_active_strategy(tmp_path):
     script = (out.parent / "second-half.js").read_text("utf-8")
     css = (out.parent / "dashboard.css").read_text("utf-8")
     assert html.index('data-tab="upcoming"') < html.index('data-tab="second-half"') < html.index('data-tab="rules"')
-    assert html.index('data-go="upcoming"') < html.index('data-go="second-half"') < html.index('data-go="past"')
+    assert html.index('data-group="today"') < html.index('data-group="2h"') < html.index('data-group="results"')
     assert 'data-go="inplay"' not in html
     assert 'id="second-half-list"' in html and "2H WagerHub ưu tiên" in html
     assert 'id="second-half-strategy-summary"' in html and 'T("Second_Half_Strategy")' in html
@@ -244,7 +244,7 @@ def test_playoff_tab_has_espn_standings_and_transparent_models(tmp_path):
     out = build_site({}, [], tmp_path / "site", None, "t")
     html = out.read_text("utf-8")
     css = (out.parent / "dashboard.css").read_text("utf-8")
-    assert 'data-tab="playoff"' in html and 'data-go="playoff"' in html
+    assert 'data-tab="playoff"' in html and '"nba", "playoff"' in html
     assert 'T("NFL_Playoff")' in html and 'T("NCAAF_Playoff")' in html
     assert 'T("NCAAF_Standings")' in html and 'id="playoff-ncaaf-conf"' in html
     assert '5.000 lần mô phỏng' in html and 'không phải ESPN' in html
@@ -400,12 +400,12 @@ def test_every_colour_the_charts_read_is_defined(tmp_path):
     assert used and not used - defined, sorted(used - defined)
 
 
-def test_playoff_and_traffic_sit_before_soccer_and_soccer_ships_its_helpers(tmp_path):
+def test_pages_follow_their_sections_and_soccer_ships_its_helpers(tmp_path):
     out = build_site({}, [], tmp_path / "site", None, "t")
     html = out.read_text("utf-8")
-    assert (html.index('data-tab="past"') < html.index('data-tab="playoff"')
-            < html.index('data-tab="traffic"') < html.index('data-tab="soccer"')
-            < html.index('data-tab="season-chart"'))
+    # Kết quả (past ... season-chart), then Phân tích (... playoff, traffic), then Đá banh
+    assert (html.index('data-tab="past"') < html.index('data-tab="season-chart"') < html.index('data-tab="playoff"')
+            < html.index('data-tab="traffic"') < html.index('data-tab="soccer"'))
     assert 'id="tab-soccer"' in html and 'T("Soccer_Board")' in html and "soccer.js?v=" in html
     assert 'id="soccer-daily"' in html and 'T("Soccer_Results")' in html and 'T("Soccer_Daily")' in html
     assert (tmp_path / "site" / "soccer.js").exists()

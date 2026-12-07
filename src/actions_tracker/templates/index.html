@@ -758,23 +758,24 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <span class="news-ticker-badge" id="news-ticker-badge" hidden></span>
       <div class="news-ticker-window"><div class="news-ticker-track" id="news-ticker-track"></div></div>
     </div>
+    <nav class="groups" id="nav-groups" aria-label="Mục chính" data-i18n-aria="Mục chính"></nav>
     <nav class="tabs" role="tablist">
     <button role="tab" data-tab="upcoming" aria-selected="true" data-i18n="Kèo sắp tới">Kèo sắp tới</button>
     <button role="tab" data-tab="second-half" aria-selected="false" data-i18n="Kèo 2H">Kèo 2H</button>
-    <button role="tab" data-tab="rules" aria-selected="false" data-i18n="Quy tắc">Quy tắc</button>
-    <button role="tab" data-tab="research" aria-selected="false" data-i18n="Nghiên cứu">Nghiên cứu</button>
     <button role="tab" data-tab="past" aria-selected="false" data-i18n="Kèo đã qua">Kèo đã qua</button>
-    <button role="tab" data-tab="playoff" aria-selected="false" data-i18n="Bảng xếp hạng">Bảng xếp hạng</button>
-    <button role="tab" data-tab="traffic" aria-selected="false" data-i18n="Lượt xem">Lượt xem</button>
-    <button role="tab" data-tab="soccer" aria-selected="false" data-i18n="Bóng đá">Bóng đá</button>
+    <button role="tab" data-tab="rules" aria-selected="false" data-i18n="Quy tắc">Quy tắc</button>
+    <button role="tab" data-tab="season" aria-selected="false" data-i18n="Tổng kết mùa">Tổng kết mùa</button>
     <button role="tab" data-tab="season-chart" aria-selected="false" data-i18n="Biểu đồ kèo">Biểu đồ kèo</button>
-    <button role="tab" data-tab="consensus" aria-selected="false" data-i18n="Đám đông">Đám đông</button>
     <button role="tab" data-tab="experts" aria-selected="false" data-i18n="Chuyên gia">Chuyên gia</button>
+    <button role="tab" data-tab="consensus" aria-selected="false" data-i18n="Đám đông">Đám đông</button>
     <button role="tab" data-tab="trend" aria-selected="false" data-i18n="Xu hướng">Xu hướng</button>
+    <button role="tab" data-tab="forecast" aria-selected="false" data-i18n="Dự báo thắng">Dự báo thắng</button>
     <button role="tab" data-tab="history" aria-selected="false" data-i18n="Dữ liệu mùa">Dữ liệu mùa</button>
     <button role="tab" data-tab="nba" aria-selected="false" data-i18n="NBA nhiều picks">NBA nhiều picks</button>
-    <button role="tab" data-tab="season" aria-selected="false" data-i18n="Tổng kết mùa">Tổng kết mùa</button>
-    <button role="tab" data-tab="forecast" aria-selected="false" data-i18n="Dự báo thắng">Dự báo thắng</button>
+    <button role="tab" data-tab="playoff" aria-selected="false" data-i18n="Bảng xếp hạng">Bảng xếp hạng</button>
+    <button role="tab" data-tab="research" aria-selected="false" data-i18n="Nghiên cứu">Nghiên cứu</button>
+    <button role="tab" data-tab="traffic" aria-selected="false" data-i18n="Lượt xem">Lượt xem</button>
+    <button role="tab" data-tab="soccer" aria-selected="false" data-i18n="Đá banh">Đá banh</button>
   </nav>
   <div class="filters">
     <label>Giải<select id="f-league"></select></label>
@@ -787,7 +788,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
   </div>
 
   <section class="live-summary" id="live-summary" aria-label="Tóm tắt các kèo đang live" hidden>
-    <div class="live-summary-head">
+    <div class="live-summary-head" role="button" tabindex="0" aria-expanded="false" aria-controls="live-summary-list">
       <span class="live-summary-title"><i aria-hidden="true"></i>LIVE SUMMARY</span>
       <span class="live-summary-record" id="live-summary-record"></span>
     </div>
@@ -819,20 +820,19 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     <div class="card" id="inplay-card" hidden>
       <h2 class="live-title" aria-label="Đang đá &amp; chờ kết quả" title="Đang đá &amp; chờ kết quả"><svg class="live-tv" viewBox="0 0 32 28" aria-hidden="true" focusable="false"><path class="live-tv-line" d="M11 3.5l5 5 5-5"/><rect class="live-tv-line" x="2.5" y="8.5" width="27" height="17" rx="4"/><circle class="live-tv-dot" cx="16" cy="17" r="3"/></svg></h2>
       <div id="live-scoreboards"></div>
-      <div class="table-scroll" id="inplay-table"></div>
     </div>
     <div class="card spread-flip-card" id="spread-flip-card" hidden>
       <h2><span aria-hidden="true">＋→−</span><span class="sr-only">Spread đổi từ được cộng điểm sang chấp điểm</span></h2>
       <p class="note">ESPN · line đầu S21 thấy → hiện tại</p>
       <div class="table-scroll" id="spread-flip-table"></div>
     </div>
-    <div class="card" id="prime-games-card" hidden>
+    <div class="card" id="prime-games-card" data-fold="prime" hidden>
       <h2>Prime game · khung giờ nhiều người xem</h2>
       <p class="note" id="prime-games-note">NFL: cửa sổ quốc gia chiều/tối · NCAAF: tối Fri–Sat · NBA: từ 8 PM ET. Lịch sử dùng đúng cách Mon–Fri theo, Sat–Sun ngược.</p>
       <div class="past-overview" id="prime-games-overview"></div>
       <div class="table-scroll" id="prime-games-table"></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="upcoming-majority">
       <h2>Kèo sắp tới — side đa số expert đang chọn</h2>
       <div class="table-scroll" id="upcoming-table"></div>
     </div>
@@ -853,7 +853,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <p class="note">Mỗi quy tắc được ghi trước giờ đá rồi mới chấm kết quả. <b>Đang xanh</b> nghĩa là record live hiện có lời; chưa đủ mẫu vẫn chỉ là theo dõi.</p>
       <div class="rules-overview" id="rules-overview"></div>
     </div>
-    <div class="card mine">
+    <div class="card mine" data-fold="rules-method">
       <h2>Cách pick hiện tại</h2>
       <p class="note"><b>Từ 01/12:</b> chỉ hiện kèo có bên đông từ 5 expert. <b>Mon–Fri:</b> theo bên đông. <b>Sat–Sun:</b> đánh ngược bên đông.</p>
       <div class="rules-method-cards" id="mine-overview"></div>
@@ -863,7 +863,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <div class="table-scroll" id="mine-plays"></div>
       </details>
     </div>
-    <div class="card">
+    <div class="card" data-fold="rules-list">
       <h2>Các quy tắc đang kiểm chứng</h2>
       <div class="rule-cards" id="rules-cards"></div>
       <details class="rules-detail"><summary>Xem bảng kỹ thuật</summary><div class="table-scroll" id="rules-summary"></div></details>
@@ -873,7 +873,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="rules-recent" id="rules-pending-list"></div>
       <details class="rules-detail"><summary>Xem chi tiết kèo chờ</summary><div class="table-scroll" id="rules-pending"></div></details>
     </div>
-    <div class="card">
+    <div class="card" data-fold="rules-results">
       <h2>Kết quả gần nhất</h2>
       <div class="rules-recent" id="rules-graded-list"></div>
       <details class="rules-detail"><summary>Xem toàn bộ kết quả</summary><div class="table-scroll" id="rules-graded"></div></details>
@@ -946,7 +946,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="soccer-filters" id="soccer-sort" role="group" aria-label="Sắp xếp"></div>
       <div class="soccer-list" id="soccer-list"></div>
     </div>
-    <div class="card soccer-report-card">
+    <div class="card soccer-report-card" data-fold="soccer-results">
       <div class="soccer-head"><h2>📅 Kết quả 90'</h2><span class="pill dim" id="soccer-result-count"></span></div>
       <p class="note">Kết quả thị trường tại closing line · chưa phải record bet</p>
       <div class="soccer-daily" id="soccer-daily"></div>
@@ -967,12 +967,14 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <p class="note" id="second-half-strategy-meta"></p>
         <div class="second-half-strategy-summary" id="second-half-strategy-summary"></div>
       </section>
+      <details class="fold-inline"><summary>ⓘ Quy tắc 2H</summary>
       <div class="second-half-rules" aria-label="Quy tắc hiệp hai">
         <span>Spread: đội thua ATS 1H <b>→ chọn lại chính đội đó bằng line 2H</b></span>
         <span>Total: 1H Under → 2H Over; 1H Over → 2H Under.</span>
       </div>
       <p class="note">NBA, NCAAF và Total chỉ theo dõi, không tính là kèo đề xuất. Push hoặc thiếu line 1H/2H thật → không có kèo.</p>
       <p class="note" id="second-half-note">Điểm ESPN/WagerHub · 2H WagerHub ưu tiên · ESPN/BetMGM dự phòng</p>
+      </details>
       <div class="second-half-list" id="second-half-list" aria-live="polite"></div>
       <section class="second-half-report" aria-label="Kết quả phương pháp hiệp hai">
         <h3>📊 Kết quả 2H hôm nay</h3>
@@ -983,8 +985,9 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <div class="second-half-summary" id="second-half-all-summary"></div>
         <h3>⌁ Theo ngày</h3>
         <div class="second-half-chart"><canvas id="second-half-chart"></canvas></div>
-        <h3>≡ Chi tiết</h3>
+        <details class="fold-inline"><summary>≡ Chi tiết</summary>
         <div class="table-scroll" id="second-half-history"></div>
+        </details>
       </section>
     </div>
   </section>
@@ -1017,7 +1020,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
   </section>
 
   <section class="panel" id="tab-experts">
-    <div class="card">
+    <div class="card" data-fold="experts-form">
       <h2>Phong độ expert có giúp pick kế tiếp thắng không?</h2>
       <p class="note">So sánh các pick trước đây có cùng trạng thái. Mốc cần vượt là 52,4% để hòa vốn.</p>
       <div class="form-summary" id="form-summary"></div>
@@ -1049,7 +1052,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <p class="note" id="trend-radar-note"></p>
       <div class="table-scroll" id="trend-radar"></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="trend-ratio">
       <h2>◫ Tỷ lệ picks</h2>
       <p class="note">Kết quả “Cách của bạn” theo đúng tỷ lệ expert, tách Mon–Fri và Sat–Sun.</p>
       <div class="table-scroll" id="ratio-matrix"></div>
@@ -1059,17 +1062,17 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="kpi-mini" id="equity-kpi"></div>
       <div class="chart-box"><canvas id="equity-chart" aria-label="Biểu đồ units tích lũy và drawdown" data-i18n-aria="Biểu đồ units tích lũy và drawdown"></canvas></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="trend-flip">
       <h2>⇄ Spread + → −</h2>
       <p class="note">Chấm tại line âm đầu tiên S21 thấy; closing line chỉ dùng đo CLV.</p>
       <div class="kpi-mini" id="spread-flip-kpi"></div>
       <div class="table-scroll" id="spread-flip-results"></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="trend-weekly-chart">
       <h2>Win% theo tuần (tất cả giải)</h2>
       <div class="chart-box"><canvas id="trend-chart" aria-label="Biểu đồ xu hướng theo tuần" data-i18n-aria="Biểu đồ xu hướng theo tuần"></canvas></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="trend-weekly">
       <h2>Số liệu theo tuần</h2>
       <div class="table-scroll" id="trend-table"></div>
     </div>
@@ -1114,22 +1117,22 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     <div class="card">
       <h2>NFL — Mon–Fri theo đám đông, Sat–Sun đánh ngược</h2>
       <div class="kpi-mini" id="season-kpi-nfl"></div>
-      <h3 class="decide-sub">Độ nhạy theo số picks</h3>
-      <div class="table-scroll" id="season-sens-nfl"></div>
+      <details class="fold-inline"><summary>Độ nhạy theo số picks</summary>
+      <div class="table-scroll" id="season-sens-nfl"></div></details>
       <h3 class="decide-sub">Theo tuần</h3>
       <div class="table-scroll" id="season-weeks-nfl"></div>
-      <h3 class="decide-sub">Từng kèo</h3>
-      <div class="table-scroll" id="season-plays-nfl"></div>
+      <details class="fold-inline"><summary>Từng kèo</summary>
+      <div class="table-scroll" id="season-plays-nfl"></div></details>
     </div>
     <div class="card">
       <h2>NCAAF — Mon–Fri theo đám đông, Sat–Sun đánh ngược</h2>
       <div class="kpi-mini" id="season-kpi-ncaaf"></div>
-      <h3 class="decide-sub">Độ nhạy theo số picks</h3>
-      <div class="table-scroll" id="season-sens-ncaaf"></div>
+      <details class="fold-inline"><summary>Độ nhạy theo số picks</summary>
+      <div class="table-scroll" id="season-sens-ncaaf"></div></details>
       <h3 class="decide-sub">Theo tuần</h3>
       <div class="table-scroll" id="season-weeks-ncaaf"></div>
-      <h3 class="decide-sub">Từng kèo</h3>
-      <div class="table-scroll" id="season-plays-ncaaf"></div>
+      <details class="fold-inline"><summary>Từng kèo</summary>
+      <div class="table-scroll" id="season-plays-ncaaf"></div></details>
     </div>
   </section>
 
@@ -1143,7 +1146,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <h2>Kèo sắp đá — xác suất thắng ước tính</h2>
       <div class="table-scroll" id="fc-up"></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="forecast-cells">
       <h2>Các tình huống trong quá khứ</h2>
       <div class="table-scroll" id="fc-cells"></div>
     </div>
@@ -1162,7 +1165,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="prediction-summary" id="ncaaf-prediction-summary"></div>
       <div class="bracket-scroll"><div class="bracket-grid cfp-bracket" id="ncaaf-prediction-tree"></div></div>
     </div>
-    <div class="card playoff-hero">
+    <div class="card playoff-hero" data-fold="nfl-picture">
       <div class="playoff-head"><h2>🏈 NFL Playoff Picture</h2><span class="pill info">ESPN</span></div>
       <p class="note"><b>Seed hiện tại</b> là vị trí nếu mùa giải kết thúc hôm nay. <b>Dự báo cuối mùa</b> là mô hình 5.000 lần mô phỏng lịch còn lại, có tính record, point differential và độ khó đối thủ; vì vậy đội seed thấp hơn hiện tại vẫn có thể có xác suất cao hơn.</p>
       <div class="grid2 playoff-grid">
@@ -1170,25 +1173,25 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <div><h3 class="decide-sub">NFC</h3><div class="table-scroll" id="nfl-playoff-nfc"></div></div>
       </div>
     </div>
-    <div class="card playoff-hero">
+    <div class="card playoff-hero" data-fold="cfp">
       <div class="playoff-head"><h2>🏆 NCAAF · CFP</h2><span class="pill info">TOP 12</span></div>
       <p class="note">CFP Rankings + 5 conference leaders · % là dự đoán của site, không phải ESPN.</p>
       <div class="table-scroll" id="ncaaf-playoff-table"></div>
     </div>
-    <div class="card">
+    <div class="card" data-fold="ncaaf-standings">
       <div class="playoff-head"><h2>NCAAF Standings</h2>
         <label class="playoff-conf-label"><span class="sr-only">Conference</span><select id="playoff-ncaaf-conf"></select></label>
       </div>
       <div class="table-scroll" id="ncaaf-standings-table"></div>
     </div>
-    <div class="card model-card">
+    <div class="card model-card" data-fold="playoff-model">
       <h2>ⓘ Mô hình</h2>
       <div class="model-grid">
         <p><b>NFL</b><span>Record + point differential + sân nhà + lịch còn lại. Division winners trước, sau đó 3 wildcards; tiebreak được xấp xỉ.</span></p>
         <p><b>NCAAF</b><span>CFP rank + record + point differential + đội đang dẫn conference. Auto-bid dùng 5 conference leaders cao nhất hiện tại.</span></p>
       </div>
     </div>
-    <div class="card playoff-hero" id="nba-playoff-card" hidden>
+    <div class="card playoff-hero" id="nba-playoff-card" data-fold="nba-standings" hidden>
       <div class="playoff-head"><h2>🏀 NBA Standings</h2><span class="pill info" id="nba-season-label">Regular Season</span></div>
       <p class="note">Seed 1–6 vào thẳng Playoff · seed 7–10 vào Play-In · ▲/▼ là thay đổi thứ hạng từ lần cập nhật ESPN trước.</p>
       <div class="grid2 playoff-grid">
@@ -1205,30 +1208,19 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="card"><h2>🌎 City gần đúng</h2><div class="table-scroll" id="traffic-locations"></div></div>
     </div>
     <div class="grid2">
-      <div class="card"><h2>Ngày</h2><div class="table-scroll" id="traffic-daily"></div></div>
-      <div class="card"><h2>Tuần</h2><div class="table-scroll" id="traffic-weekly"></div></div>
-      <div class="card"><h2>Tháng</h2><div class="table-scroll" id="traffic-monthly"></div></div>
+      <div class="card" data-fold="traffic-daily"><h2>Ngày</h2><div class="table-scroll" id="traffic-daily"></div></div>
+      <div class="card" data-fold="traffic-weekly"><h2>Tuần</h2><div class="table-scroll" id="traffic-weekly"></div></div>
+      <div class="card" data-fold="traffic-monthly"><h2>Tháng</h2><div class="table-scroll" id="traffic-monthly"></div></div>
     </div>
-    <div class="card"><h2>🛡 Health &amp; cảnh báo</h2><div class="table-scroll" id="traffic-history"></div></div>
+    <div class="card" data-fold="traffic-health"><h2>🛡 Health &amp; cảnh báo</h2><div class="table-scroll" id="traffic-history"></div></div>
   </section>
 
   <nav class="bottombar" id="bottombar" aria-label="Điều hướng" data-i18n-aria="Điều hướng">
-    <button type="button" data-go="upcoming" aria-label="Kèo hôm nay" title="Kèo hôm nay" data-i18n-aria="Kèo hôm nay" data-i18n-title="Kèo hôm nay" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
-    <button type="button" data-go="second-half" aria-label="Kèo hiệp hai" title="Kèo hiệp hai" data-i18n-aria="Kèo hiệp hai" data-i18n-title="Kèo hiệp hai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM12 5v14"/><path d="M7.5 9.5h2v2h-2zM14.5 12.5h2v2h-2z"/></svg></button>
-    <button type="button" data-go="past" aria-label="Kèo đã qua" title="Kèo đã qua" data-i18n-aria="Kèo đã qua" data-i18n-title="Kèo đã qua"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button>
-    <button type="button" data-go="playoff" aria-label="Bảng xếp hạng &amp; Playoff" title="Bảng xếp hạng &amp; Playoff" data-i18n-aria="Bảng xếp hạng &amp; Playoff" data-i18n-title="Bảng xếp hạng &amp; Playoff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v3a4 4 0 0 1-8 0V4ZM8 6H4v1a5 5 0 0 0 5 5M16 6h4v1a5 5 0 0 1-5 5M12 11v6M8 20h8M9 17h6"/></svg></button>
-    <button type="button" data-go="traffic" aria-label="Lượt xem site" title="Lượt xem site" data-i18n-aria="Lượt xem site" data-i18n-title="Lượt xem site"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M3 7l6-4 6 6 6-5"/></svg></button>
-    <button type="button" data-go="soccer" aria-label="Bóng đá" title="Bóng đá" data-i18n-aria="Bóng đá" data-i18n-title="Bóng đá"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.4 2.5-1.3 4h-4.2l-1.3-4z"/><path d="M12 3v4.5M15.4 10l4.6-1.5M14.1 14l2.8 4.2M9.9 14l-2.8 4.2M8.6 10L4 8.5"/></svg></button>
-    <button type="button" data-go="rules" aria-label="Cách của bạn" title="Cách của bạn" data-i18n-aria="Cách của bạn" data-i18n-title="Cách của bạn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></button>
-    <button type="button" data-go="research" aria-label="Nghiên cứu" title="Nghiên cứu" data-i18n-aria="Nghiên cứu" data-i18n-title="Nghiên cứu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/><path d="M8 15h8"/></svg></button>
-    <button type="button" data-go="forecast" aria-label="Dự báo xác suất" title="Dự báo xác suất" data-i18n-aria="Dự báo xác suất" data-i18n-title="Dự báo xác suất"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6M4 18h16M7 15l4-4 3 2 5-6"/></svg></button>
-    <button type="button" data-go="nba" aria-label="NBA nhiều picks" title="NBA nhiều picks" data-i18n-aria="NBA nhiều picks" data-i18n-title="NBA nhiều picks"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c-2.5 2.4-4 5.4-4 9s1.5 6.6 4 9M12 3c2.5 2.4 4 5.4 4 9s-1.5 6.6-4 9"/></svg></button>
-    <button type="button" data-go="experts" aria-label="Chuyên gia" title="Chuyên gia" data-i18n-aria="Chuyên gia" data-i18n-title="Chuyên gia"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M6.5 20v-2a5.5 5.5 0 0 1 11 0v2M5 10a2.5 2.5 0 0 0 0 5M19 10a2.5 2.5 0 0 1 0 5"/></svg></button>
-    <button type="button" data-go="consensus" aria-label="Đám đông" title="Đám đông" data-i18n-aria="Đám đông" data-i18n-title="Đám đông"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="2.5"/><circle cx="16" cy="8" r="2.5"/><path d="M3.5 18a4.5 4.5 0 0 1 9 0M11.5 18a4.5 4.5 0 0 1 9 0M9.5 13.5h5"/></svg></button>
-    <button type="button" data-go="trend" aria-label="Xu hướng" title="Xu hướng" data-i18n-aria="Xu hướng" data-i18n-title="Xu hướng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 3 3 7-8"/></svg></button>
-    <button type="button" data-go="history" aria-label="Dữ liệu cả mùa" title="Dữ liệu cả mùa" data-i18n-aria="Dữ liệu cả mùa" data-i18n-title="Dữ liệu cả mùa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v16H4zM7 3v4M17 3v4M4 10h16M8 14h3M8 17h6"/></svg></button>
-    <button type="button" data-go="season-chart" aria-label="Biểu đồ từng kèo" title="Biểu đồ từng kèo" data-i18n-aria="Biểu đồ từng kèo" data-i18n-title="Biểu đồ từng kèo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4M4 20h16M8 17v-5M12 17V7M16 17v-8M20 17V5"/></svg></button>
-    <button type="button" data-go="season" aria-label="Tổng kết cách của bạn" title="Tổng kết cách của bạn" data-i18n-aria="Tổng kết cách của bạn" data-i18n-title="Tổng kết cách của bạn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v4a4 4 0 0 1-8 0V4ZM8 6H4v1a5 5 0 0 0 5 5M16 6h4v1a5 5 0 0 1-5 5M12 12v5M8 20h8M9 17h6"/></svg></button>
+    <button type="button" data-group="today" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" class="dot"/></svg><span data-i18n="Hôm nay">Hôm nay</span></button>
+    <button type="button" data-group="2h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM12 5v14"/><path d="M7.5 9.5h2v2h-2zM14.5 12.5h2v2h-2z"/></svg><span>2H</span></button>
+    <button type="button" data-group="results"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span data-i18n="Kết quả">Kết quả</span></button>
+    <button type="button" data-group="research"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4M4 20h16M8 17v-5M12 17V7M16 17v-8M20 17V5"/></svg><span data-i18n="Phân tích">Phân tích</span></button>
+    <button type="button" data-group="soccer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.4 2.5-1.3 4h-4.2l-1.3-4z"/><path d="M12 3v4.5M15.4 10l4.6-1.5M14.1 14l2.8 4.2M9.9 14l-2.8 4.2M8.6 10L4 8.5"/></svg><span data-i18n="Đá banh">Đá banh</span></button>
   </nav>
 
   <footer class="donate-footer">
@@ -1269,20 +1261,20 @@ const DATA = /*__DATA__*/null;
   const TAB_HELP = {
     upcoming: ["◎", "Kèo hôm nay", "Xem game nào được chọn và nên đặt bên nào.", "Ưu tiên ô Quyết định. Mở từng game để xem tín hiệu hỗ trợ; mục Bỏ qua không phải kèo đề xuất."],
     "second-half": ["◫", "Kèo hiệp hai", "Chỉ NFL Spread thuộc chiến lược mặc định mới là kèo đề xuất 0,5u.", "Spread chọn lại chính đội thua ATS hiệp một bằng line 2H thật. Total, NBA và NCAAF chỉ theo dõi nghiên cứu."],
-    rules: ["★", "Quy tắc", "Theo dõi các cách đánh đã được ghi trước giờ đá.", "Xanh/đỏ là kết quả live. Chưa đủ mẫu vẫn chỉ dùng để nghiên cứu, không coi là bảo đảm."],
-    research: ["⌾", "Nghiên cứu", "Nhật ký riêng tư về game, quyết định và kết quả.", "Mở khóa để xem dữ kiện theo ngày. Quan sát và giả thuyết được ghi riêng để tránh kết luận hồi tố."],
     past: ["↶", "Kèo đã qua", "Kiểm tra cách đánh gần đây thắng hay thua.", "Mon–Fri tính theo bên đông; Sat–Sun tính đánh ngược. Bộ lọc phía trên áp dụng cho toàn trang."],
-    playoff: ["♛", "Bảng xếp hạng & Playoff", "Xem vị trí hiện tại và khả năng vào playoff.", "Seed là vị trí hiện tại; phần trăm là dự báo cuối mùa. NBA nằm cuối cho tới khi postseason bắt đầu."],
-    traffic: ["▥", "Lượt xem site", "Xem người dùng, nội dung được mở nhiều và tình trạng site.", "Unique không đếm lặp cùng trình duyệt trong ngày. City chỉ là vị trí gần đúng và không hiển thị IP."],
-    soccer: ["⚽", "Bóng đá", "Xem line, biến động giá và kết quả MLS, LaLiga, Premier League.", "Hạng #1 là game có biến động thị trường mạnh nhất; đây là tín hiệu line, chưa phải lệnh đặt tự động."],
+    rules: ["★", "Quy tắc", "Theo dõi các cách đánh đã được ghi trước giờ đá.", "Xanh/đỏ là kết quả live. Chưa đủ mẫu vẫn chỉ dùng để nghiên cứu, không coi là bảo đảm."],
+    season: ["♜", "Tổng kết cách của bạn", "Đánh giá cách Mon–Fri theo đông, Sat–Sun đánh ngược từ tuần 1.", "Xem KPI trước, sau đó độ nhạy số picks. Bảng từng kèo chỉ dùng khi cần kiểm tra chi tiết."],
     "season-chart": ["⌁", "Biểu đồ từng kèo", "Nhìn toàn bộ kèo theo tuần bằng màu thắng và thua.", "Chấm màu thể hiện kết quả; vị trí ngang là tỷ lệ expert cùng phía. Dùng bộ chọn tuần để thu hẹp."],
-    consensus: ["◉", "Đám đông", "Kiểm tra lúc nào nên theo hoặc đánh ngược số đông expert.", "Theo nhãn xanh ở từng nhóm tỷ lệ. Chờ thêm nghĩa là số mẫu còn ít; Tránh nghĩa là cả hai phía chưa có lời."],
     experts: ["♙", "Chuyên gia", "Xem phong độ expert có lặp lại ở pick kế tiếp hay không.", "Ưu tiên nhóm đủ mẫu và vượt 52,4%. Nhấn một expert để xem riêng lịch sử và thói quen chọn side."],
+    consensus: ["◉", "Đám đông", "Kiểm tra lúc nào nên theo hoặc đánh ngược số đông expert.", "Theo nhãn xanh ở từng nhóm tỷ lệ. Chờ thêm nghĩa là số mẫu còn ít; Tránh nghĩa là cả hai phía chưa có lời."],
     trend: ["∿", "Xu hướng", "Tìm tín hiệu đang tốt lên hoặc xấu đi trong bảy ngày gần nhất.", "ROI dương là có lời; drawdown là mức giảm từ đỉnh. Radar dùng để phát hiện thay đổi, không tự chọn kèo."],
+    forecast: ["⌁", "Dự báo xác suất", "Ước tính khả năng thắng dựa trên các tình huống cũ giống nhau.", "Chỉ đáng chú ý khi backtest vượt 52,4% và có đủ mẫu. Phần trăm là ước tính, không phải odds sportsbook."],
     history: ["▤", "Dữ liệu cả mùa", "So sánh tỷ lệ expert và kết quả từ đầu mùa.", "Theo = cùng side đa số; Ngược = phía còn lại. Chọn tuần ở bảng cuối để xem từng game."],
     nba: ["●", "NBA nhiều picks", "Tách riêng game NBA được nhiều expert chú ý.", "Bảng đầu chỉ giữ game có ít nhất 7 picks. Bảng cuối vẫn liệt kê tất cả game có picks để đối chiếu."],
-    season: ["♜", "Tổng kết cách của bạn", "Đánh giá cách Mon–Fri theo đông, Sat–Sun đánh ngược từ tuần 1.", "Xem KPI trước, sau đó độ nhạy số picks. Bảng từng kèo chỉ dùng khi cần kiểm tra chi tiết."],
-    forecast: ["⌁", "Dự báo xác suất", "Ước tính khả năng thắng dựa trên các tình huống cũ giống nhau.", "Chỉ đáng chú ý khi backtest vượt 52,4% và có đủ mẫu. Phần trăm là ước tính, không phải odds sportsbook."],
+    playoff: ["♛", "Bảng xếp hạng & Playoff", "Xem vị trí hiện tại và khả năng vào playoff.", "Seed là vị trí hiện tại; phần trăm là dự báo cuối mùa. NBA nằm cuối cho tới khi postseason bắt đầu."],
+    research: ["⌾", "Nghiên cứu", "Nhật ký riêng tư về game, quyết định và kết quả.", "Mở khóa để xem dữ kiện theo ngày. Quan sát và giả thuyết được ghi riêng để tránh kết luận hồi tố."],
+    traffic: ["▥", "Lượt xem site", "Xem người dùng, nội dung được mở nhiều và tình trạng site.", "Unique không đếm lặp cùng trình duyệt trong ngày. City chỉ là vị trí gần đúng và không hiển thị IP."],
+    soccer: ["⚽", "Đá banh", "Xem line, biến động giá và kết quả MLS, LaLiga, Premier League.", "Hạng #1 là game có biến động thị trường mạnh nhất; đây là tín hiệu line, chưa phải lệnh đặt tự động."],
   };
   const SERIES = [
     { key: "consensus_60plus", name: "Consensus ≥60%", color: "--s1" },
@@ -1470,8 +1462,16 @@ const DATA = /*__DATA__*/null;
     }
     const cfn = isPhone() && compactFor(target);
     if (cfn) {
-      host.append(el("div", { class: "clist" }, ...list.map((r) => compactRow(r, cfn,
-        opts && opts.rowClass ? opts.rowClass(r) : ""))));
+      host.append(el("div", { class: "clist" }, ...list.map((r) => {
+        const row = compactRow(r, cfn, opts && opts.rowClass ? opts.rowClass(r) : "");
+        if (onRow) {
+          row.classList.add("tap");
+          if (!row.hasAttribute("role")) Object.entries({ role: "button", tabindex: "0" }).forEach(([k, v]) => row.setAttribute(k, v));
+          row.addEventListener("click", () => onRow(r));
+          row.addEventListener("keydown", (event) => { if (event.key === "Enter") onRow(r); });
+        }
+        return row;
+      })));
     } else host.append(el("table", {}, thead, tbody));
     if (size && pages > 1) {
       const prev = el("button", { class: "btn", type: "button", text: "‹ Trước" });
@@ -2757,17 +2757,6 @@ const DATA = /*__DATA__*/null;
     const owner = isOwnerBet(r) ? `Bet của bạn · ${ownerTicketNames(r).join(" + ")} · ` : "";
     return `${owner}${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
   };
-  const livePlayBadges = (r) => el("span", { class: "live-summary-bets" },
-    ...(r.plays || [r]).map((play) => el("span", {
-      class: `live-summary-bet ${play.now || "push"}`,
-      text: livePlayLabel(play),
-    })));
-  const groupedLivePill = (r) => {
-    const plays = r.plays || [r], wins = plays.filter((p) => p.now === "win").length;
-    const losses = plays.filter((p) => p.now === "loss").length;
-    if (wins && losses) return el("span", { class: "pill info", text: `${wins} thắng · ${losses} thua` });
-    return nowPill(wins ? "win" : losses ? "loss" : "push", r.state === "final");
-  };
   // Live score graphics: each game's card is compact (clock, score, bet strips) until the viewer opens it; the
   // games opened in this browser are remembered. A compact card also skips the heavy ESPN summaries behind the
   // graphics (court, drive, halftime stats), so live updates stay light on a phone.
@@ -2809,21 +2798,10 @@ const DATA = /*__DATA__*/null;
       }
     }
   }
-  function renderInPlayTable(rows) {
-    const grouped = groupLiveRows(rows);
-    renderTable("inplay-table", grouped, [
-      { label: "Giờ đá", value: (r) => fmtTime(r.start_time), sort: (r) => r.start_time },
-      { label: "Trận", value: matchWithNeutralVenue },
-      SCORE_COL,
-      { label: "Các kèo", value: livePlayBadges, sort: (r) => (r.plays || []).length },
-      { label: "Hiện tại", value: groupedLivePill, sort: (r) => liveSummaryTone(r.plays || [r]) },
-    ], null, Object.assign({}, HOT, { detail: liveDecisionDetail }));
-  }
   function inPlayCard() {
     const rows = rawFilter(liveInPlayRows());
     document.getElementById("inplay-card").hidden = !rows.length;
     renderLiveScoreboards(rows);
-    renderInPlayTable(rows);
   }
 
   const liveSummaryTone = (plays) => {
@@ -3291,7 +3269,7 @@ const DATA = /*__DATA__*/null;
       { label: "Units", num: true, value: (r) => num(r.units, 1), cls: (r) => roiCls(r.units) },
       { label: "CLV", num: true, value: (r) => clvCell(r.expert_id), sort: (r) => (clvRow(r.expert_id) || {}).avg_clv },
       { label: "Phong độ AN (30 ngày)", value: (r) => formNow(r.expert_id) },
-    ], (r) => { state.expert = r.expert_id; expertsTab(); });
+    ], (r) => { state.expert = r.expert_id; expertsTab(); }, { pageSize: 25 });
     formSection();
     const box = document.getElementById("expert-detail");
     if (state.expert === null) { box.hidden = true; return; }
@@ -4808,18 +4786,10 @@ const DATA = /*__DATA__*/null;
   const expertsFor = (r) => mediaPicksCell(Object.assign({}, r, { market: "spread", total_votes: 99 }));
   const newsFor = (r) => matchNewsCell(Object.assign({}, r, { market: "spread", total_votes: 99 }));
   const ruleShort = (r) => String(r.rule_name || r.rule_id || "").replace(/^(NCAAF|NFL) /, "");
-  const inPlayCompact = (r, includeMore = true) => ({
-    title: `${leagueName(r.league)} · ${vs(r.match)}`, right: groupedLivePill(r),
-    sub: [scoreNode(r), livePlayBadges(r)],
-    more: includeMore ? [moreBlock("Tín hiệu cho bên bạn đặt", signalsCell(r)),
-      moreBlock("Tin tức", newsFor(r), "Chưa có tin tức cho trận này."),
-      moreBlock("Playoff", playoffContextCell(r)),
-      moreBlock("Comment của expert", expertCommentsCell(r)),
-      moreBlock("Chuyên gia chọn spread", atsPicksCell(r)),
-      moreBlock("Thời tiết (giờ đá)", weatherCell(r)),
-      moreBlock("Chuyên gia chọn winner", expertsFor(r), "Chưa có chuyên gia nào chọn winner cho trận này.")] : [],
-  });
   const COMPACT = {
+    "leaderboard-table": (r) => ({ title: `${r.rank === null ? "–" : "#" + num(r.rank)} · ${r.expert_name || r.expert_id}`,
+      right: el("b", { class: roiCls(r.roi), text: pct(r.win_pct) }),
+      sub: `${num(r.wins)}-${num(r.losses)}-${num(r.pushes)} · ROI ${signed(r.roi)} · ${Number(r.units) >= 0 ? "+" : ""}${num(r.units, 1)}u` }),
     "trend-radar": (r) => ({ title: `${r.day_group === "ALL" ? "Tất cả ngày" : r.day_group === "T2-6" ? "Mon–Fri" : "Sat–Sun"} · ${r.method === "fade" ? "ngược" : "theo"}`,
       right: el("b", { class: roiCls(r.delta_roi), text: ({ up: "↗", down: "↘", flat: "→", new: "●", gone: "○" })[r.trend] || "" }),
       sub: `${r.current_wins}-${r.current_losses}-${r.current_pushes} · ${pct(r.current_win_pct)} · ROI ${signed(r.current_roi)}` }),
@@ -4842,7 +4812,6 @@ const DATA = /*__DATA__*/null;
           moreBlock("Chuyên gia chọn spread", atsPicksCell(r)),
           moreBlock("Thời tiết (giờ đá)", weatherCell(r))] }; },
     "decide-skip-table": (r) => ({ title: `${fmtShort(r.start_time)} · ${vs(r.match)}`, right: MARKET_LABEL[r.market] || r.market, sub: r.pick }),
-    "inplay-table": (r) => inPlayCompact(r),
     "upcoming-table": (r) => ({ title: `${fmtShort(r.start_time)} · ${r.away_abbr} @ ${r.home_abbr}`,
       right: el("b", { text: `${MARKET_LABEL[r.market] || r.market}: ${sideName(r)}` }),
       sub: [`${leagueName(r.league)} · ${num(r.votes)}/${num(r.total_votes)}`
@@ -4883,6 +4852,92 @@ const DATA = /*__DATA__*/null;
   };
   const compactFor = (target) => COMPACT[target] || COMPACT[Object.keys(COMPACT).find((k) => k.endsWith("-") && target.startsWith(k))];
 
+  const NAV_GROUPS = [
+    { id: "today", label: "Hôm nay", tabs: ["upcoming"] },
+    { id: "2h", label: "2H", tabs: ["second-half"] },
+    { id: "results", label: "Kết quả", tabs: ["past", "rules", "season", "season-chart"] },
+    { id: "research", label: "Phân tích",
+      tabs: ["experts", "consensus", "trend", "forecast", "history", "nba", "playoff", "research", "traffic"] },
+    { id: "soccer", label: "Đá banh", tabs: ["soccer"] },
+  ];
+  const groupOf = (tab) => NAV_GROUPS.find((group) => group.tabs.includes(tab)) || NAV_GROUPS[0];
+  function lastTabOf(group) {
+    try {
+      const tab = localStorage.getItem("actions-group-tab-" + group.id);
+      if (group.tabs.includes(tab)) return tab;
+    } catch (_) { /* storage blocked: the section's first page */ }
+    return group.tabs[0];
+  }
+  // the section row, the page chips and the phone bar follow the open page; the live summary is left out where the
+  // page itself shows the live games (Hôm nay: live cards, 2H: halftime games)
+  function syncGroups() {
+    const tab = currentTab(), group = groupOf(tab);
+    try { localStorage.setItem("actions-group-tab-" + group.id, tab); } catch (_) { /* optional */ }
+    for (const button of document.querySelectorAll("#nav-groups button[data-group]"))
+      button.setAttribute("aria-selected", String(button.dataset.group === group.id));
+    for (const button of document.querySelectorAll("#bottombar button[data-group]")) {
+      if (button.dataset.group === group.id) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
+    const pages = document.querySelector("nav.tabs");
+    pages.classList.toggle("multi", group.tabs.length > 1);
+    for (const button of pages.querySelectorAll("button[data-tab]")) button.hidden = !group.tabs.includes(button.dataset.tab);
+    document.getElementById("live-summary").classList.toggle("covered", tab === "upcoming" || tab === "second-half");
+  }
+  function liveSummaryToggle() {
+    const box = document.getElementById("live-summary"), head = box.querySelector(".live-summary-head");
+    const apply = (open) => { box.classList.toggle("open", open); head.setAttribute("aria-expanded", String(open)); };
+    let open = false;
+    try { open = localStorage.getItem("actions-live-summary-open") === "1"; } catch (_) { /* closed */ }
+    apply(open);
+    const toggle = () => {
+      open = !box.classList.contains("open");
+      apply(open);
+      try { localStorage.setItem("actions-live-summary-open", open ? "1" : "0"); } catch (_) { /* optional */ }
+    };
+    head.addEventListener("click", toggle);
+    head.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); } });
+  }
+  function groupNav() {
+    const host = document.getElementById("nav-groups");
+    host.replaceChildren(...NAV_GROUPS.map((group) =>
+      el("button", { type: "button", "data-group": group.id, "aria-selected": "false", text: group.label })));
+    const open = (id) => {
+      const group = NAV_GROUPS.find((x) => x.id === id);
+      if (!group) return;
+      document.body.dataset.go = "";
+      const tab = lastTabOf(group);
+      saveNavigation(tab);
+      goTab(tab);
+      window.scrollTo(0, 0);
+    };
+    host.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-group]");
+      if (button) open(button.dataset.group);
+    });
+    for (const button of document.querySelectorAll("#bottombar button[data-group]"))
+      button.addEventListener("click", () => open(button.dataset.group));
+  }
+  // Secondary blocks (data-fold) open and close from their heading, closed until opened; the choice is remembered.
+  function initFolds() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem("actions-folds") || "{}") || {}; } catch (_) { saved = {}; }
+    for (const card of document.querySelectorAll("[data-fold]")) {
+      if (card.querySelector(":scope > details.fold")) continue;
+      const key = card.dataset.fold;
+      const head = card.querySelector(":scope > h2, :scope > .soccer-head, :scope > .playoff-head");
+      const summary = el("summary", { class: "fold-summary" });
+      if (head) summary.append(head);
+      const body = el("details", { class: "fold" }, summary);
+      body.append(...[...card.childNodes]);
+      card.append(body);
+      body.open = Object.prototype.hasOwnProperty.call(saved, key) ? Boolean(saved[key]) : false;
+      body.addEventListener("toggle", () => {
+        saved[key] = body.open;
+        try { localStorage.setItem("actions-folds", JSON.stringify(saved)); } catch (_) { /* optional */ }
+      });
+    }
+  }
   function currentTab() {
     const a = document.querySelector("nav.tabs button[aria-selected='true']");
     return a ? a.dataset.tab : "upcoming";
@@ -4908,29 +4963,9 @@ const DATA = /*__DATA__*/null;
     goTab(mode === "inplay" ? "upcoming" : tab);
     syncBottom();
   }
-  function syncBottom() {
-    const tab = currentTab();
-    const inplay = document.body.dataset.go === "inplay";
-    document.querySelectorAll("#bottombar button").forEach((b) => {
-      const g = b.dataset.go;
-      const on = g === "inplay" ? inplay : !inplay && g === tab;
-      if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
-    });
-  }
+  function syncBottom() { syncGroups(); }
   let updateMobileFilterLabel = () => {};
   function mobileNav() {
-    document.querySelectorAll("#bottombar button").forEach((b) => b.addEventListener("click", () => {
-      const g = b.dataset.go;
-      document.body.dataset.go = g === "inplay" ? "inplay" : "";
-      saveNavigation(g === "inplay" ? "upcoming" : g, g === "inplay" ? "inplay" : "tab");
-      goTab(g === "inplay" ? "upcoming" : g);
-      if (g === "inplay") {
-        const card = document.getElementById("inplay-card");
-        if (card && !card.hidden) card.scrollIntoView({ behavior: "smooth", block: "start" });
-        else { window.scrollTo(0, 0); flash("Chưa có trận nào đang đá"); }
-      } else window.scrollTo(0, 0);
-      syncBottom();
-    }));
     document.querySelectorAll("nav.tabs button").forEach((t) => t.addEventListener("click", syncBottom));
     const tb = document.getElementById("toolbar"), ft = document.getElementById("filter-toggle"), count = document.getElementById("filter-count");
     const label = () => {
@@ -5034,41 +5069,6 @@ const DATA = /*__DATA__*/null;
       if (Math.abs(delta) > 0.5) window.scrollTo({ left: x, top: y + delta, behavior: 'instant' });
     } finally { root.style.overflowAnchor = previous; }
   }
-  function redrawLiveCard() {
-    if (currentTab() !== "upcoming") return;
-    const open = new Map([...document.querySelectorAll("#inplay-table .crow")].map((r) => [r.dataset.gameId, {
-      expanded: r.classList.contains("open"), details: [...r.querySelectorAll("details")].map((d) => d.open),
-    }]));
-    inPlayCard();
-    for (const r of document.querySelectorAll("#inplay-table .crow")) {
-      const old = open.get(r.dataset.gameId);
-      if (!old) continue;
-      r.classList.toggle("open", old.expanded);
-      r.setAttribute("aria-expanded", String(old.expanded));
-      [...r.querySelectorAll("details")].forEach((d, i) => { d.open = !!old.details[i]; });
-    }
-  }
-  function patchInPlayCompact(rows) {
-    if (!isPhone()) return false;
-    const current = [...document.querySelectorAll("#inplay-table .clist > .crow")];
-    if (current.length !== rows.length || current.some((node, i) => String(node.dataset.gameId) !== String(rows[i].game_id))) return false;
-    for (let i = 0; i < rows.length; i++) {
-      const node = current[i], open = node.classList.contains("open"), c = inPlayCompact(rows[i], false);
-      const [nextHead, nextSub] = compactSummary(c);
-      const replace = (name, next) => {
-        const old = [...node.children].find((child) => child.classList.contains(name));
-        if (old && next) old.replaceWith(next);
-        else if (old) old.remove();
-        else if (next) node.insertBefore(next, node.querySelector(".cexp"));
-      };
-      replace("c1", nextHead);
-      replace("c2", nextSub);
-      const hot = HOT.rowClass(rows[i]);
-      node.className = "crow" + (hot ? " " + hot : "") + (node.querySelector(".cexp") ? " tap" : "") + (open ? " open" : "");
-      node.setAttribute("aria-expanded", String(open));
-    }
-    return true;
-  }
   function updateLiveCard() {
     const allRows = liveInPlayRows();
     renderLiveSummary(allRows);
@@ -5079,18 +5079,8 @@ const DATA = /*__DATA__*/null;
     if (currentTab() !== "upcoming") return;
     ownerTicketsCard();
     const rows = rawFilter(allRows);
-    const games = groupLiveRows(rows);
     document.getElementById("inplay-card").hidden = !rows.length;
-    if (isPhone()) {
-      const current = [...document.querySelectorAll("#inplay-table .clist > .crow")].map((node) => String(node.dataset.gameId));
-      const next = games.map((r) => String(r.game_id));
-      if (current.length !== next.length || current.some((id, i) => id !== next[i])) {
-        preserveLiveViewport(redrawLiveCard);
-        return;
-      }
-    }
-    renderLiveScoreboards(rows);
-    if (!patchInPlayCompact(games)) renderInPlayTable(rows);
+    preserveLiveViewport(() => renderLiveScoreboards(rows));
   }
   async function refreshLiveScores() {
     if (document.hidden || browserLive.busy) return;
@@ -5223,10 +5213,9 @@ const DATA = /*__DATA__*/null;
       const panel = document.getElementById("tab-" + tab);
       if (!panel || panel.querySelector(":scope > .tab-guide")) continue;
       const guide = el("details", { class: "tab-guide" },
-        el("summary", {}, el("span", { class: "tab-guide-icon", text: icon }),
-          el("span", { class: "tab-guide-copy" }, el("b", { text: title }), el("span", { text: purpose })),
-          el("span", { class: "tab-guide-more", text: "Cách đọc" })),
-        el("p", { text: reading }));
+        el("summary", { "aria-label": `${tr(title)} · ${tr("Cách đọc")}` }, el("span", { class: "tab-guide-icon", text: "ⓘ" }),
+          el("span", { class: "tab-guide-copy" }, el("b", { text: title }))),
+        el("p", { text: purpose }), el("p", { text: reading }));
       panel.prepend(guide);
     }
   }
@@ -5260,7 +5249,7 @@ const DATA = /*__DATA__*/null;
 
   if (I18N) { I18N.bindSelector("language-select"); I18N.translateDOM(document); I18N.observe(document.body); }
   if (window.Chart) { Chart.defaults.font.family = "Inter, system-ui, sans-serif"; Chart.defaults.font.size = 13; }
-  theme(); donate(); header(); filters(); updateFilterControlLabels(); addTabGuides(); tabs(); researchInit(); mobileNav(); restoreNavigation();
+  theme(); donate(); header(); filters(); updateFilterControlLabels(); initFolds(); addTabGuides(); tabs(); groupNav(); liveSummaryToggle(); researchInit(); mobileNav(); restoreNavigation();
   // "EXPERT TRACKER" spans exactly the width of "Actions", whatever font the phone ends up using
   const fitTagline = () => {
     const word = document.querySelector(".brand-word"), tagline = document.querySelector(".brand-tag");

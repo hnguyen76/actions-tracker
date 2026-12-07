@@ -34,7 +34,7 @@ let srv, browser;
   await page.waitForTimeout(800);
   const out = await page.evaluate(() => ({
     prime: !document.getElementById('prime-games-card').hidden,
-    upcoming: document.getElementById('upcoming-table').innerText,
+    upcoming: document.getElementById('upcoming-table').textContent,   // drawn, in a closed fold
   }));
   // Chart.js comes from a CDN the test blocks: only errors of the page's own code count
   console.log(JSON.stringify({ ...out, errors: errors.filter((e) => !/Chart is not defined/.test(e)) }));
