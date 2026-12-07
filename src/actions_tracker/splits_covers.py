@@ -1,0 +1,124 @@
+"""Covers Overall NFL consensus reflects free contest selections across line changes."""
+
+import logging
+import re
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import requests
+
+from actions_tracker.media_ats import _team_code
+from actions_tracker.media_picks import _Tree
+
+URLS = {
+    "spread": "https://contests.covers.com/consensus/topconsensus/nfl/overall",
+    "total": "https://contests.covers.com/consensus/topoverunderconsensus/nfl/overall",
+}
+_ET = ZoneInfo("America/New_York")
+_RE_PERCENT = re.compile(r"(\d{1,3})\s*%\s*(over|under)?", re.I)
+_LOG = logging.getLogger(__name__)
+
+
+def _game_index(games, now):
+    keys = {}
+    current = datetime.fromisoformat(now)
+    for game in games:
+        kickoff = datetime.fromisoformat(game["start_time"])
+        if not current < kickoff <= current + timedelta(days=15):
+            continue
+        # Covers prints the local weekday/month/date and ET kickoff, but omits the year.
+        local = kickoff.astimezone(_ET)
+        date = local.strftime("%a %b %d %I:%M %p ET").lower()
+        key = (_team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"), date)
+        keys[key] = game["id"] if key not in keys else None
+    return keys
+
+
+def _key(cells):
+    if cells[0].text().split()[:1] != ["NFL"]:
+        return None
+    abbrs = []
+    for cls in ("covers-CoversConsensus-table--teamBlock", "covers-CoversConsensus-table--teamBlock2"):
+        team = list(cells[0].walk(cls=cls))
+        if len(team) != 1:
+            return None
+        abbrs.append(_team_code(team[0].text(), "nfl"))
+    date = cells[1].text().replace(".", "").lower()
+    match = re.fullmatch(r"([a-z]{3} [a-z]{3}) (\d{1,2}) (\d{1,2}):(\d{2}) (am|pm) et", date)
+    if not match:
+        return None
+    day, h = int(match[2]), int(match[3])
+    return (*abbrs, f"{match[1]} {day:02d} {h:02d}:{match[4]} {match[5]} et")
+
+
+def _market(cells, market):
+    percents = _RE_PERCENT.findall(cells[2].text())
+    counts = cells[4].text().replace(",", "").split()
+    if len(percents) != 2 or len(counts) != 2 or not all(v.isdigit() for v in counts):
+        return []
+    counts = [int(c) for c in counts]
+    weights = [int(v) for v, _ in percents]
+    total = sum(counts)
+    if not total or sum(weights) != 100 or any(abs(w - 100 * c / total) > 1 for w, c in zip(weights, counts)):
+        return []
+    lines = cells[3].text().replace("−", "-").split()
+    if not all(re.fullmatch(r"[+-]?\d+(?:\.\d+)?", v) for v in lines):
+        return []
+    lines = [float(v) for v in lines]
+    labels = [label.lower() for _, label in percents]
+    if market == "total":
+        if set(labels) != {"over", "under"} or len(lines) != 1 or lines[0] <= 0:
+            return []
+        return list(zip(labels, weights, counts, lines * 2))
+    if any(labels) or len(lines) != 2 or lines[0] != -lines[1]:
+        return []
+    return list(zip(("away", "home"), weights, counts, lines))
+
+
+def parse_page(html, market, game_index):
+    root = _Tree(html).root
+    url = URLS[market]
+    if not any(n.attrs.get("rel") == "canonical" and n.attrs.get("href") == url for n in root.walk("link")):
+        return []
+    if not any(n.text() == "Overall" and "selected" in n.attrs for n in root.walk("option")):
+        return []
+    headers = ["Matchup", "Date", "Consensus", "Sides" if market == "spread" else "Total", "Picks", "Indepth"]
+    pairs = {}
+    for table in root.walk("table"):
+        if [h.text() for h in table.walk("th")] != headers:
+            continue
+        for tr in table.walk("tr"):
+            cells = list(tr.walk("td"))
+            if len(cells) != len(headers):
+                continue
+            game_id = game_index.get(_key(cells))
+            if game_id is None:
+                continue
+            sides = _market(cells, market)
+            if len(sides) == 2:
+                pairs[game_id] = sides if pairs.get(game_id, sides) == sides else []
+    return [
+        dict(game_id=gid, source="covers", provider="King of Covers", source_url=url, market=market,
+             side=side, line=line, odds=None, tickets_pct=None, money_pct=None,
+             picks_pct=pct, pick_count=count, sample_type="community")
+        for gid, sides in pairs.items() for side, pct, count, line in sides
+    ]
+
+
+def _get(url):
+    response = requests.get(url, timeout=6, allow_redirects=False)
+    if response.status_code != 200:
+        raise requests.HTTPError(f"Covers HTTP {response.status_code}")
+    return response.text
+
+
+def fetch_splits(games, now, get_text=None):
+    keys = _game_index(games, now)
+    rows = []
+    if keys:
+        for market, url in URLS.items():
+            try:
+                rows.extend(parse_page((get_text or _get)(url), market, keys))
+            except (OSError, requests.RequestException) as exc:
+                _LOG.warning("Covers %s unavailable (%s)", market, type(exc).__name__)
+    return rows

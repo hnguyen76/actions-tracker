@@ -922,6 +922,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <h2>Tỷ lệ vé và tiền trên Yahoo Sports</h2>
         <div id="research-yahoo-games" class="research-journal"></div>
       </div>
+      <div id="research-public-sources"></div>
       <div class="card"><h2>Điều đã học</h2><div class="research-lessons" id="research-lessons"></div></div>
       <div class="card"><h2>Nhật ký theo ngày</h2><div class="research-journal" id="research-journal"></div></div>
     </div>
@@ -1964,11 +1965,19 @@ const DATA = /*__DATA__*/null;
       });
       return assumed ? tr("{times} (giờ ET giả định)", { times }) : times;
     }
+    if (source === "public_split") {
+      const published = row.last_published_at || row.published_at;
+      return [row.source_type === "article" ? tr("Số liệu trong bài viết") : "",
+        row.split_source === "covers" ? tr("Lượt chọn cộng dồn qua các lần đổi line.") : "",
+        row.split_source === "wagertalk" ? tr("* Tính bằng 100% trừ tỷ lệ phía được công bố.") : "",
+        published ? tr("Nguồn cập nhật {time}", { time: splitTime(published) }) : "",
+        captured ? tr("Ghi nhận lúc {time}", { time: splitTime(captured) }) : ""].filter(Boolean).join(" · ");
+    }
     if (!captured) return "";
     const time = tr(source === "fliff" ? "Ảnh chụp {time}" : "Ghi nhận lúc {time}", { time: splitTime(captured) });
     return assumed ? tr("{times} (giờ ET giả định)", { times: time }) : time;
   }
-  const splitPct = (value) => value == null ? "–" : numberFormat(2, 0).format(value) + "%";
+  const splitPct = (value, missing = "–") => value == null ? missing : numberFormat(2, 0).format(value) + "%";
   function splitSide(label, market, line) {
     const name = tr(label);
     if (line == null || market === "ml") return name;
@@ -1996,19 +2005,31 @@ const DATA = /*__DATA__*/null;
       });
       return lines.length ? tr("ESPN · Top 10 toàn giải theo chỉ số: {players}", { players: lines.join("; ") }) : fallback;
     }
-    const splitSource = typeof kind === "string" && kind.endsWith("_public") ? kind.slice(0, -7) : "";
-    if (splitSources.has(splitSource)) {
+    const splitSource = kind === "public_split" ? kind
+      : typeof kind === "string" && kind.endsWith("_public") ? kind.slice(0, -7) : "";
+    if (splitSources.has(splitSource) || splitSource === "public_split") {
       if (!Array.isArray(args.sides) || !args.sides.length) return fallback;
       const fliff = splitSource === "fliff";
-      const parts = args.sides.map((row) => fliff
-        ? tr("{label} · picks {picks} · Coins {coins}", {
+      const source = splitSources.get(splitSource) || args.source_label;
+      if (!source) return fallback;
+      const missing = kind === "public_split" ? tr("Chưa công bố") : "–";
+      const community = kind === "public_split" && args.sample_type === "community";
+      const parts = args.sides.map((row) => {
+        if (fliff) return tr("{label} · picks {picks} · Coins {coins}", {
           label: tr(row.label), picks: splitPct(row.picks_pct), coins: splitPct(row.coins_pct),
-        })
-        : tr("{label}: vé {tickets} · tiền {money}", {
-          label: splitSide(row.label, args.market, row.line),
-          tickets: splitPct(row.tickets_pct), money: splitPct(row.money_pct),
-        }));
-      return [splitSources.get(splitSource), args.provider, ...parts, splitObservedAt(splitSource, args)].filter(Boolean).join(" · ");
+        });
+        const label = splitSide(row.label, args.market, row.line);
+        if (community) {
+          const count = row.pick_count == null ? "" : " (" + numberFormat(0, 0).format(row.pick_count) + ")";
+          return label + " " + splitPct(row.picks_pct, missing) + count;
+        }
+        return tr("{label}: vé {tickets} · tiền {money}", { label,
+          tickets: splitPct(row.tickets_pct, missing) + (row.tickets_derived ? "*" : ""),
+          money: splitPct(row.money_pct, missing) + (row.money_derived ? "*" : ""),
+        });
+      });
+      return [source, args.provider === source ? "" : args.provider, community ? tr("% lượt chọn của thành viên") : "",
+        ...parts, splitObservedAt(splitSource, args)].filter(Boolean).join(" · ");
     }
     if (kind === "expert_pick_units") {
       const counts = [args.a_count, args.b_count].map((value) =>
@@ -2729,7 +2750,7 @@ const DATA = /*__DATA__*/null;
       content.push(section);
       for (const [source, quote] of Object.entries(row.splits || {})) {
         splits.push(el("p", { class: "note", text: tr(MARKET_LABEL[row.market]) + " · " +
-          signalText({ signal_kind: source + "_public", signal_args: quote }) }));
+          signalText({ signal_kind: splitSources.has(source) ? source + "_public" : "public_split", signal_args: quote }) }));
       }
     }
     if (splits.length) {
@@ -4814,25 +4835,34 @@ const DATA = /*__DATA__*/null;
   function splitSnapshot(rows) {
     const first = rows[0], [away, home] = first.match.split("@").map((s) => s.trim());
     const fliff = first.kind === "fliff";
+    const community = first.kind === "public_split" && first.sample_type === "community";
+    const showCount = community && rows.some((row) => row.pick_count != null);
     const showOdds = first.kind === "draftkings" || rows.some((r) => r.odds != null);
+    const missing = first.kind === "public_split" ? tr("Chưa công bố") : "–";
     const labels = { away, home, over: "Over", under: "Under" };
     const cells = rows.map((r) => {
       const label = labels[r.side] || r.side;
       return el("tr", {}, el("th", { scope: "row", text: fliff ? tr(label) : splitSide(label, r.market, r.line) }),
         showOdds ? el("td", { text: r.odds == null ? "–" : (r.odds > 0 ? "+" : "") + r.odds }) : null,
-        el("td", { text: splitPct(fliff ? r.picks_pct : r.tickets_pct) }),
-        el("td", { text: splitPct(fliff ? r.coins_pct : r.money_pct) }));
+        el("td", { text: splitPct(fliff || community ? r.picks_pct : r.tickets_pct, missing) + (r.tickets_derived ? "*" : "") }),
+        community ? null : el("td", { text: splitPct(fliff ? r.coins_pct : r.money_pct, missing) + (r.money_derived ? "*" : "") }),
+        showCount ? el("td", { text: r.pick_count == null ? missing : numberFormat(0, 0).format(r.pick_count) }) : null);
     });
-    const firstTime = first.source_updated_at || first.captured_at;
-    const lastTime = first.last_source_updated_at || first.last_captured_at;
+    const firstTime = first.captured_at || first.source_updated_at;
+    const lastTime = first.last_captured_at || first.last_source_updated_at;
     const times = [first.provider, splitObservedAt(first.kind, first)].filter(Boolean);
     if (Date.parse(firstTime) < Date.parse(lastTime)) {
       times.push(tr("Ghi nhận lần đầu {time}", { time: splitTime(firstTime) }));
     }
     const columns = ["Lựa chọn", ...(showOdds ? ["Odds"] : []),
-      ...(fliff ? ["% lượt chọn", "% Fliff Coins"] : ["% số vé", "% số tiền"])];
+      ...(community ? ["% lượt chọn của thành viên"] : fliff ? ["% lượt chọn", "% Fliff Coins"] : ["% số vé", "% số tiền"]),
+      ...(showCount ? ["Số lượt chọn"] : [])];
+    const caption = el("caption", { text: times.join(" · ") });
+    if (first.kind === "public_split" && /^https:\/\//i.test(first.source_url || "")) {
+      caption.append(" · ", el("a", { href: first.source_url, target: "_blank", rel: "noopener noreferrer", text: tr("Nguồn") }));
+    }
     return el("table", { class: "research-splits-table" },
-      el("caption", { text: times.join(" · ") }),
+      caption,
       el("thead", {}, el("tr", {}, ...columns.map((text) => el("th", { scope: "col", text })))),
       el("tbody", {}, ...cells));
   }
@@ -4860,10 +4890,7 @@ const DATA = /*__DATA__*/null;
     return block;
   }
 
-  function renderSplitResearch(source, rows) {
-    const panel = document.getElementById(`research-${source}`);
-    const host = document.getElementById(`research-${source}-games`);
-    panel.hidden = !rows.length;
+  function renderSplitGames(host, rows) {
     const games = new Map();
     for (const row of rows) {
       if (!games.has(row.game_id)) games.set(row.game_id, { first: row, markets: new Map(), latest: 0 });
@@ -4893,15 +4920,28 @@ const DATA = /*__DATA__*/null;
     const rows = researchState.rows;
     gate.hidden = Array.isArray(rows); content.hidden = !Array.isArray(rows);
     if (!Array.isArray(rows)) {
-      for (const id of ["research-overview", "research-lessons", "research-journal", ...Array.from(splitSources.keys(), (s) => `research-${s}-games`)]) {
+      for (const id of ["research-overview", "research-lessons", "research-journal", "research-public-sources", ...Array.from(splitSources.keys(), (s) => `research-${s}-games`)]) {
         document.getElementById(id).replaceChildren();
       }
       return;
     }
     for (const source of splitSources.keys()) {
-      renderSplitResearch(source, rows.filter((r) => r.kind === source));
+      const part = rows.filter((r) => r.kind === source);
+      document.getElementById(`research-${source}`).hidden = !part.length;
+      renderSplitGames(document.getElementById(`research-${source}-games`), part);
     }
-    const journal = rows.filter((r) => !splitSources.has(r.kind));
+    const bySource = new Map();
+    for (const row of rows) {
+      if (row.kind !== "public_split" || !row.split_source || !row.source_label) continue;
+      if (!bySource.has(row.split_source)) bySource.set(row.split_source, []);
+      bySource.get(row.split_source).push(row);
+    }
+    document.getElementById("research-public-sources").replaceChildren(...Array.from(bySource.values(), (part) => {
+      const host = el("div", { class: "research-journal" });
+      renderSplitGames(host, part);
+      return el("section", { class: "card" }, el("h2", { text: part[0].source_label }), host);
+    }));
+    const journal = rows.filter((r) => !splitSources.has(r.kind) && r.kind !== "public_split");
     const plays = journal.filter((r) => r.kind !== "note"), notes = journal.filter((r) => r.kind === "note");
     const all = researchRecord(plays), pregame = researchRecord(plays.filter((r) => r.kind === "pregame"));
     const half = researchRecord(plays.filter((r) => r.kind === "2h"));

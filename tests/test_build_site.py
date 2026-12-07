@@ -89,6 +89,7 @@ def test_research_journal_is_worker_gated_and_not_embedded_in_public_page(tmp_pa
     ("draftkings", {"tickets_pct": 0, "money_pct": 93}),
     ("fliff", {"picks_pct": 34, "coins_pct": 43}),
     ("yahoo", {"tickets_pct": 41, "money_pct": 53}),
+    ("public_split", {"split_source": "covers", "sample_type": "community", "picks_pct": 46}),
 ])
 def test_split_history_round_trips_only_through_unlocked_worker(tmp_path, source, shares):
     if shutil.which("node") is None:
