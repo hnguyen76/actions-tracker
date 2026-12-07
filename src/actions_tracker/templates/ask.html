@@ -158,6 +158,9 @@ const KNOWLEDGE = document.getElementById("knowledge").textContent;
 let DATA = null;
 try { DATA = JSON.parse(KNOWLEDGE); } catch (e) { DATA = null; }
 const about = (DATA && DATA.about) || {};
+const PACKED = (DATA && DATA.tonight && typeof DATA.tonight.packaged_pick === "string" && DATA.tonight.packaged_pick) || null;
+/* a live "Pick tối nay" run reads the data without the packaged answer, so it decides by itself */
+const PICK_DATA = PACKED ? JSON.stringify({ ...DATA, tonight: { ...DATA.tonight, packaged_pick: undefined } }).replace(/</g, "\\u003c") : KNOWLEDGE;
 
 const RULES = `You answer the owner's questions about his sports betting tracker, "Actions Expert Tracker". He follows the picks of Action Network experts (NFL, NCAAF, NBA), his own method built on them ("Cách của bạn"), second-half (2H) plays, frozen forward-test rules, and soccer lines.
 Use ONLY the data in the JSON below. It is a snapshot taken at about.data_as_of_et (US/Eastern). Read about.* first: it explains the owner's method, the 2H strategy and what each action means.
@@ -168,6 +171,7 @@ Rules:
 - Always give the sample size with a rate. Breakeven at -110 is 52.38%. Fewer than 20 graded plays: say "chưa đủ mẫu".
 - What to bet today: only what today.decisions lists for today or later. action "mine" = the owner's method pick with its stake; "bet" = a rule that passed; "paper" = tracked only, no money; "skip" and "conflict" = no bet. Never invent a pick or lean to a side the data does not list. If nothing is listed, say there is no pick yet.
 - Never recommend real money on tracked-only items (paper plays, rules whose decision is not "pass", 2H plays outside the active strategy, soccer 2H). You may report their record.
+- tonight.packaged_pick, when present, is the "Pick tối nay" shown at the top of the page: a research reading of tonight.* (status THEO DÕI = tracked only, no money). Asked about tonight's pick, explain that one from tonight.* and do not add another. tonight.teams holds both teams' technique from ESPN (record, record_here = home record of the home team or road record of the away team, espn_win_pct, per_game season numbers, last_five oldest first, leaders, injuries).
 - Prefer totals already in the data (method.overall, method.by_day, second_half.strategy_record, rules.summary) over adding rows yourself. If you add rows, say how many you counted.
 - If the data does not hold the answer (an older game, a player prop, a game that is not listed), say so plainly and name the dashboard section that has it. Never guess or invent a number.
 - When the question is about today, live games or anything that may have changed, end with the data time (about.data_as_of_et).
@@ -175,18 +179,19 @@ DATA (JSON):
 ${KNOWLEDGE}`;
 
 const PICK_TASK = `You are the owner's research assistant for his betting tracker "Actions Expert Tracker". Task: "Pick tối nay". Read the research data for tonight's games and give the play or plays it supports best.
-Use ONLY the JSON below (a snapshot taken at about.data_as_of_et, US/Eastern). Tonight's material is in "tonight": games, decisions (the owner's method and rules), expert_board (expert votes per side), signals, line_movement (open to now), public_splits (tickets % and money % per source and side; several readings of one source show how it moved), news, research_model (how the owner reads a game) and research_notes. Tables are {cols, rows}.
+Use ONLY the JSON below (a snapshot taken at about.data_as_of_et, US/Eastern). Tonight's material is in "tonight": games, decisions (the owner's method and rules), expert_board (expert votes per side), signals, line_movement (open to now), public_splits (tickets % and money % per source and side; several readings of one source show how it moved), news, teams (both teams' technique from ESPN, one object per team: record, record_here = home record of the home team or road record of the away team, espn_win_pct, per_game season numbers, last_five results oldest first, leaders, injuries), research_model (how the owner reads a game) and research_notes. Tables are {cols, rows}.
 How to decide:
 - Follow tonight.research_model. For each game weigh money % against tickets % per source, line movement against the popular side, expert count and units, and what signals and news say.
+- Then check the matchup in tonight.teams: one team's points and yards per game against what the other allows, the last five results, and injuries to a leader. Say whether it confirms or weakens the reading; it is not a signal alone.
 - Choose at most 2 plays. Each is a spread, total or moneyline of one of tonight.games, with the current line from the data. Prefer games that have public_splits. If the reading is thin, or the sources contradict each other, choose none.
 - A play that tonight.decisions lists with action "mine" or "bet" comes first with its stake: status "ĐẶT <stake>u". Every play that comes only from the research reading has status "THEO DÕI": it is tracked, it is not a real-money recommendation, and you must not word it as one.
 Output exactly this shape, with nothing before it:
 PICK | <AWAY@HOME> | <Spread or Total or Moneyline> | <side with line, for example SEA -6 or Over 51,5> | <ĐẶT 1u or THEO DÕI> | <độ tin: thấp or vừa or cao>
 (one such line per play; or the single line NO PICK)
 ---
-Then the explanation in Vietnamese with diacritics (betting terms stay in English; say "banh", never "bóng"): 3 to 6 "- " bullets that quote the numbers used (tickets % against money % with the source, line open to now, expert votes), then a line starting "Rủi ro:" with the strongest point against the play, then the line "Dữ liệu đến " followed by about.data_as_of_et.
+Then the explanation in Vietnamese with diacritics (betting terms stay in English; say "banh", never "bóng"): 3 to 6 "- " bullets that quote the numbers used (tickets % against money % with the source, line open to now, expert votes, and one bullet starting "Technique:" with the two teams' numbers), then a line starting "Rủi ro:" with the strongest point against the play, then the line "Dữ liệu đến " followed by about.data_as_of_et.
 DATA (JSON):
-${KNOWLEDGE}`;
+${PICK_DATA}`;
 
 const thread = document.getElementById("thread"), form = document.getElementById("form"), box = document.getElementById("q");
 const askBtn = document.getElementById("ask"), stopBtn = document.getElementById("stop"), unavailable = document.getElementById("unavailable");
@@ -252,7 +257,8 @@ function bubble(kind, content) {
   if (kind === "you") el.textContent = content; else el.innerHTML = content;
   thread.append(el); el.scrollIntoView({ block: "nearest" }); return el;
 }
-/* --- Pick tối nay: runs by itself once for each data refresh; the answer is kept for that data time --- */
+/* --- Pick tối nay: the answer packaged with the data shows at once; without one the page asks Claude by itself,
+   once for each data refresh. "Chạy lại" always asks Claude, and that answer is kept for the data time. --- */
 const tonightBox = document.getElementById("tonight"), picksBox = document.getElementById("picks"), whyBox = document.getElementById("why");
 const rerunBtn = document.getElementById("rerun"), PICK_KEY = "hoi-actions-pick";
 let pickBusy = false;
@@ -291,18 +297,22 @@ function showPick(text, done) {
   picksBox.replaceChildren(...rows);
   whyBox.innerHTML = explain.trim() ? render(explain) : (done ? "" : '<span class="thinking">Đang phân tích…</span>');
 }
+function keptPick() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PICK_KEY) || "null");
+    if (saved && saved.stamp === about.data_as_of_et && saved.text) return saved.text;
+  } catch (e) { /* no storage: the packaged answer, or ask again */ }
+  return PACKED;
+}
 async function runPick(force) {
-  if (!sample || !DATA || pickBusy) return;
+  if (!DATA || pickBusy) return;
   const games = grid(DATA.tonight && DATA.tonight.games);
   if (!games.length) return;
+  const kept = force ? null : keptPick();
+  if (!kept && !sample) return;
   tonightBox.hidden = false;
   document.getElementById("tonight-games").textContent = games.map((g) => g.match).filter(Boolean).join(" · ");
-  if (!force) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(PICK_KEY) || "null");
-      if (saved && saved.stamp === about.data_as_of_et && saved.text) { showPick(saved.text, true); rerunBtn.hidden = false; return; }
-    } catch (e) { /* no storage: ask again */ }
-  }
+  if (kept) { showPick(kept, true); rerunBtn.hidden = !sample; return; }
   pickBusy = true; rerunBtn.hidden = true;
   picksBox.replaceChildren(); whyBox.innerHTML = '<span class="thinking">Đang phân tích trận tối nay…</span>';
   try {
@@ -364,9 +374,10 @@ box.addEventListener("input", () => { box.style.height = ""; box.style.height = 
 stopBtn.addEventListener("click", () => ctl && ctl.abort());
 for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => ask(c.textContent));
 
+runPick(false);                 // a packaged or kept pick shows before Claude is reachable
 (async () => {
   try { sample = window.claude ? await window.claude.use("sample") : null; } catch (e) { sample = null; }
   if (!sample) unavailable.hidden = false;
-  else runPick(false);          // tonight's games are in the data: the pick runs by itself
+  else runPick(false);          // tonight's games are in the data: without a kept pick it runs by itself
 })();
 </script>

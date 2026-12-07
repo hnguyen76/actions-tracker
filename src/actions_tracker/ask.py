@@ -6,6 +6,8 @@ Artifact `sample` capability). There is no API key, no server and no link parame
 packaged when it was built, so it is rebuilt and republished to refresh it:
 
     python -m actions_tracker ask --db data/actions.db --out <file>      # then publish <file> to ASK_URL
+    ... --espn          also reads both teams' technique of tonight's games from ESPN's free game summary
+    ... --pick <file>   packages a "Pick tối nay" answer (the page shows it at once, without asking Claude)
 
 The digest is small on purpose (it is sent with every question): totals and summaries in full, the most recent
 plays row by row. Tables are {cols, rows} grids to save space.
@@ -16,10 +18,12 @@ from importlib import resources
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 from actions_tracker.analysis import my_method
 from actions_tracker.build_site import _records
 from actions_tracker.config import TZ
+from actions_tracker.game_context import SUMMARY
 
 ASK_URL = "https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE"
 DASHBOARD = "https://trapradar.pages.dev/"
@@ -32,7 +36,9 @@ RESEARCH_MODEL = (
     "coins and weighs less. 2) Line movement against the side with most tickets is a signal; movement with it is "
     "not. 3) Expert count and units per side, and whether those experts are winning lately. 4) The side a casual "
     "bettor finds safest (famous team, prime-time game, a line that looks too easy) is a trap candidate, never a "
-    "proven trap. 5) News, rest days and playoff stakes from the signals. Sources that disagree lower confidence. "
+    "proven trap. 5) News, rest days and playoff stakes from the signals. 6) The two teams' technique (teams): one "
+    "offense against the other defense, the last five results, injuries to leaders; it confirms or weakens a "
+    "reading, it is not a signal alone. Sources that disagree lower confidence. "
     "A pick from this reading alone is tracked only (no money) until a forward sample of 100 plays beats 52.38%.")
 _TRIM_ORDER = ("method.plays", "second_half.plays", "rules.plays", "soccer.second_half_plays", "pick_ratio",
                "today.board", "trend_radar", "experts", "nfl_playoff")
@@ -85,8 +91,9 @@ def _grouped(rows: list[dict], keys: list[str], result="result", units="units") 
     return _grid(out, keys + ["n", "wins", "losses", "pushes", "win_pct", "units"])
 
 
-def knowledge(tables: dict, now: str) -> dict:
-    """The digest packaged in the page. `tables` are the analysis tables (analysis.build_tables)."""
+def knowledge(tables: dict, now: str, teams: list[dict] | None = None, pick: str | None = None) -> dict:
+    """The digest packaged in the page. `tables` are the analysis tables (analysis.build_tables); `teams` is
+    team_technique() and `pick` a ready "Pick tối nay" answer, both optional."""
     today = _et(now, "%Y-%m-%d")
     with_time = lambda rows: [r | {"time_et": _et(r.get("start_time"))} for r in rows]
 
@@ -153,7 +160,7 @@ def knowledge(tables: dict, now: str) -> dict:
             "live_or_waiting": _grid(live, ["league", "match", "away_score", "home_score", "state", "detail", "market",
                                             "pick", "line", "now", "source"]),
         },
-        "tonight": tonight(tables, now),
+        "tonight": tonight(tables, now, teams, pick),
         "method": {
             "overall": {k: _short(overall.get(k)) for k in summary_cols + ["max_drawdown", "current_streak"]},
             "by_league_and_day_group": _grid(_rows(tables, "My_Method_Summary"),
@@ -209,9 +216,8 @@ def knowledge(tables: dict, now: str) -> dict:
     }
 
 
-def tonight(tables: dict, now: str) -> dict:
-    """What the research has for the games still to start today (US/Eastern): the expert board, the method's
-    decisions, signals, line movement, public splits (every reading the journal kept) and news."""
+def _tonight_games(tables: dict, now: str) -> dict[int, dict]:
+    """The games still to start today (US/Eastern), by game id."""
     today, clock = _et(now, "%Y-%m-%d"), pd.Timestamp(now)
     games: dict[int, dict] = {}
     for name in ("Upcoming_Board", "Decisions", "Featured_Markets", "Live_Games"):
@@ -227,6 +233,91 @@ def tonight(tables: dict, now: str) -> dict:
                                           "start": str(r.get("start_time")), "match": None})
             game["match"] = game["match"] or match
             game["league"] = game["league"] or r.get("league")
+            if r.get("espn_event_id"):
+                game["espn_event_id"] = str(r["espn_event_id"])
+    return games
+
+
+def _text(value, size: int = 90) -> str | None:
+    return " ".join(str(value).split())[:size] if value not in (None, "") else None
+
+
+def _number(value):
+    try:
+        return round(float(str(value).replace(",", "")), 1)
+    except (TypeError, ValueError):
+        return _text(value, 20)
+
+
+def parse_technique(data: dict, match: str) -> list[dict]:
+    """Both teams of one ESPN game summary, the away team first: record, ESPN's win %, season numbers per game,
+    the last five results (oldest first), statistical leaders and the injury report."""
+    comp = ((data.get("header") or {}).get("competitions") or [{}])[0]
+    teams: dict[str, dict] = {}
+    for c in comp.get("competitors") or []:
+        team, side = c.get("team") or {}, c.get("homeAway")
+        records = {r.get("type"): r.get("summary") for r in c.get("record") or []}
+        teams[str(team.get("id"))] = {
+            "match": match, "team": _text(team.get("abbreviation"), 6), "side": side,
+            "record": _text(records.get("total"), 12),
+            "record_here": _text(records.get("home" if side == "home" else "road"), 12),   # home or road record
+            "espn_win_pct": None, "per_game": {}, "last_five": [], "leaders": [], "injuries": []}
+    of = lambda block: teams.get(str((block.get("team") or {}).get("id")))
+    predictor = data.get("predictor") or {}
+    for key in ("homeTeam", "awayTeam"):
+        row = teams.get(str((predictor.get(key) or {}).get("id")))
+        if row:
+            row["espn_win_pct"] = _number(predictor[key].get("gameProjection"))
+    for block in (data.get("boxscore") or {}).get("teams") or []:
+        if row := of(block):
+            row["per_game"] = {_text(s.get("name"), 40): _number(s.get("displayValue"))
+                               for s in (block.get("statistics") or [])[:14] if s.get("name")}
+    for block in data.get("lastFiveGames") or []:
+        if row := of(block):
+            for ev in (block.get("events") or [])[-5:]:
+                opponent = (ev.get("opponent") or {}).get("abbreviation")
+                row["last_five"].append(_text(f"{str(ev.get('gameDate') or '')[5:10]} {ev.get('atVs')} {opponent} "
+                                              f"{ev.get('gameResult')} {ev.get('score')}", 40))
+    for block in data.get("leaders") or []:
+        if row := of(block):
+            for cat in (block.get("leaders") or [])[:6]:
+                top = (cat.get("leaders") or [{}])[0]
+                name = (top.get("athlete") or {}).get("displayName")
+                if name:
+                    row["leaders"].append(_text(f"{cat.get('name')}: {name} {top.get('displayValue') or ''}"))
+    for block in data.get("injuries") or []:
+        if row := of(block):
+            for injury in (block.get("injuries") or [])[:10]:
+                athlete = injury.get("athlete") or {}
+                where = (injury.get("details") or {}).get("type")
+                row["injuries"].append(_text(f"{athlete.get('displayName')} "
+                                             f"{(athlete.get('position') or {}).get('abbreviation') or ''} "
+                                             f"{injury.get('status')}" + (f" ({where})" if where else "")))
+    return sorted((t for t in teams.values() if t["team"]), key=lambda t: t["side"] != "away")
+
+
+def team_technique(tables: dict, now: str, get=requests.get) -> list[dict]:
+    """The two teams of every game still to start today, read from ESPN's free game summary (one request per game).
+    A game ESPN does not answer for is left out: the page is built all the same."""
+    out = []
+    for game in sorted(_tonight_games(tables, now).values(), key=lambda g: g["start"]):
+        url, event = SUMMARY.get(str(game.get("league"))), game.get("espn_event_id")
+        if not url or not event:
+            continue
+        try:
+            r = get(url, params={"event": event}, timeout=30, headers={"User-Agent": "actions-tracker/1.0"})
+            if r.status_code == 200:
+                out.extend(parse_technique(r.json(), game["match"]))
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
+            continue
+    return out
+
+
+def tonight(tables: dict, now: str, teams: list[dict] | None = None, pick: str | None = None) -> dict:
+    """What the research has for the games still to start today (US/Eastern): the expert board, the method's
+    decisions, signals, line movement, public splits (every reading the journal kept), news, both teams' technique
+    and, when one was made with the data, the packaged "Pick tối nay" answer."""
+    games = _tonight_games(tables, now)
     ids = set(games)
     name_of = lambda gid: (games.get(int(gid)) or {}).get("match") if gid is not None else None
     mine = lambda rows: [r | {"match": r.get("match") or name_of(r.get("game_id"))} for r in rows
@@ -250,7 +341,8 @@ def tonight(tables: dict, now: str) -> dict:
     splits.sort(key=lambda r: (str(r.get("match")), str(r.get("market")), str(r.get("source")), str(r.get("seen_et"))))
     news = mine(_rows(tables, "Match_News"))
     notes = [r for r in _rows(tables, "Research_Journal") if r.get("kind") == "note"][:10]
-    return {
+    matches = {g["match"] for g in games.values()}
+    out = {
         "games": _grid(sorted(games.values(), key=lambda g: g["start"]), ["time_et", "league", "match"]),
         "decisions": _grid(mine(_rows(tables, "Decisions")), ["match", "market", "action", "pick", "stake_u", "reason"]),
         "expert_board": _grid(board, ["match", "market", "a_side", "a_votes", "a_line", "b_side", "b_votes", "b_line"]),
@@ -260,9 +352,13 @@ def tonight(tables: dict, now: str) -> dict:
         "public_splits": _grid(splits, ["match", "source", "market", "side", "line", "odds", "tickets_pct", "money_pct",
                                         "seen_et"]),
         "news": _grid(news[:12], ["match", "team_abbr", "sentiment", "summary"]),
+        "teams": [t for t in teams or [] if t.get("match") in matches],
         "research_model": RESEARCH_MODEL,
         "research_notes": _grid(notes, ["et_date", "match", "title", "method", "observation", "hypothesis", "follow_up"]),
     }
+    if pick and pick.strip() and games:                                 # "{as_of}" in it becomes the data time
+        out["packaged_pick"] = pick.strip().replace("{as_of}", _et(now, "%Y-%m-%d %H:%M") + " ET")
+    return out
 
 
 def _size(data: dict) -> int:
@@ -298,9 +394,12 @@ def render(data: dict) -> str:
     return template.replace(PLACEHOLDER, packed)
 
 
-def build(tables: dict, now: str, out: Path) -> dict:
-    data = fit(knowledge(tables, now))
+def build(tables: dict, now: str, out: Path, get=None, pick: str | None = None) -> dict:
+    """Write the page. With `get` (requests.get) the teams' technique is read from ESPN; `pick` is a ready
+    "Pick tối nay" answer to package."""
+    data = fit(knowledge(tables, now, team_technique(tables, now, get) if get else None, pick))
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(data), encoding="utf-8")
-    return {"bytes": _size(data), "as_of": data["about"]["data_as_of_et"], "path": str(out)}
+    return {"bytes": _size(data), "as_of": data["about"]["data_as_of_et"], "path": str(out),
+            "teams": len(data["tonight"]["teams"]), "pick": "packaged_pick" in data["tonight"]}
