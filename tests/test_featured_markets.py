@@ -17,6 +17,9 @@ def test_mnf_only_features_the_selected_game_and_latest_pregame_market_data():
     assert [(r["game_id"], r["market"], list(r["splits"])) for r in result] == [
         (291021, "spread", ["yahoo"]), (291021, "total", ["fliff"])]
     assert "stake_u" not in result[0]
+    sources["fliff"][(291021, "ml")] = {"sides": [{"label": "DAL"}, {"label": "SEA"}]}
+    extra = featured_markets(games, "2026-12-07T23:20:00Z", sources).iloc[-1]
+    assert (extra.market, extra.away_abbr, extra.home_abbr, list(extra.splits)) == ("ml", "DAL", "SEA", ["fliff"])
     assert featured_markets(games, "2026-12-07T01:15:00Z", sources).empty  # December 6 in Seattle/ET.
     assert featured_markets(games, "2026-12-08T01:15:00Z", sources).empty
     assert featured_markets(games.iloc[1:], "2026-12-07T23:20:00Z", sources).empty
