@@ -90,3 +90,41 @@ def test_the_dashboard_has_a_question_mark_that_opens_the_ask_page(tmp_path):
     assert f'href="{ask.ASK_URL}"' in link and 'target="_blank"' in link and 'rel="noopener noreferrer"' in link
     assert 'aria-label="Hỏi dữ liệu"' in link
     assert not (tmp_path / "site" / "ask.html").exists()                    # the Ask page is published as an Artifact
+
+
+def test_tonight_packs_the_research_for_games_still_to_start_today():
+    tables = _tables()
+    tables["Upcoming_Board"] = pd.DataFrame([
+        {"game_id": 9, "league": "nfl", "market": "spread", "start_time": "2026-12-08T01:15:00.000Z", "away_abbr": "DAL",
+         "home_abbr": "SEA", "a_side": "away", "a_votes": 3, "a_line": 6.0, "b_side": "home", "b_votes": 1, "b_line": -6.0},
+        {"game_id": 8, "league": "nba", "market": "spread", "start_time": "2026-12-07T23:00:00.000Z", "away_abbr": "MIA",
+         "home_abbr": "IND", "a_side": "away", "a_votes": 1, "a_line": 4.5, "b_side": "home", "b_votes": 0, "b_line": None},
+        {"game_id": 7, "league": "nfl", "market": "spread", "start_time": "2026-12-11T01:15:00.000Z", "away_abbr": "LAR",
+         "home_abbr": "SF", "a_side": "away", "a_votes": 2, "a_line": 3.0, "b_side": "home", "b_votes": 2, "b_line": -3.0}])
+    tables["Signals"] = pd.DataFrame([
+        {"game_id": 9, "market": "spread", "side": "away", "tone": "🔴", "text": "Line chạy ngược bạn: mở +4,5 → nay +6"},
+        {"game_id": 9, "market": "spread", "side": "away", "tone": "⚪", "text": "ESPN · Top 10 cầu thủ theo chỉ số mùa giải"}])
+    tables["Research_Journal"] = pd.DataFrame([
+        {"kind": "draftkings", "game_id": 9, "market": "spread", "side": "home", "line": -6.0, "odds": -111.0,
+         "tickets_pct": 52.0, "money_pct": 57.0, "source_updated_at": "2026-12-07T23:05:05.000Z"},
+        {"kind": "fliff", "game_id": 9, "market": "spread", "side": "home", "picks_pct": 42.0, "coins_pct": 36.0,
+         "captured_at": "2026-12-07T23:18:00.000Z"},
+        {"kind": "note", "et_date": "2026-11-30", "match": "CAR@TB", "title": "Bỏ qua", "method": "skip",
+         "observation": "o", "hypothesis": "h", "follow_up": "f"}])
+    t = ask.knowledge(tables, NOW)["tonight"]
+    assert t["games"]["rows"] == [["20:15", "nfl", "DAL@SEA"]]              # started and later-day games are left out
+    assert t["expert_board"]["rows"] == [["DAL@SEA", "spread", "away", 3, 6.0, "home", 1, -6.0]]
+    assert t["signals"]["rows"] == [["DAL@SEA", "spread", "away", "🔴", "Line chạy ngược bạn: mở +4,5 → nay +6"]]
+    assert t["public_splits"]["rows"] == [
+        ["DAL@SEA", "draftkings", "spread", "home", -6.0, -111.0, 52.0, 57.0, "18:05"],
+        ["DAL@SEA", "fliff", "spread", "home", None, None, 42.0, 36.0, "18:18"]]   # Fliff picks/coins read as shares
+    assert t["research_notes"]["rows"][0][:3] == ["2026-11-30", "CAR@TB", "Bỏ qua"]
+    assert "tracked only" in t["research_model"]
+
+
+def test_the_page_runs_pick_toi_nay_by_itself_and_marks_research_plays_as_tracked(tmp_path):
+    ask.build(_tables(), NOW, tmp_path / "p.html")
+    page = (tmp_path / "p.html").read_text("utf-8")
+    assert 'id="tonight"' in page and "Pick tối nay" in page and "else runPick(false);" in page
+    assert 'status "THEO DÕI"' in page and "not a real-money recommendation" in page
+    assert "saved.stamp === about.data_as_of_et" in page                    # one run for each data refresh
