@@ -379,6 +379,12 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .decide-sub.is-empty { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
 .decide-note { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
 #decide-skips { margin-top: 12px; }
+.featured-prime { margin: 12px 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.featured-prime h3 { margin: 0 0 5px; }
+.featured-prime .prime-market { margin-top: 12px; }
+.featured-prime p { margin: 4px 0; overflow-wrap: anywhere; }
+.featured-prime summary { cursor: pointer; }
+
 td.cell-wrap { white-space: normal; min-width: 300px; max-width: 460px; }
 td.news-cell { white-space: normal; min-width: 320px; max-width: 420px; vertical-align: top; }
 .match-news { font-size: 12.5px; line-height: 1.45; text-align: left; }
@@ -803,6 +809,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         </h2>
         <div class="day-chips" id="decide-days"></div>
       </div>
+      <section id="featured-prime" class="featured-prime" hidden></section>
       <div class="verdict" id="decide-verdict"></div>
       <h3 class="decide-sub" id="decide-h-spread">Spread</h3>
       <div class="table-scroll" id="decide-table-spread"></div>
@@ -904,6 +911,14 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <div class="card" id="research-draftkings" hidden>
         <h2>Tỷ lệ vé và tiền tại DraftKings</h2>
         <div id="research-draftkings-games" class="research-journal"></div>
+      </div>
+      <div class="card" id="research-fliff" hidden>
+        <h2>Tỷ lệ picks và Coins tại Fliff</h2>
+        <div id="research-fliff-games" class="research-journal"></div>
+      </div>
+      <div class="card" id="research-yahoo" hidden>
+        <h2>Tỷ lệ vé và tiền trên Yahoo Sports</h2>
+        <div id="research-yahoo-games" class="research-journal"></div>
       </div>
       <div class="card"><h2>Điều đã học</h2><div class="research-lessons" id="research-lessons"></div></div>
       <div class="card"><h2>Nhật ký theo ngày</h2><div class="research-journal" id="research-journal"></div></div>
@@ -1921,19 +1936,38 @@ const DATA = /*__DATA__*/null;
     reboundsPerGame: "Rebounds mỗi trận", stealsPerGame: "Steals mỗi trận",
     blocksPerGame: "Blocks mỗi trận", "3PointsMadePerGame": "3 điểm thành công mỗi trận",
   });
-  const draftKingsDates = new Map();
-  function draftKingsTime(iso) {
+  const splitSources = new Map([["draftkings", "DraftKings"], ["fliff", "Fliff"], ["yahoo", "Yahoo Sports"]]);
+  const splitDates = new Map();
+  function splitTime(iso) {
     const date = new Date(iso);
     if (!iso || !Number.isFinite(date.getTime())) return "–";
     const locale = localeTag();
-    if (!draftKingsDates.has(locale)) draftKingsDates.set(locale, new Intl.DateTimeFormat(locale, {
+    if (!splitDates.has(locale)) splitDates.set(locale, new Intl.DateTimeFormat(locale, {
       timeZone: "America/New_York", month: "2-digit", day: "2-digit", year: "numeric",
       hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     }));
-    return draftKingsDates.get(locale).format(date) + " ET";
+    return splitDates.get(locale).format(date) + " ET";
   }
-  const draftKingsPct = (value) => value == null ? "–" : numberFormat(1, 0).format(value) + "%";
-  function draftKingsSide(label, market, line) {
+  function splitObservedAt(source, row) {
+    const captured = row.last_captured_at || row.captured_at;
+    if (source === "draftkings") {
+      const updated = row.last_source_updated_at || row.source_updated_at;
+      if (updated) return tr("DraftKings cập nhật {time}", { time: splitTime(updated) });
+    }
+    const assumed = row.time_basis === "assumed_et" || row.time_basis === "device_clock_et_assumed";
+    if (source === "yahoo" && row.bets_captured_at && row.money_captured_at
+      && Date.parse(row.bets_captured_at) !== Date.parse(row.money_captured_at)) {
+      const times = tr("Ghi nhận vé {bets} · tiền {money}", {
+        bets: splitTime(row.bets_captured_at), money: splitTime(row.money_captured_at),
+      });
+      return assumed ? tr("{times} (giờ ET giả định)", { times }) : times;
+    }
+    if (!captured) return "";
+    const time = tr(source === "fliff" ? "Ảnh chụp {time}" : "Ghi nhận lúc {time}", { time: splitTime(captured) });
+    return assumed ? tr("{times} (giờ ET giả định)", { times: time }) : time;
+  }
+  const splitPct = (value) => value == null ? "–" : numberFormat(2, 0).format(value) + "%";
+  function splitSide(label, market, line) {
     const name = tr(label);
     if (line == null || market === "ml") return name;
     return name + " " + (market === "spread" && line > 0 ? "+" : "") + numberFormat(2, 0).format(line);
@@ -1960,14 +1994,19 @@ const DATA = /*__DATA__*/null;
       });
       return lines.length ? tr("ESPN · Top 10 toàn giải theo chỉ số: {players}", { players: lines.join("; ") }) : fallback;
     }
-    if (kind === "draftkings_public") {
+    const splitSource = typeof kind === "string" && kind.endsWith("_public") ? kind.slice(0, -7) : "";
+    if (splitSources.has(splitSource)) {
       if (!Array.isArray(args.sides) || !args.sides.length) return fallback;
-      const parts = args.sides.map((row) => tr("{label}: vé {tickets} · tiền {money}", {
-        label: draftKingsSide(row.label, args.market, row.line),
-        tickets: draftKingsPct(row.tickets_pct), money: draftKingsPct(row.money_pct),
-      }));
-      const stamp = args.source_updated_at || args.captured_at;
-      return ["DraftKings", ...parts, stamp && draftKingsTime(stamp)].filter(Boolean).join(" · ");
+      const fliff = splitSource === "fliff";
+      const parts = args.sides.map((row) => fliff
+        ? tr("{label} · picks {picks} · Coins {coins}", {
+          label: tr(row.label), picks: splitPct(row.picks_pct), coins: splitPct(row.coins_pct),
+        })
+        : tr("{label}: vé {tickets} · tiền {money}", {
+          label: splitSide(row.label, args.market, row.line),
+          tickets: splitPct(row.tickets_pct), money: splitPct(row.money_pct),
+        }));
+      return [splitSources.get(splitSource), args.provider, ...parts, splitObservedAt(splitSource, args)].filter(Boolean).join(" · ");
     }
     if (kind === "expert_pick_units") {
       const counts = [args.a_count, args.b_count].map((value) =>
@@ -2652,11 +2691,60 @@ const DATA = /*__DATA__*/null;
       venue ? el("small", { class: "neutral-venue", text: [tr("Sân trung lập"), venueDetails(venue)].filter(Boolean).join(" · ") }) : null);
   }
 
+  let featuredExpiry;
+  function featuredPrimeCard(decisions, now = Date.now()) {
+    clearTimeout(featuredExpiry);
+    const host = document.getElementById("featured-prime");
+    const markets = rawFilter(T("Featured_Markets")).filter((row) =>
+      state.day === etDate(row.start_time) && now < Date.parse(row.start_time));
+    const game = markets[0];
+    const score = game && scoreOf(game);
+    host.hidden = !game || Boolean(score && (score.graded || ["live", "final"].includes(score.state)));
+    if (host.hidden) { host.replaceChildren(); return; }
+
+    featuredExpiry = setTimeout(() => { host.hidden = true; }, Date.parse(game.start_time) - now);
+    const opened = host.querySelector("details")?.open || false;
+    const content = [el("h3", { text: `NFL Primetime · ${game.away_name} @ ${game.home_name}` })];
+    const header = el("p", { class: "note" }, splitTime(game.start_time));
+    if (/^\d+$/.test(String(game.espn_event_id || ""))) {
+      header.append(" · ", el("a", { href: "https://www.espn.com/nfl/game/_/gameId/" + game.espn_event_id,
+        target: "_blank", rel: "noopener", text: tr("Tỷ số trên ESPN") }));
+    }
+    content.push(header);
+    const splits = [];
+    for (const row of markets) {
+      const decision = decisions.find((r) => r.game_id === row.game_id && r.market === row.market
+        && ["mine", "bet"].includes(r.action) && r.stake_u > 0);
+      const status = decision ? tr("Đặt") + " " + decision.pick + " · " + num(decision.stake_u, 1) + "u"
+        : tr("Chỉ theo dõi · 0u");
+      const section = el("div", { class: "prime-market" }, el("b", { text: tr(MARKET_LABEL[row.market]) + " · " + status }));
+      const lines = new Map(movementRows(row).map((x) => [x.side, x]));
+      const prices = [...lines.values()].map((x) => splitSide(x.team, row.market, x.line)
+        + (x.odds == null ? "" : ` (${x.odds > 0 ? "+" : ""}${x.odds})`));
+      if (prices.length) section.append(el("p", { text: "ESPN · " + prices.join(" | ") }));
+      const experts = T("Upcoming").find((r) => r.game_id === row.game_id && r.market === row.market);
+      if (experts) section.append(el("p", { class: "note", text: `Expert · ${sideName(experts)} · ${experts.votes}/${experts.total_votes}` }));
+      content.push(section);
+      for (const [source, quote] of Object.entries(row.splits || {})) {
+        splits.push(el("p", { class: "note", text: tr(MARKET_LABEL[row.market]) + " · " +
+          signalText({ signal_kind: source + "_public", signal_args: quote }) }));
+      }
+    }
+    if (splits.length) {
+      const details = el("details", { class: "prime-market" }, el("summary", { text: tr("Tỷ lệ công chúng") }), ...splits);
+      details.open = opened;
+      content.push(details);
+    }
+    host.replaceChildren(...content);
+  }
+
   // game-day decision: what to bet, how much, and why — for one US/Eastern date at a time
   function decideCard() {
     const all = rawFilter(T("Decisions")).filter(inRangeAhead);
     const board = rawFilter(T("Upcoming_Board")).filter(inRangeAhead);
-    const days = [...new Set([...all.map((r) => r.et_date), ...board.map((r) => etDate(r.start_time))])].sort();
+    const featured = rawFilter(T("Featured_Markets")).filter(inRangeAhead);
+    const days = [...new Set([...all.map((r) => r.et_date), ...board.map((r) => etDate(r.start_time)),
+      ...featured.map((r) => etDate(r.start_time))])].sort();
     const today = etDate(Date.now());
     if (!days.includes(state.day)) state.day = days.includes(today) ? today : days[0] || null;
     const chips = document.getElementById("decide-days");
@@ -2672,6 +2760,7 @@ const DATA = /*__DATA__*/null;
       return b;
     }));
     const rows = all.filter((r) => r.et_date === state.day);
+    featuredPrimeCard(rows);
     const boardRows = board.filter((r) => etDate(r.start_time) === state.day);
     // experts with a pick on that game x market (the board counts every expert, also on split markets)
     const experts = new Map(board.map((r) => [`${r.game_id}|${r.market}`, Number(r.total_votes) || 0]));
@@ -4720,29 +4809,33 @@ const DATA = /*__DATA__*/null;
       row.follow_up ? el("p", {}, el("b", { text: "Cần kiểm tra: " }), row.follow_up) : null);
   }
 
-  function draftKingsSnapshot(rows) {
+  function splitSnapshot(rows) {
     const first = rows[0], [away, home] = first.match.split("@").map((s) => s.trim());
+    const fliff = first.kind === "fliff";
+    const showOdds = first.kind === "draftkings" || rows.some((r) => r.odds != null);
     const labels = { away, home, over: "Over", under: "Under" };
-    const cells = rows.map((r) => el("tr", {},
-      el("th", { scope: "row", text: draftKingsSide(labels[r.side] || r.side, r.market, r.line) }),
-      el("td", { text: r.odds == null ? "–" : (r.odds > 0 ? "+" : "") + r.odds }),
-      el("td", { text: draftKingsPct(r.tickets_pct) }), el("td", { text: draftKingsPct(r.money_pct) })));
-    const sourceTime = first.last_source_updated_at || first.source_updated_at;
+    const cells = rows.map((r) => {
+      const label = labels[r.side] || r.side;
+      return el("tr", {}, el("th", { scope: "row", text: fliff ? tr(label) : splitSide(label, r.market, r.line) }),
+        showOdds ? el("td", { text: r.odds == null ? "–" : (r.odds > 0 ? "+" : "") + r.odds }) : null,
+        el("td", { text: splitPct(fliff ? r.picks_pct : r.tickets_pct) }),
+        el("td", { text: splitPct(fliff ? r.coins_pct : r.money_pct) }));
+    });
     const firstTime = first.source_updated_at || first.captured_at;
-    const lastTime = sourceTime || first.last_captured_at || first.captured_at;
-    const label = sourceTime ? "DraftKings cập nhật {time}" : "Ghi nhận lúc {time}";
-    const times = [tr(label, { time: draftKingsTime(lastTime) })];
+    const lastTime = first.last_source_updated_at || first.last_captured_at;
+    const times = [first.provider, splitObservedAt(first.kind, first)].filter(Boolean);
     if (Date.parse(firstTime) < Date.parse(lastTime)) {
-      times.push(tr("Ghi nhận lần đầu {time}", { time: draftKingsTime(firstTime) }));
+      times.push(tr("Ghi nhận lần đầu {time}", { time: splitTime(firstTime) }));
     }
+    const columns = ["Lựa chọn", ...(showOdds ? ["Odds"] : []),
+      ...(fliff ? ["% lượt chọn", "% Fliff Coins"] : ["% số vé", "% số tiền"])];
     return el("table", { class: "research-splits-table" },
       el("caption", { text: times.join(" · ") }),
-      el("thead", {}, el("tr", {}, ...["Lựa chọn", "Odds", "% số vé", "% số tiền"]
-        .map((text) => el("th", { scope: "col", text })))),
+      el("thead", {}, el("tr", {}, ...columns.map((text) => el("th", { scope: "col", text })))),
       el("tbody", {}, ...cells));
   }
 
-  function draftKingsMarket(market, rows) {
+  function splitMarket(market, rows) {
     const snapshots = new Map();
     for (const row of rows) {
       const stamp = row.captured_at || row.source_updated_at;
@@ -4751,13 +4844,13 @@ const DATA = /*__DATA__*/null;
     }
     const [latest, ...history] = [...snapshots.keys()].sort((a, b) => Date.parse(b) - Date.parse(a));
     const block = el("section", { class: "research-splits-market" },
-      el("h3", { text: MARKET_LABEL[market] }), draftKingsSnapshot(snapshots.get(latest)));
+      el("h3", { text: MARKET_LABEL[market] }), splitSnapshot(snapshots.get(latest)));
     if (history.length) {
       const previous = el("details", { class: "research-splits-history" },
         el("summary", { text: tr("Các lần ghi trước ({count})", { count: history.length }) }));
       previous.addEventListener("toggle", () => {
         if (previous.open && previous.childElementCount === 1) {
-          previous.append(...history.map((stamp) => draftKingsSnapshot(snapshots.get(stamp))));
+          previous.append(...history.map((stamp) => splitSnapshot(snapshots.get(stamp))));
         }
       });
       block.append(previous);
@@ -4765,9 +4858,9 @@ const DATA = /*__DATA__*/null;
     return block;
   }
 
-  function renderDraftKingsResearch(rows) {
-    const panel = document.getElementById("research-draftkings");
-    const host = document.getElementById("research-draftkings-games");
+  function renderSplitResearch(source, rows) {
+    const panel = document.getElementById(`research-${source}`);
+    const host = document.getElementById(`research-${source}-games`);
     panel.hidden = !rows.length;
     const games = new Map();
     for (const row of rows) {
@@ -4782,11 +4875,11 @@ const DATA = /*__DATA__*/null;
       || Date.parse(a.first.start_time) - Date.parse(b.first.start_time));
     host.replaceChildren(...ordered.map(({ first, markets }) => {
       const game = el("details", { class: "research-day" }, el("summary", {},
-        el("b", { text: first.match }), el("span", { text: draftKingsTime(first.start_time) })));
+        el("b", { text: first.match }), el("span", { text: splitTime(first.start_time) })));
       game.addEventListener("toggle", () => {
         if (game.open && game.childElementCount === 1) {
           game.append(el("div", { class: "research-day-list" }, ...["spread", "total", "ml"]
-            .filter((key) => markets.has(key)).map((key) => draftKingsMarket(key, markets.get(key)))));
+            .filter((key) => markets.has(key)).map((key) => splitMarket(key, markets.get(key)))));
         }
       });
       return game;
@@ -4798,13 +4891,15 @@ const DATA = /*__DATA__*/null;
     const rows = researchState.rows;
     gate.hidden = Array.isArray(rows); content.hidden = !Array.isArray(rows);
     if (!Array.isArray(rows)) {
-      for (const id of ["research-overview", "research-lessons", "research-journal", "research-draftkings-games"]) {
+      for (const id of ["research-overview", "research-lessons", "research-journal", ...Array.from(splitSources.keys(), (s) => `research-${s}-games`)]) {
         document.getElementById(id).replaceChildren();
       }
       return;
     }
-    renderDraftKingsResearch(rows.filter((r) => r.kind === "draftkings"));
-    const journal = rows.filter((r) => r.kind !== "draftkings");
+    for (const source of splitSources.keys()) {
+      renderSplitResearch(source, rows.filter((r) => r.kind === source));
+    }
+    const journal = rows.filter((r) => !splitSources.has(r.kind));
     const plays = journal.filter((r) => r.kind !== "note"), notes = journal.filter((r) => r.kind === "note");
     const all = researchRecord(plays), pregame = researchRecord(plays.filter((r) => r.kind === "pregame"));
     const half = researchRecord(plays.filter((r) => r.kind === "2h"));
@@ -5187,6 +5282,13 @@ const DATA = /*__DATA__*/null;
       return;
     }
     if (currentTab() !== "upcoming") return;
+    const prime = document.getElementById("featured-prime");
+    if (prime && !prime.hidden) {
+      const game = T("Featured_Markets")[0], score = game && scoreOf(game);
+      if (!game || Date.now() >= Date.parse(game.start_time) || (score && (score.graded || score.state === "live" || score.state === "final"))) {
+        prime.hidden = true;
+      }
+    }
     ownerTicketsCard();
     const rows = rawFilter(allRows);
     document.getElementById("inplay-card").hidden = !rows.length;

@@ -85,12 +85,17 @@ def test_research_journal_is_worker_gated_and_not_embedded_in_public_page(tmp_pa
     assert '"cache-control":"no-store, private"' in worker and "15*60*1000" in worker
 
 
-def test_draftkings_history_round_trips_only_through_unlocked_worker(tmp_path):
+@pytest.mark.parametrize("source,shares", [
+    ("draftkings", {"tickets_pct": 0, "money_pct": 93}),
+    ("fliff", {"picks_pct": 34, "coins_pct": 43}),
+    ("yahoo", {"tickets_pct": 41, "money_pct": 53}),
+])
+def test_split_history_round_trips_only_through_unlocked_worker(tmp_path, source, shares):
     if shutil.which("node") is None:
         pytest.skip("Node.js is required to exercise the Pages Worker")
     rows = [
         {"kind": "note", "title": "tình huống riêng"},
-        {"kind": "draftkings", "match": "DAL@SEA", "side": "home", "tickets_pct": 0, "money_pct": 93},
+        {"kind": source, "match": "DAL@SEA", "side": "home", **shares},
     ]
     out = build_site({"Research_Journal": pd.DataFrame(rows)}, [], tmp_path / "site", None, "now")
     for path in out.parent.iterdir():

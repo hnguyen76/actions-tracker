@@ -172,6 +172,9 @@ publish_site() {
 
 COMMITTED=0
 collect_and_commit() {
+  if [ "$MODE" = update ] && [ -d "$HOME/storage/downloads/Fliff" ]; then
+    "$PY" -m actions_tracker.fliff_screen || echo "Còn ảnh Fliff chưa nhập; tiếp tục cập nhật trận."
+  fi
   # shellcheck disable=SC2086
   "$PY" -m actions_tracker $CMD
   echo "$MODE ma thoat: $?"
