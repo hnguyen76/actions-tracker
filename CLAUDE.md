@@ -19,6 +19,12 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   Soccer 2H (tracked only): the `live` run locks each game's first halftime lines (`soccer_second_half`: 1H lines
   captured pregame, "Moneyline - Rest of Game", live total less 1H goals) and grades them on 90' at those prices.
 
+- Ask page ("?" in the header): https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE — a claude.ai Artifact with a
+  digest of the tables packaged inside (`ask.py`, `templates/ask.html`); it asks Claude with the viewer's own Claude
+  account (`sample` capability). No API key, no server, and no data in the link (only a plain `#name` survives).
+  It knows what was packaged when it was built. To refresh: `python -m actions_tracker ask --db data/actions.db
+  --out <scratchpad>/hoi-actions.html`, then publish that file with the Artifact tool and `url` (omit `capabilities`).
+
 ## Hard rules
 - Never fetch actionnetwork.com from a cloud machine and never work around its bot block (no internal/app
   APIs, proxies, Apify, other clouds). Picks are collected only on the home network. ESPN and Open-Meteo are fine.
@@ -27,10 +33,10 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   data). Read it for analysis only. Same for `data/history/*.csv` unless asked.
 - Rules in `src/actions_tracker/rules.py` are frozen forward tests: do not change their thresholds unless the
   owner explicitly asks to drop/replace one. Never recommend real-money bets on rules still being tested.
-- The Decision card's "Cách của bạn": Mon–Fri ET follow every NFL/NCAAF/NBA spread, total or moneyline majority
-  with at least 2 distinct experts on that side; from 2026-11-29 Sat–Sun is spread-only NFL/NCAAF and follows a
-  side with ≥5 experts only when it has ≥75% of the votes (0.5u at 75–89%, 1u at 90%+; before that weekends faded
-  the majority). A shown pick and its line stay locked through grading. The owner MAY change it any time — follow the
+- The Decision card's "Cách của bạn" (current rule: the docstring of `analysis/my_method.py`): from 2026-12-01,
+  spread, total and moneyline in NFL/NCAAF/NBA when the majority side has at least 5 distinct experts; Mon–Fri ET
+  follow that side, Sat–Sun fade it. Older rows keep the rule of their date. A shown pick and its line stay
+  locked through grading. The owner MAY change it any time — follow the
   "Sửa Cách của bạn" section of the project skill `.claude/skills/bettingskill/SKILL.md` (back-test first).
 - 2H: from 2026-11-29 only the NFL 2H spread strategy is staked (0.5u, owner's choice); 2H totals, NBA, NCAAF and
   soccer 2H stay tracked only.

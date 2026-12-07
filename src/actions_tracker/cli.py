@@ -614,6 +614,9 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("build", help="rebuild the dashboard from the current database without network access")
     b.add_argument("--db", default="data/actions.db")
     b.add_argument("--site", default="site")
+    q = sub.add_parser("ask", help="build the Hỏi Actions page (data packaged inside) to publish as a claude.ai Artifact")
+    q.add_argument("--db", default="data/actions.db")
+    q.add_argument("--out", default="ask/hoi-actions.html")
     n = sub.add_parser("news", help="refresh news and expert winners for upcoming/live games, then rebuild")
     n.add_argument("--db", default="data/actions.db")
     n.add_argument("--site", default="site")
@@ -673,6 +676,17 @@ def main(argv: list[str] | None = None) -> int:
         return max(codes, default=0)
     if args.cmd == "build":
         return rebuild_site(Path(args.db), Path(args.site), utc_now())
+    if args.cmd == "ask":
+        from actions_tracker import ask as ask_page
+        conn = db.connect(Path(args.db))
+        try:
+            now = utc_now()
+            made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out))
+        finally:
+            conn.close()
+        print(f"Da build trang Hoi Actions: {made['path']} ({made['bytes'] // 1024} KB du lieu, den {made['as_of']}). "
+              f"Publish len {ask_page.ASK_URL}")
+        return 0
     if args.cmd == "live":
         from actions_tracker.alerts import load_telegram
         return live_scores(Path(args.db), Path(args.site), [x.strip() for x in args.leagues.split(",") if x.strip()],

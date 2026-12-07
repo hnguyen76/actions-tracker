@@ -1,0 +1,241 @@
+"""The "Hỏi Actions" page: a claude.ai Artifact where the owner asks Claude about the tracker's data.
+
+The page is self-contained, like the owner's other Ask pages: a compact digest of the analysis tables (the
+"knowledge") is packaged inside the page, and the page asks Claude with the viewer's own Claude account (the
+Artifact `sample` capability). There is no API key, no server and no link parameter: what the page knows is what was
+packaged when it was built, so it is rebuilt and republished to refresh it:
+
+    python -m actions_tracker ask --db data/actions.db --out <file>      # then publish <file> to ASK_URL
+
+The digest is small on purpose (it is sent with every question): totals and summaries in full, the most recent
+plays row by row. Tables are {cols, rows} grids to save space.
+"""
+
+import json
+from importlib import resources
+from pathlib import Path
+
+import pandas as pd
+
+from actions_tracker.analysis import my_method
+from actions_tracker.build_site import _records
+from actions_tracker.config import TZ
+
+ASK_URL = "https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE"
+DASHBOARD = "https://trapradar.pages.dev/"
+MAX_BYTES = 120_000        # the page sends the digest with every question (the platform's cap is 256 KiB)
+RECENT = {"method": 120, "second_half": 120, "rules": 80, "soccer_second_half": 60}   # newest rows kept per list
+PLACEHOLDER = "/*__KNOWLEDGE__*/null"
+_TRIM_ORDER = ("method.plays", "second_half.plays", "rules.plays", "soccer.second_half_plays", "pick_ratio",
+               "today.board", "trend_radar", "experts", "nfl_playoff")
+
+
+def _et(value, fmt="%m-%d %H:%M") -> str | None:
+    try:
+        return pd.Timestamp(value).tz_convert(TZ).strftime(fmt)
+    except (TypeError, ValueError):
+        return None
+
+
+def _short(value):
+    if isinstance(value, float):
+        return None if value != value else round(value, 3)
+    return value
+
+
+def _grid(rows: list[dict], cols: list[str], limit: int | None = None) -> dict:
+    """A table as column names plus rows of values: a third of the size of one object per row. With `limit`, only
+    the first rows are kept (the callers sort newest first) and the table says so."""
+    kept = rows if limit is None else rows[:limit]
+    out = {"cols": cols, "rows": [[_short(r.get(c)) for c in cols] for r in kept]}
+    if len(kept) < len(rows):
+        out["truncated"] = True
+    return out
+
+
+def _rows(tables: dict, name: str) -> list[dict]:
+    df = tables.get(name)
+    return _records(df) if df is not None and len(df) else []
+
+
+def _record(rows: list[dict], result="result", units="units") -> dict:
+    wins = sum(r.get(result) == "win" for r in rows)
+    losses = sum(r.get(result) == "loss" for r in rows)
+    pushes = sum(r.get(result) == "push" for r in rows)
+    total = sum(float(r.get(units) or 0) for r in rows if r.get(result) in ("win", "loss", "push"))
+    return {"n": wins + losses + pushes, "wins": wins, "losses": losses, "pushes": pushes,
+            "win_pct": round(wins / (wins + losses), 3) if wins + losses else None, "units": round(total, 2)}
+
+
+def _grouped(rows: list[dict], keys: list[str], result="result", units="units") -> dict:
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(tuple(r.get(k) for k in keys), []).append(r)
+    out = [dict(zip(keys, key)) | _record(part, result, units) for key, part in groups.items()]
+    if keys == ["et_date"]:
+        out.sort(key=lambda r: str(r["et_date"]), reverse=True)        # newest day first
+    return _grid(out, keys + ["n", "wins", "losses", "pushes", "win_pct", "units"])
+
+
+def knowledge(tables: dict, now: str) -> dict:
+    """The digest packaged in the page. `tables` are the analysis tables (analysis.build_tables)."""
+    today = _et(now, "%Y-%m-%d")
+    with_time = lambda rows: [r | {"time_et": _et(r.get("start_time"))} for r in rows]
+
+    decisions = with_time(_rows(tables, "Decisions"))
+    majority = with_time(_rows(tables, "Upcoming"))
+    for r in majority:
+        r["match"] = f"{r.get('away_abbr')}@{r.get('home_abbr')}"
+    board = with_time(_rows(tables, "Upcoming_Board"))
+    for r in board:
+        r["match"] = f"{r.get('away_abbr')}@{r.get('home_abbr')}"
+    live = _rows(tables, "In_Play")
+
+    equity = _rows(tables, "Method_Equity")                       # graded method plays with their units
+    method_plays = sorted(_rows(tables, "Decision_Method"), key=lambda r: str(r.get("start_time")), reverse=True)
+    overall = (_rows(tables, "Method_Equity_Summary") or [{}])[0]
+
+    half = sorted(_rows(tables, "Second_Half_Plays"), key=lambda r: str(r.get("start_time")), reverse=True)
+    half_graded = [r for r in half if r.get("result") in ("win", "loss", "push")]
+    rule_plays = sorted(_rows(tables, "Rule_Plays"), key=lambda r: str(r.get("start_time")), reverse=True)
+
+    soccer_board = sorted(_rows(tables, "Soccer_Board"), key=lambda r: r.get("signal_rank") or 999)
+    soccer_rows = []
+    for r in soccer_board:
+        now_lines = r.get("now") or {}
+        ml, total = now_lines.get("ml") or {}, now_lines.get("total") or {}
+        soccer_rows.append({"time_et": _et(r.get("start_time")), "comp": r.get("comp_name"),
+                            "match": f"{r.get('away_abbr')}@{r.get('home_abbr')}", "rank": r.get("signal_rank"),
+                            "home": ml.get("home"), "draw": ml.get("draw"), "away": ml.get("away"),
+                            "total": total.get("line"), "over": total.get("over"), "under": total.get("under"),
+                            "signals": "; ".join(str(s.get("text")) for s in (r.get("signals") or [])[:3])})
+    soccer_half = sorted(_rows(tables, "Soccer_2H_Plays"), key=lambda r: str(r.get("start_time")), reverse=True)
+    for r in soccer_half:
+        r["match"] = f"{r.get('away_abbr')}@{r.get('home_abbr')}"
+        r["score_1h"] = f"{r.get('away_1h')}-{r.get('home_1h')}"
+        r["score_2h"] = None if r.get("home_2h") is None else f"{r.get('away_2h')}-{r.get('home_2h')}"
+
+    playoff = sorted(_rows(tables, "NFL_Playoff"), key=lambda r: (str(r.get("conference")), r.get("seed") or 99))
+    summary_cols = ["n", "wins", "losses", "pushes", "win_pct", "units", "roi"]
+    return {
+        "about": {
+            "site": "Actions Expert Tracker — " + DASHBOARD,
+            "data_as_of_et": _et(now, "%Y-%m-%d %H:%M") + " ET", "today_et": today,
+            "what_it_tracks": "Picks of Action Network experts (NFL, NCAAF, NBA; one vote per expert), the owner's "
+                              "own method built on them (Cách của bạn), second-half (2H) plays, frozen forward-test "
+                              "rules, and DraftKings soccer lines (EPL, La Liga, MLS).",
+            "owner_method": " ".join(str(my_method.__doc__ or "").split()),
+            "second_half": "At halftime: spread = back the team that lost the 1H spread, at the real 2H line; total "
+                           "= opposite of the 1H result. Only the active strategy in second_half.strategy is staked; "
+                           "every other 2H play (totals, NBA, NCAAF, soccer) is tracked only.",
+            "actions": {"mine": "the owner's method pick, with its stake in units", "bet": "a rule that passed its test",
+                        "paper": "tracked only, no money", "skip": "no bet", "conflict": "signals disagree, no bet"},
+            "notes": ["Rates are fractions (0.55 = 55%). Breakeven at -110 is 0.5238.",
+                      "Units: 1u risked per play unless stake_u says otherwise; profit at the play's odds.",
+                      "A spread line below zero is the favorite. Dates and times are US/Eastern.",
+                      "Lists of plays hold the most recent rows only; the totals cover everything."],
+        },
+        "today": {
+            "decisions": _grid(decisions, ["et_date", "time_et", "league", "match", "market", "action", "pick",
+                                           "stake_u", "reason"]),
+            "majority_sides": _grid(majority, ["time_et", "league", "match", "market", "side", "votes", "total_votes",
+                                               "hist_win_pct", "hist_n"]),
+            "board": _grid(board, ["time_et", "league", "match", "market", "a_side", "a_votes", "a_line", "b_side",
+                                   "b_votes", "b_line"]),
+            "live_or_waiting": _grid(live, ["league", "match", "away_score", "home_score", "state", "detail", "market",
+                                            "pick", "line", "now", "source"]),
+        },
+        "method": {
+            "overall": {k: _short(overall.get(k)) for k in summary_cols + ["max_drawdown", "current_streak"]},
+            "by_league_and_day_group": _grid(_rows(tables, "My_Method_Summary"),
+                                             ["league", "day_group", "method"] + summary_cols + ["pending"]),
+            "by_league_market": _grouped(equity, ["league", "market"], units="play_units"),
+            "by_day": _grouped(equity, ["et_date"], units="play_units"),
+            "plays": _grid(method_plays, ["et_date", "league", "match", "market", "pick", "line", "odds", "votes",
+                                          "total_votes", "method", "stake_u", "result"], RECENT["method"]),
+        },
+        "second_half": {
+            "strategy": _rows(tables, "Second_Half_Strategy"),
+            "strategy_record": _grid(_rows(tables, "Second_Half_Strategy_Summary"),
+                                     ["scope", "tracked", "pending", "wins", "losses", "pushes", "win_pct", "units", "roi"]),
+            "all_tracked_by_league_market": _grouped(half_graded, ["league", "market"]),
+            "all_tracked_by_day": _grouped(half_graded, ["et_date"]),
+            "plays": _grid(half, ["et_date", "league", "match", "market", "pick", "line", "score_1h", "score_2h",
+                                  "result", "units", "recommended", "second_source"], RECENT["second_half"]),
+        },
+        "rules": {
+            "summary": _grid(_rows(tables, "Rule_Summary"),
+                             ["rule_id", "name", "how", "league", "market"] + summary_cols + ["pending", "target_n", "decision"]),
+            "plays": _grid(rule_plays, ["et_date", "rule_id", "league", "match", "market", "pick", "line", "status",
+                                        "result", "units"], RECENT["rules"]),
+        },
+        "experts": _grid(_rows(tables, "Leaderboard"), ["rank", "expert_name"] + summary_cols),
+        "consensus_by_share": _grid(_rows(tables, "Consensus"), ["league", "market", "bucket", "n", "wins", "losses",
+                                                                 "win_pct", "roi", "fade_win_pct", "fade_roi"]),
+        "trend_radar": _grid([r for r in _rows(tables, "Trend_Radar") if r.get("league") == "ALL"],
+                             ["market", "day_group", "method", "current_n", "current_wins", "current_losses",
+                              "current_roi", "prior_n", "prior_wins", "prior_losses", "prior_roi", "trend"]),
+        "pick_ratio": _grid([r for r in _rows(tables, "Pick_Ratio_Matrix")
+                             if r.get("league") == "ALL" and r.get("market") == "ALL" and (r.get("n") or 0) >= 3],
+                            ["ratio", "day_group", "method", "n", "wins", "losses", "win_pct", "roi"]),
+        "spread_flips": {
+            "record": _grid(_rows(tables, "Spread_Flip_Summary"), ["league"] + summary_cols + ["pending"]),
+            "open_now": _grid(with_time(_rows(tables, "Spread_Flips")),
+                              ["time_et", "league", "away_abbr", "home_abbr", "team", "open_line", "current_line"]),
+        },
+        "soccer": {
+            "upcoming_by_signal_rank": _grid(soccer_rows, ["time_et", "comp", "match", "rank", "home", "draw", "away",
+                                                           "total", "over", "under", "signals"]),
+            "second_half_record": _grid([r for r in _rows(tables, "Soccer_2H_Summary") if r.get("scope") == "all"],
+                                        ["market", "tracked", "pending", "wins", "losses", "pushes", "win_pct", "units"]),
+            "second_half_plays": _grid(soccer_half, ["et_date", "comp", "match", "market", "pick", "line", "price",
+                                                     "score_1h", "score_2h", "result", "units"],
+                                       RECENT["soccer_second_half"]),
+            "results_90_by_day": _grid(_rows(tables, "Soccer_Daily"), ["et_date", "games", "home_wins", "draws",
+                                                                       "away_wins", "overs", "unders"]),
+        },
+        "nfl_playoff": _grid(playoff, ["abbr", "conference", "record", "seed", "playoff_prob", "picture"]),
+        "owner_tickets": _grid(_rows(tables, "Owner_Tickets"), ["et_date", "ticket_label", "ticket_type", "leg_count",
+                                                               "wins", "losses", "pushes", "pending_legs"]),
+    }
+
+
+def _size(data: dict) -> int:
+    return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def fit(data: dict, max_bytes: int = MAX_BYTES) -> dict:
+    """Keep the digest under max_bytes: the row lists lose their oldest rows (they are newest first), the longest
+    list first; totals and summaries are never cut."""
+    def grid(path: str):
+        node = data
+        for key in path.split("."):
+            node = node.get(key) if isinstance(node, dict) else None
+        return node if isinstance(node, dict) and isinstance(node.get("rows"), list) else None
+
+    while _size(data) > max_bytes:
+        grids = [g for g in map(grid, _TRIM_ORDER) if g and len(g["rows"]) > 10]
+        if not grids:
+            break
+        longest = max(grids, key=lambda g: len(g["rows"]))
+        longest["rows"] = longest["rows"][: max(10, len(longest["rows"]) * 3 // 4)]
+        longest["truncated"] = True
+    return data
+
+
+def render(data: dict) -> str:
+    """The page to publish: the template with the digest packaged in its <script type="application/json">."""
+    template = resources.files("actions_tracker").joinpath("templates/ask.html").read_text("utf-8")
+    if template.count(PLACEHOLDER) != 1:
+        raise RuntimeError("templates/ask.html must contain the knowledge placeholder exactly once")
+    # inside a <script> the JSON stays JSON; every "<" is written as < so no tag can end the block
+    packed = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
+    return template.replace(PLACEHOLDER, packed)
+
+
+def build(tables: dict, now: str, out: Path) -> dict:
+    data = fit(knowledge(tables, now))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(render(data), encoding="utf-8")
+    return {"bytes": _size(data), "as_of": data["about"]["data_as_of_et"], "path": str(out)}
