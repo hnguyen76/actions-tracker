@@ -2182,14 +2182,75 @@ const DATA = /*__DATA__*/null;
     const list = (signalMap.get(`${r.game_id}|${r.market}|${r.bet_side}`) || []).slice().sort((a, b) => a.order - b.order);
     const teamRanking = teamRankingSignalText(T("Team_Rankings").filter((row) => Number(row.game_id) === Number(r.game_id)));
     if (!list.length && !teamRanking) return el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
-    const rows = list.map((x) => {
+    const quotes = {};
+    const rows = [];
+    let quoteIndex;
+    for (const x of list) {
+      const kind = x.signal_kind || "";
+      if (["spread", "total", "ml"].includes(r.market) && (kind === "public_split" || kind.endsWith("_public"))) {
+        const args = signalArgs(x.signal_args);
+        const source = kind === "public_split" ? args?.split_source : kind.slice(0, -7);
+        if (source && (splitSources.has(source) || args?.source_label) && args?.sides?.length === 2
+          && args.sides.every(side => typeof side?.label === "string" && side.label)) {
+          quoteIndex ??= rows.length;
+          quotes[source] = args;
+          continue;
+        }
+      }
       const comparison = x.signal_kind === "player_rankings" ? playerComparison(x, r) : null;
-      return comparison ? el("li", { class: "sig info player-comparison" }, comparison)
+      rows.push(comparison ? el("li", { class: "sig info player-comparison" }, comparison)
         : el("li", { class: "sig " + ({ "🟢": "good", "🔴": "bad" }[x.tone] || "info") + (x.highlight ? " key-player" : "") },
-          el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) }));
-    });
+          el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) })));
+    }
+    if (quoteIndex != null) {
+      const comparison = crowdDetails([{ ...r, splits: quotes }], `signal:${r.game_id}:${r.market}`);
+      rows.splice(quoteIndex, 0, el("li", { class: "sig info sig-crowd" }, comparison));
+    }
     if (teamRanking) rows.push(el("li", { class: "sig info" }, el("span", { class: "sig-dot", text: "⚪" }), el("span", { text: teamRanking })));
     return el("ul", { class: "signals" }, ...rows);
+  }
+
+  let crowdScript;
+  const crowdSelections = new Map();
+  function loadCrowdChart() {
+    if (!crowdScript) {
+      crowdScript = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "crowd-splits.js?v=__STATIC_V__";
+        script.onload = () => resolve(window.CrowdSplits);
+        script.onerror = () => { script.remove(); reject(new Error("crowd-splits.js")); };
+        document.head.append(script);
+      }).catch(error => { crowdScript = null; throw error; });
+    }
+    return crowdScript;
+  }
+  function crowdDetails(markets, key) {
+    const panel = el("div", {});
+    const details = el("details", { class: "crowd-details" }, el("summary", { text: "Tỷ lệ công chúng" }), panel);
+    const selection = crowdSelections.get(key) || {};
+    details.open = Boolean(selection.open);
+    let drawn = false;
+    details.addEventListener("toggle", async () => {
+      if (!details.isConnected) return;
+      selection.open = details.open;
+      crowdSelections.set(key, selection);
+      if (!details.open || drawn) return;
+      panel.setAttribute("aria-busy", "true");
+      try {
+        const chart = await loadCrowdChart();
+        if (details.open && details.isConnected) {
+          chart.render(panel, markets, { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources, selection });
+          drawn = true;
+        }
+      } catch {
+        panel.replaceChildren(...markets.flatMap(row => Object.entries(row.splits).map(([source, quote]) =>
+          el("p", { class: "note", text: tr(MARKET_LABEL[row.market]) + " · " +
+            signalText({ signal_kind: splitSources.has(source) ? source + "_public" : "public_split", signal_args: quote }) }))));
+      } finally {
+        panel.removeAttribute("aria-busy");
+      }
+    });
+    return details;
   }
 
   // game-time weather and a rough read of what it means for the side the user bets
@@ -2726,7 +2787,6 @@ const DATA = /*__DATA__*/null;
     if (host.hidden) { host.replaceChildren(); return; }
 
     featuredExpiry = setTimeout(() => { host.hidden = true; }, Date.parse(game.start_time) - now);
-    const opened = host.querySelector("details")?.open || false;
     const content = [el("h3", { text: `NFL Primetime · ${game.away_name} @ ${game.home_name}` })];
     const header = el("p", { class: "note" }, splitTime(game.start_time));
     if (/^\d+$/.test(String(game.espn_event_id || ""))) {
@@ -2734,8 +2794,9 @@ const DATA = /*__DATA__*/null;
         target: "_blank", rel: "noopener", text: tr("Tỷ số trên ESPN") }));
     }
     content.push(header);
-    const splits = [];
     for (const row of markets) {
+      // Moneyline is available in the crowd comparison only.
+      if (row.market === "ml") continue;
       const decision = decisions.find((r) => r.game_id === row.game_id && r.market === row.market
         && ["mine", "bet"].includes(r.action) && r.stake_u > 0);
       const status = decision ? tr("Đặt") + " " + decision.pick + " · " + num(decision.stake_u, 1) + "u"
@@ -2748,14 +2809,10 @@ const DATA = /*__DATA__*/null;
       const experts = T("Upcoming").find((r) => r.game_id === row.game_id && r.market === row.market);
       if (experts) section.append(el("p", { class: "note", text: `Expert · ${sideName(experts)} · ${experts.votes}/${experts.total_votes}` }));
       content.push(section);
-      for (const [source, quote] of Object.entries(row.splits || {})) {
-        splits.push(el("p", { class: "note", text: tr(MARKET_LABEL[row.market]) + " · " +
-          signalText({ signal_kind: splitSources.has(source) ? source + "_public" : "public_split", signal_args: quote }) }));
-      }
     }
-    if (splits.length) {
-      const details = el("details", { class: "prime-market" }, el("summary", { text: tr("Tỷ lệ công chúng") }), ...splits);
-      details.open = opened;
+    if (markets.some(row => Object.keys(row.splits || {}).length)) {
+      const details = crowdDetails(markets, "featured:" + game.game_id);
+      details.classList.add("prime-market");
       content.push(details);
     }
     host.replaceChildren(...content);
