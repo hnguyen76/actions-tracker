@@ -41,14 +41,16 @@ class _NavParser(HTMLParser):
             self.bottom_text.append(data.strip())
 
 
-def test_mobile_nav_exposes_every_tab_as_an_icon():
+def test_mobile_nav_is_five_sections_that_cover_every_page():
+    """Redesign (Dec 2026): the phone bar holds five sections, an icon and one word each; every page of the site
+    belongs to exactly one section (index.html NAV_GROUPS), whose pages show as chips."""
+    import re
+    source = TEMPLATE.read_text(encoding="utf-8")
     parser = _NavParser()
-    parser.feed(TEMPLATE.read_text(encoding="utf-8"))
-
-    targets = [button["data-go"] for button in parser.bottom]
-    assert targets[:6] == ["upcoming", "second-half", "past", "playoff", "traffic", "soccer"]
-    assert "more" not in targets
-    assert set(targets) == {tab["data-tab"] for tab in parser.tabs}
-    assert all(button.get("aria-label") == button.get("title") for button in parser.bottom)
-    assert all(button.get("aria-label") for button in parser.bottom)
-    assert parser.bottom_text == []
+    parser.feed(source)
+    assert [button["data-group"] for button in parser.bottom] == ["today", "2h", "results", "research", "soccer"]
+    assert parser.bottom_text == ["Hôm nay", "2H", "Kết quả", "Phân tích", "Đá banh"]
+    groups = re.findall(r'\{ id: "([\w-]+)", label: "[^"]+",\s*tabs: \[([^\]]+)\] \}', source)
+    assert [g for g, _ in groups] == ["today", "2h", "results", "research", "soccer"]
+    grouped = [tab for _, tabs in groups for tab in re.findall(r'"([\w-]+)"', tabs)]
+    assert sorted(grouped) == sorted(tab["data-tab"] for tab in parser.tabs) and len(grouped) == len(set(grouped))
