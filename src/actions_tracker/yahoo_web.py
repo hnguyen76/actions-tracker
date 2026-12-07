@@ -5,13 +5,14 @@ import logging
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 
 import requests
 
 from actions_tracker.media_ats import _team_code
+from actions_tracker.public_boards import upcoming_nfl_games
 from actions_tracker.yahoo_splits import store_yahoo_splits
 
 BOARD_URL = "https://sports.yahoo.com/nfl/odds/"
@@ -175,17 +176,9 @@ def collect_yahoo_splits(conn, data_dir: Path, now: str, *, get_text=None, clock
     fetch = get_text or _get
     clock = clock or _clock
     tracked = {}
-    live_table = conn.execute("SELECT 1 FROM sqlite_master WHERE name='live_scores'").fetchone()
-    live_filter = ("AND NOT EXISTS (SELECT 1 FROM live_scores l WHERE l.game_id=g.id "
-                   "AND l.state IN ('in','live','post','final'))") if live_table else ""
-    for row in conn.execute(f"""SELECT id, away_abbr, home_abbr, start_time FROM games g WHERE league='nfl'
-                              AND (status IS NULL OR status IN ('pre','scheduled')) AND start_time>=?
-                              {live_filter}""", (current.date().isoformat(),)):
-        game = dict(row)
-        start = _utc(game["start_time"])
-        if current < start <= current + timedelta(days=8):
-            key = (_team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"), start)
-            tracked[key] = None if key in tracked else game
+    for game in upcoming_nfl_games(conn, current):
+        key = (_team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"), _utc(game["start_time"]))
+        tracked[key] = None if key in tracked else game
     if not tracked:
         return 0
     pages = set()

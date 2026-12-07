@@ -436,6 +436,16 @@ def _trend_radar_signal(play, radar: pd.DataFrame | None) -> tuple[str, str, str
                    as_of=str(r.get("as_of")) if r.get("as_of") else None, verdict=verdict_code)
 
 
+def _public_board_text(quote):
+    metrics = (("picks_pct", "lượt chọn"),) if quote["sample_type"] == "community" else (
+        ("tickets_pct", "vé"), ("money_pct", "tiền"))
+    sides = []
+    for side in quote["sides"]:
+        parts = [f"{side[key]:g}% {label}" for key, label in metrics if side.get(key) is not None]
+        sides.append(" · ".join([side["label"], *parts]))
+    return quote["source_label"] + " · " + " | ".join(sides)
+
+
 def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame, opening: pd.DataFrame,
             context: pd.DataFrame, public: pd.DataFrame, expert_sides: pd.DataFrame,
             forecast: pd.DataFrame, method_plays: pd.DataFrame | None = None,
@@ -444,7 +454,8 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             consensus_history: pd.DataFrame | None = None,
             trend_radar_history: pd.DataFrame | None = None,
             pick_totals: dict | None = None, player_rankings: dict | None = None,
-            draftkings: dict | None = None, fliff: dict | None = None, yahoo: dict | None = None) -> pd.DataFrame:
+            draftkings: dict | None = None, fliff: dict | None = None, yahoo: dict | None = None,
+            public_boards: dict | None = None) -> pd.DataFrame:
     if decisions is None or decisions.empty:
         return pd.DataFrame(columns=SIGNAL_COLS)
     g_by = {int(r.id): r for r in games.itertuples()} if len(games) else {}
@@ -482,6 +493,10 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
                     details = " | ".join(f"{s['label']} · vé {s['tickets_pct']:g}% · tiền {s['money_pct']:g}%"
                                          for s in quote["sides"])
                     out.append(_signal("⚪", f"{source} · {details}", kind, **quote))
+            for source_quotes in (public_boards or {}).values():
+                quote = source_quotes.get((gid, market))
+                if quote:
+                    out.append(_signal("⚪", _public_board_text(quote), "public_split", **quote))
         coins = (fliff or {}).get((gid, market))
         if issued and coins:
             details = " | ".join(f"{s['label']} · lượt chọn {s['picks_pct']}% · Fliff Coins {s['coins_pct']}%"

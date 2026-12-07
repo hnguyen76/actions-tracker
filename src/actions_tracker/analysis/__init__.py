@@ -32,6 +32,7 @@ from actions_tracker.analysis.draftkings import draftkings_history, latest_marke
 from actions_tracker.analysis.fliff import fliff_history, latest_fliff_splits
 from actions_tracker.analysis.featured import featured_markets
 from actions_tracker.yahoo_splits import yahoo_history
+from actions_tracker.public_split_store import public_split_history
 from actions_tracker.analysis.research import research_journal
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
 from actions_tracker.analysis.owner_bets import owner_bets, owner_tickets
@@ -48,7 +49,8 @@ from actions_tracker.playoffs import load_playoff_tables, pregame_playoff_table
 
 
 def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = None,
-                 *, draftkings_as_of: str | None = None, yahoo_as_of: str | None = None) -> dict[str, pd.DataFrame]:
+                 *, draftkings_as_of: str | None = None, yahoo_as_of: str | None = None,
+                 boards_as_of: str | None = None) -> dict[str, pd.DataFrame]:
     picks = load_graded_picks(conn)
     eligible = pregame_picks(picks)
     late = len(picks) - len(eligible)
@@ -176,17 +178,22 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     yahoo_rows = yahoo_history(history_dir.parent, yahoo_as_of or now) if history_dir is not None else []
     split_sources = {"draftkings": latest_market_splits(dk_history), "fliff": latest_fliff_splits(fliff_rows),
                      "yahoo": latest_market_splits(yahoo_rows)}
-    featured = featured_markets(tables["Live_Games"], now, split_sources)
+    board_rows = public_split_history(history_dir.parent, boards_as_of or now) if history_dir is not None else []
+    grouped = {}
+    for row in board_rows:
+        grouped.setdefault(row["split_source"], []).append(row)
+    extra_boards = {source: latest_market_splits(rows) for source, rows in grouped.items()}
+    featured = featured_markets(tables["Live_Games"], now, {**split_sources, **extra_boards})
     if not featured.empty:
         tables["Featured_Markets"] = featured
     tables["Signals"] = signals(signal_inputs, games, current, opening, ctx, public,
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
                                 tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now), player_ranks,
-                                **split_sources)
+                                **split_sources, public_boards=extra_boards)
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
-    split_history = dk_history + fliff_rows + yahoo_rows
+    split_history = dk_history + fliff_rows + yahoo_rows + board_rows
     if split_history:
         tables["Research_Journal"] = pd.concat([tables["Research_Journal"], pd.DataFrame(split_history)],
                                                ignore_index=True, sort=False)

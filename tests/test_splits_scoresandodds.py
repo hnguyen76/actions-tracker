@@ -1,0 +1,63 @@
+from actions_tracker.splits_scoresandodds import BOARD, fetch_splits
+
+GAME = dict(id=291021, start_time="2026-12-08T01:15:00Z", away_abbr="DAL", home_abbr="SEA")
+NOW = "2026-12-07T23:30:00Z"
+
+
+def _card(market="spread", labels=("DAL (+6)", "SEA (-6)"), bets=(64, 36), money=(60, 40)):
+    def bar(pair):
+        cells = "".join(f'<span class="percentage-{col}" style="width:{v}%">{str(v) + "%" if v >= 5 else ""}</span>'
+                        for col, v in zip("ab", pair))
+        return f'<span class="trend-graph-percentage">{cells}</span>'
+
+    return f"""<div class="trend-card consensus consensus-table-{market}--0">
+      <div class="event-header"><img src="/teamlogos/nfl/100/dal.png">
+        <span data-role="localtime" data-value="{GAME["start_time"]}"></span><img src="/teamlogos/nfl/100/sea.png"></div>
+      <span class="trend-graph-chart">
+        <span class="trend-graph-sides"><strong>{labels[0]}</strong><span>% of Bets</span><strong>{labels[1]}</strong></span>
+        {bar(bets)}{bar(money)}<span class="trend-graph-sides center">% of Money</span>
+      </span><div class="best-odds">+9.5 -105</div></div>"""
+
+
+def _scan(html, games=None, now=NOW):
+    def get(url):
+        assert url == BOARD
+        return html
+    return fetch_splits([GAME] if games is None else games, now, get_text=get)
+
+
+def test_market_quote_keeps_consensus_line_and_does_not_copy_best_odds():
+    html = _card() + _card("moneyline", ("DAL", "SEA"), (4, 96), (20, 80)) + _card("total", ("Over (o51.5)", "Under (u51.5)"))
+    rows = _scan(html)
+    assert len(rows) == 6
+    assert [(r["market"], r["side"], r["line"]) for r in rows] == [
+        ("spread", "away", 6), ("spread", "home", -6), ("ml", "away", None), ("ml", "home", None),
+        ("total", "over", 51.5), ("total", "under", 51.5),
+    ]
+    assert (rows[0]["tickets_pct"], rows[0]["money_pct"]) == (64, 60)
+    assert rows[2]["tickets_pct"] == 4
+    assert all(r["source"] == "scoresandodds" and r["game_id"] == GAME["id"] and r.get("odds") is None for r in rows)
+
+
+def test_ignore_unmatched_ambiguous_and_started_games():
+    html = _card()
+    assert _scan(html, now=GAME["start_time"]) == []
+    assert _scan(html, [dict(GAME, start_time="2026-12-08T02:15:00Z")]) == []
+    assert _scan(html, [dict(GAME, away_abbr="SEA", home_abbr="DAL")]) == []
+    assert _scan(html, [GAME, dict(GAME, id=1)]) == []
+
+
+def test_malformed_data_never_becomes_a_quote():
+    html = _card()
+    for broken in (
+        html.replace("% of Money", "% of picks"),
+        html.replace('width:64%', 'width:40%'),
+        html.replace('width:36%', 'width:35%').replace('>36%<', '>35%<'),
+        _card(labels=("SEA (+6)", "DAL (-6)")),
+        _card(labels=("DAL (+6)", "SEA (-6.5)")),
+        _card("total", ("Under (o51)", "Over (u51)")),
+        _card("total", ("Over (o51)", "Over (o51)")),
+        html + _card(labels=("DAL (+5)", "SEA (-5)")),
+    ):
+        assert _scan(broken) == []
+    assert len(_scan(html + html)) == 2

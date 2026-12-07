@@ -47,14 +47,22 @@ def latest_market_splits(rows: list[dict]) -> dict:
         if key not in latest or stamp > latest[key]["source_updated_at"]:
             latest[key] = {"market": row["market"], "source_updated_at": stamp,
                            "captured_at": row.get("last_captured_at") or row.get("captured_at"), "sides": {}}
-            for field in ("bets_captured_at", "money_captured_at", "provider", "time_basis"):
+            for field in ("bets_captured_at", "money_captured_at", "provider", "time_basis", "split_source", "source_label",
+                          "source_url", "source_type", "sample_type", "published_at"):
                 if row.get(field):
                     latest[key][field] = row[field]
+            if row.get("last_published_at"):
+                latest[key]["published_at"] = row["last_published_at"]
         if stamp == latest[key]["source_updated_at"]:
             side = row["side"]
             label = row.get(f"{side}_abbr") or side.title()
             latest[key]["sides"][side] = {"label": label, "line": row["line"],
                                           "tickets_pct": row["tickets_pct"], "money_pct": row["money_pct"]}
+            for flag in ("tickets_derived", "money_derived"):
+                if row.get(flag):
+                    latest[key]["sides"][side][flag] = True
+            if row.get("sample_type") == "community":
+                latest[key]["sides"][side].update(picks_pct=row["picks_pct"], pick_count=row.get("pick_count"))
     result = {}
     for key, quote in latest.items():
         pair = ("over", "under") if key[1] == "total" else ("away", "home")

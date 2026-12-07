@@ -92,6 +92,16 @@ Tạo lại shortcut: `powershell -ExecutionPolicy Bypass -File scripts/install_
 
 Mỗi lượt `update` đọc bảng NFL của DraftKings và mục **Odds → Public Bet %** trên trang Yahoo Sports của những trận sắp đấu đang theo dõi. Cả hai nguồn hiển thị riêng tỷ lệ vé và tỷ lệ tiền theo spread, total và moneyline. Yahoo ghi nguồn Action Network cho các thị trường đã xác minh. Tab Research lưu lịch sử từng nguồn và thời điểm thu thập. Kèo đã được chọn hiển thị tỷ lệ mới nhất của đúng thị trường.
 
+Lượt quét NFL cũng kiểm tra các nguồn sau. Mở **Research** để xem lịch sử, thời điểm và liên kết của từng nguồn. Tỷ lệ của các nguồn có thể dựa trên những nhóm người khác nhau hoặc chồng lấp.
+
+| Nguồn | Dữ liệu S21 lưu |
+|---|---|
+| [Covers](https://contests.covers.com/consensus/topconsensus/nfl/overall) | % và số lượt chọn của tất cả người chơi King of Covers cho spread và total. Lượt chọn cộng dồn qua các lần đổi line. |
+| [VSiN – Circa Sports](https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card) | % vé và % tiền ở những trận Circa hiển thị trong bảng miễn phí. |
+| [ScoresAndOdds](https://www.scoresandodds.com/nfl/consensus-picks) | % vé và % tiền từ các sportsbook trong mẫu của trang. |
+| [WagerTalk](https://www.wagertalk.com/odds) | % vé và % tiền của total có nhãn Over/Under. Dấu * là tỷ lệ tính từ phía đối diện. Trang không nêu sportsbook cung cấp mẫu. |
+| [Sports Betting Dime](https://www.sportsbettingdime.com/nfl/public-betting-trends/) | Các bài phân tích được liên kết trên bảng NFL và có bảng số liệu trước trận. Giờ cập nhật của bài được lưu riêng với giờ điện thoại đọc bài. |
+
 #### Fliff Summary
 
 Trong Fliff, mở trận NFL → **Summary** và chụp từng thẻ **Moneyline**, **Point Spread** hoặc **Total Score** trước giờ đấu. Giữ nguyên tiêu đề hai đội và hai hàng **% of Picks**, **% of Coins**. Tỷ lệ Coins tính theo đồng chơi của Fliff.

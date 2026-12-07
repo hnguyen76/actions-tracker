@@ -305,3 +305,33 @@ test('Yahoo signals preserve Yahoo prices and both observation times in the scre
   assert.match(web, /44\.37%.*55\.63%.*Recorded .*18:24.*ET/);
   assert.doesNotMatch(web, /ET assumed|money recorded|Coins|DraftKings/);
 });
+
+test('additional sources preserve missing values, article publication time, and source attribution', () => {
+  const {render, i18n} = publicSplitRenderer();
+  const quote = {market:'spread', source_label:'Example board', provider:'Example sportsbook', source_type:'article',
+    published_at:'2026-12-07T17:00:00Z', captured_at:'2026-12-07T23:00:00Z',
+    sides:[{label:'DAL',line:6.5,tickets_pct:0}, {label:'SEA',line:-6.5,tickets_pct:100}]};
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const output = render({signal_kind:'public_split', signal_args:quote});
+    assert.match(output, /Example board.*Example sportsbook.*DAL.*0%.*SEA.*100%.*12:00.*18:00/, locale);
+    assert.ok(output.includes(i18n.text('Chưa công bố')), locale);
+    assert.ok(output.includes(i18n.text('Số liệu trong bài viết')), locale);
+    assert.doesNotMatch(output, /undefined|NaN|\{\w+\}/, locale);
+  }
+});
+
+test('Covers sample remains member picks across all locales', () => {
+  const {render, i18n} = publicSplitRenderer();
+  const args = {source_label:'Covers', sample_type:'community', market:'spread',
+    captured_at:'2026-12-07T23:00:00Z', sides:[
+      {label:'DAL',line:6,picks_pct:64,pick_count:256}, {label:'SEA',line:-6,picks_pct:36,pick_count:144},
+    ]};
+  for (const locale of i18n.LOCALES) {
+    i18n.setLocale(locale);
+    const output = render({signal_kind:'public_split', signal_args:args});
+    assert.ok(output.includes(i18n.text('% lượt chọn của thành viên')), locale);
+    assert.match(output, /Covers.*DAL \+6 64% \(256\).*SEA -6 36% \(144\).*18:00/, locale);
+    assert.doesNotMatch(output, /money|handle|vé |tiền |Coins|undefined|NaN|\{\w+\}/i, locale);
+  }
+});

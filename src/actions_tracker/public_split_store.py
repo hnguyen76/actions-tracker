@@ -1,0 +1,177 @@
+"""Private pregame NFL splits published by additional books and public betting boards."""
+
+import json
+import logging
+import math
+import re
+import sqlite3
+from collections import defaultdict
+from contextlib import closing
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+from actions_tracker.config import TZ
+
+_SIDES = {"ml": ("away", "home"), "spread": ("away", "home"), "total": ("over", "under")}
+_METRICS = ("tickets_pct", "money_pct")
+_SCHEMA = """CREATE TABLE IF NOT EXISTS snapshots (
+    split_source TEXT NOT NULL, game_id INTEGER NOT NULL, market TEXT NOT NULL,
+    captured_at TEXT NOT NULL, last_captured_at TEXT NOT NULL, published_at TEXT, last_published_at TEXT,
+    away_abbr TEXT NOT NULL, home_abbr TEXT NOT NULL, start_time TEXT NOT NULL,
+    source_label TEXT, provider TEXT NOT NULL, source_url TEXT NOT NULL, sample_type TEXT NOT NULL,
+    source_type TEXT NOT NULL, quotes TEXT NOT NULL,
+    PRIMARY KEY (split_source,game_id,market,captured_at))"""
+
+
+def timestamp(value: str) -> str:
+    instant = datetime.fromisoformat(value)
+    if instant.utcoffset() is None:
+        raise ValueError("timestamp must include timezone")
+    return instant.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def market_pair(market, rows, *, allow_partial=False, community=False):
+    """Return two coherent, complementary sides. A source may omit an entire metric or line."""
+    pair = _SIDES.get(market)
+    by_side = {r.get("side"): r for r in rows}
+    if not pair or len(rows) != 2 or set(by_side) != set(pair):
+        return None
+    fields = ("side", "line", "odds", *_METRICS)
+    if community:
+        fields += ("picks_pct", "pick_count")
+    if any("tickets_derived" in r or "money_derived" in r for r in rows):
+        fields += ("tickets_derived", "money_derived")
+    quotes = [{k: by_side[s].get(k) for k in fields} for s in pair]
+    if community:
+        if any(q[k] is not None for q in quotes for k in _METRICS):
+            return None
+        counts = [q["pick_count"] for q in quotes]
+        if counts != [None, None] and any(type(n) is not int or n < 0 for n in counts):
+            return None
+    populated = 0
+    for metric in (("picks_pct",) if community else _METRICS):
+        values = [q[metric] for q in quotes]
+        if allow_partial and values == [None, None]:
+            continue
+        if any(type(v) not in (int, float) or not 0 <= v <= 100 for v in values):
+            return None
+        if not math.isclose(sum(values), 100, abs_tol=0.1):
+            return None
+        populated += 1
+    if not populated:
+        return None
+    for q in quotes:
+        price = q["odds"]
+        if price is not None and (type(price) is not int or abs(price) < 100):
+            return None
+    lines = [q["line"] for q in quotes]
+    if market == "ml" or (allow_partial and lines == [None, None]):
+        return quotes if lines == [None, None] else None
+    if any(type(n) not in (int, float) or not math.isfinite(n) for n in lines):
+        return None
+    a, b = lines
+    if (market == "spread" and a != -b) or (market == "total" and (a != b or a <= 0)):
+        return None
+    return quotes
+
+
+def _path(data_dir):
+    return data_dir / "private" / "public_splits.sqlite3"
+
+
+def _observations(games, rows, captured):
+    fixtures = {g['id']: g for g in games}
+    groups = defaultdict(list)
+    for row in rows:
+        source = row.get('source')
+        if isinstance(source, str) and re.fullmatch(r'[a-z][a-z0-9_]*', source) and row.get('game_id') in fixtures:
+            groups[(source, row['game_id'], row.get('market'))].append(row)
+    for key, group in groups.items():
+        source, game_id, market = key
+        game = fixtures[game_id]
+        # Accept one source observation per game/market; never join sides across articles or dates.
+        meta = {(r.get('source_label'), r.get('provider'), r.get('source_url'), r.get('source_updated_at'),
+                 r.get('sample_type', 'sportsbook'), r.get('source_type', 'board')) for r in group}
+        if len(meta) != 1:
+            continue
+        label, provider, url, published, sample, source_type = meta.pop()
+        if (sample == 'community') != (source == 'covers') or (source_type == 'article' and not published):
+            continue
+        if not provider or not isinstance(url, str) or not url.startswith('https://'):
+            continue
+        try:
+            start = timestamp(game['start_time'])
+            published = timestamp(published) if published is not None else None
+        except (ValueError, TypeError, KeyError):
+            continue
+        if start <= captured or (published is not None and published > captured):
+            continue
+        quotes = market_pair(market, group, allow_partial=True, community=sample == 'community')
+        if quotes:
+            yield key, game, start, published, (label, provider, url, sample, source_type), quotes
+
+
+def store_public_splits(data_dir, games, rows, captured_at: str) -> int:
+    """Atomically store complete observations available by fetch completion and before kickoff."""
+    captured = timestamp(captured_at)
+    observations = list(_observations(games, rows, captured))
+    if not observations:
+        return 0
+    path = _path(data_dir)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    changed = 0
+    with closing(sqlite3.connect(path)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN IMMEDIATE')
+        db.execute(_SCHEMA)
+        for key, game, start, published, attribution, quotes in observations:
+            last = db.execute('''SELECT * FROM snapshots WHERE split_source=? AND game_id=? AND market=?
+                                 ORDER BY captured_at DESC LIMIT 1''', key).fetchone()
+            if last and captured <= last['last_captured_at']:
+                continue
+            if last and published and last['last_published_at'] and published < last['last_published_at']:
+                continue
+            fields = ('source_label', 'provider', 'source_url', 'sample_type', 'source_type')
+            same_source = last and tuple(last[k] for k in fields) == attribution
+            same_fixture = last and (last['away_abbr'], last['home_abbr'], last['start_time']) == (
+                game['away_abbr'], game['home_abbr'], start)
+            if same_source and same_fixture and json.loads(last['quotes']) == quotes and bool(last['published_at']) == bool(published):
+                db.execute('''UPDATE snapshots SET last_captured_at=?,last_published_at=?
+                              WHERE split_source=? AND game_id=? AND market=? AND captured_at=?''',
+                           (captured, published, *key, last['captured_at']))
+                continue
+            # Same dated article replayed with a conflicting value is ambiguous until a new release.
+            if published and last and published == last['last_published_at']:
+                continue
+            db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (*key, captured, captured, published, published, game['away_abbr'], game['home_abbr'],
+                        start, *attribution, json.dumps(quotes, separators=(',', ':'))))
+            changed += 1
+    return changed
+
+
+def public_split_history(data_dir, as_of: str) -> list[dict]:
+    path = _path(data_dir)
+    if not path.is_file():
+        return []
+    cutoff = timestamp(as_of)
+    records = []
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+            db.row_factory = sqlite3.Row
+            for record in db.execute('SELECT * FROM snapshots WHERE captured_at<=? ORDER BY captured_at', (cutoff,)):
+                r = dict(record)
+                quotes = json.loads(r.pop('quotes'))
+                if r['last_captured_at'] > cutoff:
+                    r['last_captured_at'], r['last_published_at'] = r['captured_at'], r['published_at']
+                r.update(kind='public_split', league='nfl', match=f"{r['away_abbr']}@{r['home_abbr']}",
+                         et_date=datetime.fromisoformat(r['start_time']).astimezone(ZoneInfo(TZ)).date().isoformat(),
+                         time_basis='source_published' if r['published_at'] else 'observed_utc',
+                         source_updated_at=r['published_at'] or r['captured_at'],
+                         last_source_updated_at=r['last_published_at'] or r['last_captured_at'])
+                for quote in quotes:
+                    entry = f"{r['split_source']}-{r['game_id']}-{r['market']}-{quote['side']}-{r['captured_at']}"
+                    records.append(dict(r, **quote, entry_id=entry))
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+        logging.getLogger(__name__).warning('Chưa đọc được lịch sử tỷ lệ công chúng NFL (%s).', type(exc).__name__)
+    return records
