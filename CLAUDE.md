@@ -24,6 +24,9 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   account (`sample` capability). No API key, no server, and no data in the link (only a plain `#name` survives).
   It knows what was packaged when it was built. To refresh: `python -m actions_tracker ask --db data/actions.db
   --out <scratchpad>/hoi-actions.html`, then publish that file with the Artifact tool and `url` (omit `capabilities`).
+  The page runs "Pick tối nay" by itself (once per data refresh) from the `tonight` section: expert board, signals,
+  line movement, DraftKings / Yahoo / Fliff splits and the owner's research notes. A play that comes only from that
+  reading is labelled THEO DÕI (tracked, no money); only the method's own decisions carry a stake.
 
 ## Hard rules
 - Never fetch actionnetwork.com from a cloud machine and never work around its bot block (no internal/app

@@ -41,6 +41,27 @@ h1 { font-family: var(--display); font-size: clamp(1.55rem, 5vw, 2rem); line-hei
 .stat b { font-family: var(--display); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .stat small { color: var(--ink-2); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .stat .pos { color: var(--win); } .stat .neg { color: var(--loss); }
+/* Pick tối nay: the play(s) first, the explanation under them */
+.tonight { background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 16px;
+  padding: .85rem .95rem; display: grid; gap: .65rem; min-width: 0; }
+.tonight-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.tonight-head h2 { font-family: var(--display); font-size: 1.1rem; margin: 0; }
+.tonight-head small { color: var(--muted); font-size: .78rem; }
+.rerun { flex: none; min-height: 0; padding: .3rem .75rem; font-size: .82rem; border-radius: 999px; white-space: nowrap; }
+.picks { display: grid; gap: .45rem; }
+.pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .6rem; align-items: center; padding: .6rem .75rem;
+  border-radius: 12px; background: var(--raised); border-left: 4px solid var(--warn); }
+.pick.staked { border-left-color: var(--win); }
+.pick .game { color: var(--muted); font-size: .74rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.pick .side { font-family: var(--display); font-size: 1.3rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pick .tag { grid-row: 1 / span 2; grid-column: 2; font-size: .72rem; font-weight: 700; letter-spacing: .04em; color: var(--warn);
+  border: 1px solid currentColor; border-radius: 999px; padding: .2rem .6rem; white-space: nowrap; }
+.pick.staked .tag { color: var(--win); }
+.pick .conf { grid-column: 1 / -1; color: var(--ink-2); font-size: .8rem; }
+.nopick { color: var(--ink-2); font-weight: 600; }
+.why { border-top: 1px solid var(--line); padding-top: .6rem; min-width: 0; overflow-wrap: anywhere; }
+.why p { margin: 0 0 .5rem; } .why p:last-child { margin-bottom: 0; }
+.why ul { margin: 0 0 .5rem; padding-left: 1.2rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .45rem; }
 .chip { font: inherit; font-size: .9rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line);
   border-radius: 999px; padding: .42rem .85rem; cursor: pointer; text-align: left; }
@@ -66,7 +87,7 @@ h1 { font-family: var(--display); font-size: clamp(1.55rem, 5vw, 2rem); line-hei
 .composer { position: sticky; bottom: 0; background: linear-gradient(to bottom, transparent, var(--page) 22%); display: grid; gap: .4rem;
   padding-top: .9rem; padding-bottom: calc(.8rem + env(safe-area-inset-bottom, 0px)); }
 .row { display: flex; gap: .5rem; align-items: flex-end; }
-textarea { flex: 1 1 auto; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+textarea { box-sizing: border-box; flex: 1 1 auto; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
   border-radius: 14px; padding: .65rem .8rem; resize: none; height: 2.9rem; min-height: 2.9rem; max-height: 9rem; }
 textarea::placeholder { color: var(--muted); }
 .primary, .secondary { font: inherit; font-weight: 700; border-radius: 14px; padding: .65rem 1rem; cursor: pointer; min-height: 2.9rem; }
@@ -95,6 +116,15 @@ textarea::placeholder { color: var(--muted); }
   </header>
 
   <div class="stats" id="stats" aria-label="Số liệu chính"></div>
+
+  <section class="tonight" id="tonight" aria-live="polite" hidden>
+    <div class="tonight-head">
+      <div><h2>Pick tối nay</h2><small id="tonight-games"></small></div>
+      <button class="secondary rerun" id="rerun" type="button" hidden>Chạy lại</button>
+    </div>
+    <div class="picks" id="picks"></div>
+    <div class="why" id="why"></div>
+  </section>
 
   <div class="chips" id="chips" aria-label="Câu hỏi gợi ý">
     <button class="chip" type="button">Hôm nay đánh gì?</button>
@@ -141,6 +171,20 @@ Rules:
 - Prefer totals already in the data (method.overall, method.by_day, second_half.strategy_record, rules.summary) over adding rows yourself. If you add rows, say how many you counted.
 - If the data does not hold the answer (an older game, a player prop, a game that is not listed), say so plainly and name the dashboard section that has it. Never guess or invent a number.
 - When the question is about today, live games or anything that may have changed, end with the data time (about.data_as_of_et).
+DATA (JSON):
+${KNOWLEDGE}`;
+
+const PICK_TASK = `You are the owner's research assistant for his betting tracker "Actions Expert Tracker". Task: "Pick tối nay". Read the research data for tonight's games and give the play or plays it supports best.
+Use ONLY the JSON below (a snapshot taken at about.data_as_of_et, US/Eastern). Tonight's material is in "tonight": games, decisions (the owner's method and rules), expert_board (expert votes per side), signals, line_movement (open to now), public_splits (tickets % and money % per source and side; several readings of one source show how it moved), news, research_model (how the owner reads a game) and research_notes. Tables are {cols, rows}.
+How to decide:
+- Follow tonight.research_model. For each game weigh money % against tickets % per source, line movement against the popular side, expert count and units, and what signals and news say.
+- Choose at most 2 plays. Each is a spread, total or moneyline of one of tonight.games, with the current line from the data. Prefer games that have public_splits. If the reading is thin, or the sources contradict each other, choose none.
+- A play that tonight.decisions lists with action "mine" or "bet" comes first with its stake: status "ĐẶT <stake>u". Every play that comes only from the research reading has status "THEO DÕI": it is tracked, it is not a real-money recommendation, and you must not word it as one.
+Output exactly this shape, with nothing before it:
+PICK | <AWAY@HOME> | <Spread or Total or Moneyline> | <side with line, for example SEA -6 or Over 51,5> | <ĐẶT 1u or THEO DÕI> | <độ tin: thấp or vừa or cao>
+(one such line per play; or the single line NO PICK)
+---
+Then the explanation in Vietnamese with diacritics (betting terms stay in English; say "banh", never "bóng"): 3 to 6 "- " bullets that quote the numbers used (tickets % against money % with the source, line open to now, expert votes), then a line starting "Rủi ro:" with the strongest point against the play, then the line "Dữ liệu đến " followed by about.data_as_of_et.
 DATA (JSON):
 ${KNOWLEDGE}`;
 
@@ -208,6 +252,76 @@ function bubble(kind, content) {
   if (kind === "you") el.textContent = content; else el.innerHTML = content;
   thread.append(el); el.scrollIntoView({ block: "nearest" }); return el;
 }
+/* --- Pick tối nay: runs by itself once for each data refresh; the answer is kept for that data time --- */
+const tonightBox = document.getElementById("tonight"), picksBox = document.getElementById("picks"), whyBox = document.getElementById("why");
+const rerunBtn = document.getElementById("rerun"), PICK_KEY = "hoi-actions-pick";
+let pickBusy = false;
+function parsePick(text) {
+  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  const cut = lines.findIndex((l) => /^\s*-{3,}\s*$/.test(l));
+  const head = cut < 0 ? lines : lines.slice(0, cut), picks = [], other = [];
+  let none = false;
+  for (const line of head) {
+    const t = line.trim();
+    if (/^PICK\s*\|/i.test(t)) {
+      const c = t.split("|").map((x) => x.trim());
+      if (c.length >= 5 && c[3]) picks.push({ game: c[1], market: c[2], side: c[3], status: c[4], confidence: c[5] || "" });
+    } else if (/^NO PICK\b/i.test(t)) none = true;
+    else if (t) other.push(line);
+  }
+  return { picks, none, explain: cut < 0 ? other.join("\n") : lines.slice(cut + 1).join("\n") };
+}
+function showPick(text, done) {
+  const { picks, none, explain } = parsePick(text);
+  const rows = picks.map((p) => {
+    const row = document.createElement("div"), staked = /ĐẶT|DAT/i.test(p.status) && !/THEO/i.test(p.status);
+    row.className = "pick" + (staked ? " staked" : "");
+    const game = document.createElement("span"), side = document.createElement("span"), tag = document.createElement("span");
+    game.className = "game"; game.textContent = `${p.game} · ${p.market}`;
+    side.className = "side"; side.textContent = p.side;
+    tag.className = "tag"; tag.textContent = p.status || "THEO DÕI";
+    row.append(game, tag, side);
+    if (p.confidence) { const conf = document.createElement("span"); conf.className = "conf"; conf.textContent = p.confidence; row.append(conf); }
+    return row;
+  });
+  if (!rows.length && (none || done)) {
+    const empty = document.createElement("div"); empty.className = "nopick"; empty.textContent = "Chưa có pick";
+    rows.push(empty);
+  }
+  picksBox.replaceChildren(...rows);
+  whyBox.innerHTML = explain.trim() ? render(explain) : (done ? "" : '<span class="thinking">Đang phân tích…</span>');
+}
+async function runPick(force) {
+  if (!sample || !DATA || pickBusy) return;
+  const games = grid(DATA.tonight && DATA.tonight.games);
+  if (!games.length) return;
+  tonightBox.hidden = false;
+  document.getElementById("tonight-games").textContent = games.map((g) => g.match).filter(Boolean).join(" · ");
+  if (!force) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PICK_KEY) || "null");
+      if (saved && saved.stamp === about.data_as_of_et && saved.text) { showPick(saved.text, true); rerunBtn.hidden = false; return; }
+    } catch (e) { /* no storage: ask again */ }
+  }
+  pickBusy = true; rerunBtn.hidden = true;
+  picksBox.replaceChildren(); whyBox.innerHTML = '<span class="thinking">Đang phân tích trận tối nay…</span>';
+  try {
+    const options = { onText: ({ text }) => showPick(text, false) };
+    if (force) options.cache = false;
+    const { text } = await sample(PICK_TASK, options);
+    showPick(text, true);
+    try { localStorage.setItem(PICK_KEY, JSON.stringify({ stamp: about.data_as_of_et, text })); } catch (e) { /* optional */ }
+  } catch (e) {
+    const code = e && e.code;
+    if (HIDE.has(code)) unavailable.hidden = false;
+    if (e && e.text) showPick(e.text, true); else picksBox.replaceChildren();
+    const note = document.createElement("p"); note.className = "note";
+    note.textContent = COPY[code] || "Chưa chạy được Pick tối nay. Bấm Chạy lại.";
+    whyBox.append(note);
+  } finally { pickBusy = false; rerunBtn.hidden = false; }
+}
+rerunBtn.addEventListener("click", () => runPick(true));
+
 const COPY = {
   not_granted: "Trang chưa được phép dùng Claude. Tải lại trang rồi bấm cho phép khi được hỏi.",
   sampling_disabled: "Tài khoản này chưa dùng được Claude ở đây.",
@@ -253,5 +367,6 @@ for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", 
 (async () => {
   try { sample = window.claude ? await window.claude.use("sample") : null; } catch (e) { sample = null; }
   if (!sample) unavailable.hidden = false;
+  else runPick(false);          // tonight's games are in the data: the pick runs by itself
 })();
 </script>

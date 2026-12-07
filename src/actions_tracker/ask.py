@@ -26,6 +26,14 @@ DASHBOARD = "https://trapradar.pages.dev/"
 MAX_BYTES = 120_000        # the page sends the digest with every question (the platform's cap is 256 KiB)
 RECENT = {"method": 120, "second_half": 120, "rules": 80, "soccer_second_half": 60}   # newest rows kept per list
 PLACEHOLDER = "/*__KNOWLEDGE__*/null"
+RESEARCH_MODEL = (
+    "How the owner reads a game (research, hypotheses only): 1) public splits per source: a side whose money share "
+    "is well above its ticket share is getting the bigger bets; DraftKings and Yahoo are real money, Fliff is play "
+    "coins and weighs less. 2) Line movement against the side with most tickets is a signal; movement with it is "
+    "not. 3) Expert count and units per side, and whether those experts are winning lately. 4) The side a casual "
+    "bettor finds safest (famous team, prime-time game, a line that looks too easy) is a trap candidate, never a "
+    "proven trap. 5) News, rest days and playoff stakes from the signals. Sources that disagree lower confidence. "
+    "A pick from this reading alone is tracked only (no money) until a forward sample of 100 plays beats 52.38%.")
 _TRIM_ORDER = ("method.plays", "second_half.plays", "rules.plays", "soccer.second_half_plays", "pick_ratio",
                "today.board", "trend_radar", "experts", "nfl_playoff")
 
@@ -145,6 +153,7 @@ def knowledge(tables: dict, now: str) -> dict:
             "live_or_waiting": _grid(live, ["league", "match", "away_score", "home_score", "state", "detail", "market",
                                             "pick", "line", "now", "source"]),
         },
+        "tonight": tonight(tables, now),
         "method": {
             "overall": {k: _short(overall.get(k)) for k in summary_cols + ["max_drawdown", "current_streak"]},
             "by_league_and_day_group": _grid(_rows(tables, "My_Method_Summary"),
@@ -197,6 +206,62 @@ def knowledge(tables: dict, now: str) -> dict:
         "nfl_playoff": _grid(playoff, ["abbr", "conference", "record", "seed", "playoff_prob", "picture"]),
         "owner_tickets": _grid(_rows(tables, "Owner_Tickets"), ["et_date", "ticket_label", "ticket_type", "leg_count",
                                                                "wins", "losses", "pushes", "pending_legs"]),
+    }
+
+
+def tonight(tables: dict, now: str) -> dict:
+    """What the research has for the games still to start today (US/Eastern): the expert board, the method's
+    decisions, signals, line movement, public splits (every reading the journal kept) and news."""
+    today, clock = _et(now, "%Y-%m-%d"), pd.Timestamp(now)
+    games: dict[int, dict] = {}
+    for name in ("Upcoming_Board", "Decisions", "Featured_Markets", "Live_Games"):
+        for r in _rows(tables, name):
+            try:
+                start, gid = pd.Timestamp(r.get("start_time")), int(r.get("game_id"))
+            except (TypeError, ValueError):
+                continue
+            if start <= clock or _et(start, "%Y-%m-%d") != today:
+                continue
+            match = r.get("match") or (f"{r.get('away_abbr')}@{r.get('home_abbr')}" if r.get("away_abbr") else None)
+            game = games.setdefault(gid, {"game_id": gid, "league": r.get("league"), "time_et": _et(start, "%H:%M"),
+                                          "start": str(r.get("start_time")), "match": None})
+            game["match"] = game["match"] or match
+            game["league"] = game["league"] or r.get("league")
+    ids = set(games)
+    name_of = lambda gid: (games.get(int(gid)) or {}).get("match") if gid is not None else None
+    mine = lambda rows: [r | {"match": r.get("match") or name_of(r.get("game_id"))} for r in rows
+                         if r.get("game_id") is not None and int(r["game_id"]) in ids]
+
+    board = mine(_rows(tables, "Upcoming_Board"))
+    signals = [r for r in mine(_rows(tables, "Signals")) if not str(r.get("text") or "").startswith("ESPN · Top 10")]
+    latest_move: dict[tuple, dict] = {}
+    for r in mine(_rows(tables, "Line_Movement")):                     # the last reading of each line
+        key = (r["game_id"], r.get("market"), r.get("side"))
+        if key not in latest_move or str(r.get("captured_at")) > str(latest_move[key].get("captured_at")):
+            latest_move[key] = r
+    splits = []
+    for r in mine(_rows(tables, "Research_Journal")):
+        if r.get("kind") not in ("draftkings", "yahoo", "fliff"):
+            continue
+        seen = r.get("last_source_updated_at") or r.get("source_updated_at") or r.get("captured_at")
+        splits.append(r | {"source": r["kind"], "seen_et": _et(seen, "%H:%M"),
+                           "tickets_pct": r.get("tickets_pct") if r.get("tickets_pct") is not None else r.get("picks_pct"),
+                           "money_pct": r.get("money_pct") if r.get("money_pct") is not None else r.get("coins_pct")})
+    splits.sort(key=lambda r: (str(r.get("match")), str(r.get("market")), str(r.get("source")), str(r.get("seen_et"))))
+    news = mine(_rows(tables, "Match_News"))
+    notes = [r for r in _rows(tables, "Research_Journal") if r.get("kind") == "note"][:10]
+    return {
+        "games": _grid(sorted(games.values(), key=lambda g: g["start"]), ["time_et", "league", "match"]),
+        "decisions": _grid(mine(_rows(tables, "Decisions")), ["match", "market", "action", "pick", "stake_u", "reason"]),
+        "expert_board": _grid(board, ["match", "market", "a_side", "a_votes", "a_line", "b_side", "b_votes", "b_line"]),
+        "signals": _grid(signals, ["match", "market", "side", "tone", "text"]),
+        "line_movement": _grid(list(latest_move.values()), ["match", "market", "team", "side", "open_line", "current_line",
+                                                           "delta_from_open"]),
+        "public_splits": _grid(splits, ["match", "source", "market", "side", "line", "odds", "tickets_pct", "money_pct",
+                                        "seen_et"]),
+        "news": _grid(news[:12], ["match", "team_abbr", "sentiment", "summary"]),
+        "research_model": RESEARCH_MODEL,
+        "research_notes": _grid(notes, ["et_date", "match", "title", "method", "observation", "hypothesis", "follow_up"]),
     }
 
 
