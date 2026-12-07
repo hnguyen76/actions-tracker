@@ -29,124 +29,160 @@ function walk(root) {
 function byClass(root, name) { return walk(root).filter(e => e.className.split(/\s+/).includes(name)); }
 
 const at = '2026-12-07T23:30:00Z';
+const game = {game_id:291021, away_abbr:'DAL', home_abbr:'SEA', start_time:'2026-12-08T01:15:00Z'};
+const markets = ['spread', 'total', 'ml'];
+const catalog = [
+  {id:'draftkings', label:'DraftKings', markets},
+  {id:'yahoo', label:'Yahoo Sports', markets},
+  {id:'circa', label:'Circa Sports (VSiN)', markets},
+  {id:'scoresandodds', label:'ScoresAndOdds', markets},
+  {id:'sbd', label:'Sports Betting Dime', markets},
+  {id:'wagertalk', label:'WagerTalk', markets:['total']},
+  {id:'covers', label:'Covers', markets:['spread', 'total']},
+  {id:'fliff', label:'Fliff', markets},
+];
 const side = (label, line, tickets_pct, money_pct, extra={}) => ({label, line, tickets_pct, money_pct, ...extra});
 const quote = (sides, meta={}) => ({sides, captured_at:at, ...meta});
 function example() {
   return [
-    {game_id:291021, market:'spread', away_name:'Dallas Cowboys', home_name:'Seattle Seahawks', splits:{
-      draftkings: quote([side('DAL', 6, 48, 43), side('SEA', -6, 52, 57)]),
-      // Source order is intentionally reversed; team labels define the columns.
-      circa: quote([side('SEA', -6, 56, 43), side('DAL', 6, 44, 57)],
-        {source_label:'VSiN', provider:'Circa Sports', sample_type:'sportsbook'}),
+    {...game, market:'spread', splits:{
+      draftkings: quote([side('DAL', 6, 47, 40), side('SEA', -6, 53, 60)]),
+      yahoo: quote([side('DAL', 6, 64.2, 59.41), side('SEA', -6, 35.8, 40.59)], {provider:'Action Network'}),
+      // The source lists Seattle first. The chart must keep the Dallas/Seattle orientation.
+      circa: quote([side('SEA', -6, 56, 43), side('DAL', 6, 44, 57)], {source_label:'VSiN', provider:'Circa Sports'}),
       fliff: quote([{label:'DAL', picks_pct:58, coins_pct:64}, {label:'SEA', picks_pct:42, coins_pct:36}]),
-      covers: quote([side('DAL', 6.5, null, null, {picks_pct:43, pick_count:53}),
-                     side('SEA', -6.5, null, null, {picks_pct:57, pick_count:70})],
-                    {source_label:'Covers', sample_type:'community'}),
+      covers: quote([side('DAL', 5.5, null, null, {picks_pct:43, pick_count:515}),
+                     side('SEA', -5.5, null, null, {picks_pct:57, pick_count:677})], {sample_type:'community'}),
     }},
-    {game_id:291021, market:'total', away_name:'Dallas Cowboys', home_name:'Seattle Seahawks', splits:{
+    {...game, market:'total', splits:{
       draftkings: quote([side('Over', 50.5, 50, 100), side('Under', 50.5, 50, 0)]),
-      yahoo: quote([side('Over', 51.5, 70, 81), side('Under', 51.5, 30, 19)]),
-      wagertalk: quote([side('Over', null, null, 64),
-        side('Under', null, null, 36, {money_derived:true})], {source_label:'WagerTalk', sample_type:'unattributed'}),
+      yahoo: quote([side('Over', 51.5, 69.86, 81), side('Under', 51.5, 30.14, 19)]),
+      circa: quote([side('Under', 50.5, 60, 51), side('Over', 50.5, 40, 49)], {provider:'Circa Sports'}),
+      scoresandodds: quote([side('Over', 51.5, 71, 79), side('Under', 51.5, 29, 21)]),
+      sbd: quote([side('Over', 51, 67, 72), side('Under', 51, 33, 28)], {source_type:'article', published_at:at}),
+      wagertalk: quote([side('Over', null, null, 64), side('Under', null, null, 36, {money_derived:true})]),
+      covers: quote([side('Under', 51.5, null, null, {picks_pct:34,pick_count:307}),
+                     side('Over', 51.5, null, null, {picks_pct:66,pick_count:585})], {sample_type:'community'}),
+      fliff: quote([{label:'Over',picks_pct:63,coins_pct:68},{label:'Under',picks_pct:37,coins_pct:32}]),
+    }},
+    {...game, market:'ml', splits:{
+      yahoo: quote([side('SEA', null, 82, 59), side('DAL', null, 18, 41)]),
+      fliff: quote([{label:'DAL',picks_pct:34,coins_pct:43},{label:'SEA',picks_pct:66,coins_pct:57}]),
     }},
   ];
 }
 
-function board(markets = example()) {
+function board(initial = example()) {
   const document = {createElement: tag => new Element(tag)};
   const ctx = {window:{}, document};
   vm.runInNewContext(fs.readFileSync(script, 'utf8'), ctx);
   const host = new Element('section');
   const options = {
-    tr:(value,vars={})=>value.replace(/\{(\w+)\}/g, (_,key)=>vars[key] ?? key),
+    tr:(value,vars={}) => value.replace(/\{(\w+)\}/g, (_,key)=>vars[key] ?? key),
     splitPct:value=>value == null ? '–' : value+'%',
     splitSide:(label,market,line)=>line==null ? label : label+' '+(market==='spread' && line>0 ? '+' : '')+line,
     splitObservedAt:()=>'', splitTime:value=>value || '', numberFormat:()=>new Intl.NumberFormat('en'),
-    sourceNames:new Map([['draftkings','DraftKings'],['yahoo','Yahoo Sports'],['fliff','Fliff']]), selection:{},
+    sourceNames:new Map(catalog.map(s=>[s.id,s.label])), sourceCatalog:catalog, selection:{},
   };
   const render=items=>ctx.window.CrowdSplits.render(host,items,options);
-  render(markets);
-  const button=(key,value)=>walk(host).find(e=>e.tagName==='BUTTON' && e.dataset[key]===value);
-  const rows=()=>Object.fromEntries(byClass(host,'crowd-chart-row').map(n=>[n.dataset.source,n]));
-  const values=node=>byClass(node,'crowd-bar-value').map(v=>v.textContent);
-  const tableRow=source=>walk(host).find(e=>e.tagName==='TR' && e.dataset.source===source);
-  return {host, render, button, rows, values, tableRow};
+  render(initial);
+  const buttons = () => walk(host).filter(e=>e.tagName==='BUTTON');
+  const button = market => buttons().find(e=>e.dataset.market===market);
+  const groups = () => byClass(host, 'crowd-source-group');
+  const source = id => groups().find(group=>group.dataset.source===id);
+  const metrics = id => byClass(source(id), 'crowd-metric-row');
+  const row = (id,key) => metrics(id).find(el=>el.dataset.metric===key);
+  const values = (id,key) => byClass(row(id,key), 'crowd-bar-value').map(el=>el.textContent);
+  return {host, render, buttons, button, groups, source, metrics, row, values};
 }
 
-test('ticket and money charts preserve source-specific percentages and orient both teams consistently', () => {
+function allSources(b) {
+  assert.deepEqual(b.groups().map(g=>g.dataset.source),catalog.map(s=>s.id));
+  for (const source of catalog) assert.equal(byClass(b.source(source.id),'crowd-source-name')[0].textContent,source.label);
+  assert.equal(walk(b.host).some(e=>e.tagName==='TABLE'),false,'the panel must display graphs, not a duplicate table');
+  assert.equal(b.buttons().some(e=>e.dataset.metric),false,'source families must never require switching metric tabs');
+}
+
+test('spread shows sportsbook tickets and money, Covers picks and Fliff Coins on the initial chart', () => {
   const b=board();
-  assert.deepEqual(Object.keys(b.rows()).sort(),['circa','draftkings']);
-  assert.deepEqual(b.values(b.rows().draftkings), ['48%', '52%']);
-  assert.deepEqual(b.values(b.rows().circa), ['44%', '56%']);
-  b.button('metric','money_pct').click();
-  assert.equal(b.button('metric','money_pct').getAttribute('aria-pressed'),'true');
-  assert.deepEqual(b.values(b.rows().circa), ['57%', '43%']);
-  assert.deepEqual(Object.keys(b.rows()).sort(),['circa','draftkings']);
-  assert.ok(b.tableRow('covers'));
-  assert.ok(b.tableRow('fliff'));
-  assert.match(b.tableRow('covers').textContent,/6[.,]5/);
+  allSources(b);
+  assert.deepEqual(b.values('draftkings','tickets_pct'),['47%','53%']);
+  assert.deepEqual(b.values('draftkings','money_pct'),['40%','60%']);
+  assert.deepEqual(b.values('yahoo','tickets_pct'),['64.2%','35.8%']);
+  assert.deepEqual(b.values('circa','tickets_pct'),['44%','56%']);
+  assert.deepEqual(b.values('circa','money_pct'),['57%','43%']);
+  assert.deepEqual(b.values('fliff','picks_pct'),['58%','42%']);
+  assert.deepEqual(b.values('fliff','coins_pct'),['64%','36%']);
+  assert.deepEqual(b.values('covers','picks_pct'),['43%','57%']);
+  assert.equal(b.row('fliff','money_pct'),undefined);
+  assert.equal(b.row('covers','tickets_pct'),undefined);
+  assert.match(b.source('covers').textContent,/515/);
+  assert.match(b.source('covers').textContent,/677/);
+  assert.match(b.source('covers').textContent,/5[.,]5/);
+  assert.ok(!b.source('fliff').textContent.includes('+6'),'a Fliff screenshot has no spread line');
 });
 
-test('community selections and Fliff Coins have their own chart metrics', () => {
+test('total draws all eight sources and preserves each market line, a tie, zero and known complements', () => {
   const b=board();
-  b.button('metric','picks_pct').click();
-  assert.deepEqual(Object.keys(b.rows()).sort(),['covers','fliff']);
-  assert.deepEqual(b.values(b.rows().fliff),['58%','42%']);
-  assert.deepEqual(b.values(b.rows().covers),['43%','57%']);
-  b.button('metric','coins_pct').click();
-  assert.deepEqual(Object.keys(b.rows()),['fliff']);
-  assert.deepEqual(b.values(b.rows().fliff),['64%','36%']);
+  b.button('total').click();
+  allSources(b);
+  for (const source of catalog) assert.ok(b.metrics(source.id).length > 0,source.id);
+  assert.deepEqual(b.values('draftkings','tickets_pct'),['50%','50%']);
+  assert.deepEqual(b.values('draftkings','money_pct'),['100%','0%']);
+  const extremes = b.row('draftkings','money_pct');
+  assert.equal(byClass(extremes,'crowd-bar-a')[0].style.width,'100%');
+  assert.equal(byClass(extremes,'crowd-bar-b')[0].style.width,'0%');
+  assert.deepEqual(b.values('scoresandodds','money_pct'),['79%','21%']);
+  assert.deepEqual(b.values('sbd','tickets_pct'),['67%','33%']);
+  assert.deepEqual(b.values('circa','tickets_pct'),['40%','60%']);
+  assert.deepEqual(b.values('fliff','coins_pct'),['68%','32%']);
+  assert.deepEqual(b.values('covers','picks_pct'),['66%','34%']);
+  assert.deepEqual(b.values('wagertalk','money_pct'),['64%','36%*']);
+  assert.equal(b.row('wagertalk','tickets_pct'),undefined);
+  assert.match(b.source('draftkings').textContent,/50[.,]5/);
+  assert.match(b.source('yahoo').textContent,/51[.,]5/);
 });
 
-test('total charts preserve ties, zero, derived percentages and different market lines', () => {
+test('all names stay visible on each tab, with no bars for missing or unsupported markets', () => {
   const b=board();
-  b.button('market','total').click();
-  assert.deepEqual(b.values(b.rows().draftkings),['50%','50%']);
-  assert.deepEqual(b.values(b.rows().yahoo),['70%','30%']);
-  assert.match(b.tableRow('draftkings').textContent,/50[.,]5/);
-  assert.match(b.tableRow('yahoo').textContent,/51[.,]5/);
-  assert.equal(b.rows().wagertalk,undefined);
-  b.button('metric','money_pct').click();
-  assert.deepEqual(b.values(b.rows().draftkings),['100%','0%']);
-  assert.equal(b.values(b.rows().wagertalk)[1], '36%*');
-  assert.equal(byClass(b.rows().draftkings, 'crowd-bar-a')[0].style.flexGrow, 100);
-  assert.equal(byClass(b.rows().draftkings, 'crowd-bar-b')[0].style.flexGrow, 0);
-  const updated=example();
+  for (const market of ['spread','ml']) {
+    b.button(market).click();
+    allSources(b);
+    const unsupported = market==='ml' ? ['wagertalk','covers'] : ['wagertalk'];
+    for (const id of unsupported) {
+      assert.equal(b.metrics(id).length,0);
+      assert.match(b.source(id).textContent,/Total/);
+    }
+    // ScoresAndOdds supports both markets, but has no observation in this fixture.
+    assert.match(b.source('scoresandodds').textContent,/Chưa có dữ liệu/);
+    assert.equal(b.metrics('scoresandodds').length,0);
+  }
+  assert.deepEqual(b.values('yahoo','money_pct'),['41%','59%']);
+  assert.deepEqual(b.values('fliff','picks_pct'),['34%','66%']);
+});
+
+test('a refresh preserves the selected market and replaces the previous percentages', () => {
+  const b = board();
+  b.button('total').click();
+  const updated = example();
   updated[1].splits.yahoo.sides[0].money_pct=83;
   updated[1].splits.yahoo.sides[1].money_pct=17;
   b.render(updated);
-  assert.equal(b.button('market','total').getAttribute('aria-pressed'),'true');
-  assert.equal(b.button('metric','money_pct').getAttribute('aria-pressed'),'true');
-  assert.deepEqual(b.values(b.rows().yahoo),['83%','17%']);
+  assert.equal(b.button('total').getAttribute('aria-pressed'),'true');
+  assert.deepEqual(b.values('yahoo','money_pct'),['83%','17%']);
+  assert.deepEqual(b.values('fliff','coins_pct'),['68%','32%']);
 });
 
-
-test('an unpublished opposite side stays missing, while a documented zero remains visible', () => {
-  const markets = example();
-  markets[0].splits.draftkings.sides[0].tickets_pct = null;
-  markets[0].splits.draftkings.sides[1].tickets_pct = 0;
-  // A malformed pair is also ineligible to drive the money chart.
-  markets[0].splits.circa.sides[1].money_pct = 40;
-  const b = board(markets);
-  assert.equal(b.rows().draftkings, undefined);
-  assert.match(byClass(b.tableRow('draftkings'), 'crowd-cell-value')[0].textContent, /– \/ 43%/);
-  assert.match(byClass(b.tableRow('draftkings'), 'crowd-cell-value')[1].textContent, /^0% \/ 57%/);
-  b.button('metric', 'money_pct').click();
-  assert.deepEqual(Object.keys(b.rows()), ['draftkings']);
-  assert.equal(byClass(b.tableRow('covers'), 'crowd-pick-count')[0].textContent, '53');
-  b.render([]);
-  assert.equal(byClass(b.host, 'crowd-chart-row').length, 0);
-  assert.equal(byClass(b.host, 'crowd-empty').length, 1);
-});
-
-test('moneyline-only game uses its own teams, preserves complementary labels and has no spread control', () => {
-  const b = board([{market:'ml', away_abbr:'DAL', home_abbr:'SEA', splits:{
-    circa:quote([side('SEA', null, 28, 12), side('DAL', null, 72, 88)], {provider:'Circa Sports'}),
-    wagertalk:quote([side('DAL', null, 31, 55), side('SEA', null, 69, 45, {tickets_derived:true})]),
-  }}]);
-  assert.equal(b.button('market', 'ml').getAttribute('aria-pressed'), 'true');
-  assert.equal(b.button('market', 'spread'), undefined);
-  assert.deepEqual(b.values(b.rows().circa), ['72%', '28%']);
-  assert.deepEqual(b.values(b.rows().wagertalk), ['31%', '69%*']);
-  assert.equal(b.button('metric', 'coins_pct').disabled, true);
+test('a missing opposite share stays unknown even when the reported side is zero', () => {
+  const input = example();
+  input[0].splits.draftkings.sides[0].tickets_pct=null;
+  input[0].splits.draftkings.sides[1].tickets_pct=0;
+  const b=board(input);
+  assert.deepEqual(b.values('draftkings','tickets_pct'),['–','0%']);
+  assert.equal(byClass(b.row('draftkings','tickets_pct'),'crowd-bar-a')[0].style.width,'0%');
+  assert.equal(b.row('draftkings','tickets_pct').textContent.includes('100%'),false);
+  assert.deepEqual(b.values('draftkings','money_pct'),['40%','60%']);
+  b.render([{...game,market:'total',splits:{}}]);
+  allSources(b);
+  for (const source of catalog) assert.equal(b.metrics(source.id).length,0);
 });

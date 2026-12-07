@@ -39,6 +39,7 @@
     "Picks / Coins": ["Picks / Coins", "选择 / Coins", "Selecciones / Coins", "चयन / Coins", "선택 / Coins"],
     "Bảng so sánh nguồn": ["Source comparison table", "各来源对比表", "Tabla comparativa de fuentes", "स्रोतों की तुलना तालिका", "출처별 비교표"],
     "Vạch giữa 50%": ["50% midpoint", "50% 中线", "Línea central del 50%", "50% की मध्य रेखा", "50% 기준선"],
+    "Theo dõi: {markets}": ["Coverage: {markets}", "跟踪盘口：{markets}", "Cobertura: {markets}", "कवरेज: {markets}", "수집 대상: {markets}"],
     "Chưa có tỷ lệ cho chỉ số này": ["No percentages available for this metric", "该指标暂无占比数据", "Sin porcentajes para este indicador", "इस आँकड़े के लिए प्रतिशत उपलब्ध नहीं है", "이 지표의 비율 데이터가 없습니다"],
     "Hai phía": ["Both sides", "双方", "Ambos lados", "दोनों पक्ष", "양측"],
     "% lượt chọn của thành viên": ["Member picks %", "会员选择占比", "% de selecciones de miembros", "सदस्यों की पसंद का %", "회원 선택 비율"],
