@@ -68,3 +68,23 @@ def test_follow_numbered_pages_once_keep_known_rows_on_partial_failure():
     rows = fetch_draftkings_splits(NOW, get_text)
     assert [url.split("tb_page=")[1] for url in requested] == ["1", "2", "3"]
     assert len(rows) == 2
+
+
+def test_multi_league_requires_selected_board_and_preserves_college_names():
+    from actions_tracker.draftkings import _BOARDS
+
+    def get_text(url):
+        if "42648" in url:
+            league = "nba"
+            body = _page().replace("teams/nfl/", "teams/nba/").replace("NYJ.png", "BOS.png").replace(
+                "SEA.png", "ATL.png").replace("NY Jets", "BOS Celtics").replace("SEA Seahawks", "ATL Hawks")
+        else:
+            league = "ncaaf"
+            body = _page().replace('<img src="/static/logos/teams/nfl/NYJ.png">', "").replace(
+                '<img src="/static/logos/teams/nfl/SEA.png">', "").replace("NY Jets", "Army").replace("SEA Seahawks", "Navy")
+        return f'<select name="tb_eg"><option selected value="{_BOARDS[league][0]}"></option></select>' + body
+
+    rows = fetch_draftkings_splits(NOW, get_text, leagues=("ncaaf", "nba"))
+    assert {(r["league"], r["away_abbr"], r["home_abbr"]) for r in rows} == {
+        ("ncaaf", "Army", "Navy"), ("nba", "BOS", "ATL")}
+    assert not parse_draftkings_page(get_text("college"), NOW, "nba")[0]

@@ -70,3 +70,17 @@ def test_skip_invalid_metric_labels_unbalanced_percentages_or_conflicting_charts
                    SPREAD + _chart("SPREAD BREAKDOWN", ("DAL", "SEA"), (70, 30), (53, 47))):
         rows = fetch_splits([GAME], NOW, {BOARD: _card(PATH), URL: _page(charts)}.__getitem__)
         assert not rows
+
+
+def test_nba_index_only_accepts_its_own_verified_event_pages():
+    game = dict(GAME, league="nba", away_abbr="SAS", home_abbr="MEM")
+    path = "/nba/spurs-vs-grizzlies-dec-07-2026-game-boxscore-107737?tab=odds"
+    teams = ("SA", "MEM")
+    index = _card(path, teams) + _card(PATH, teams)
+    chart = _chart("SPREAD BREAKDOWN", ("SAS", "MEM"), (64, 36), (53, 47))
+    url = "https://www.foxsports.com" + path
+    pages = {BOARD.replace("/nfl", "/nba"): index, url: _page(chart + TOTAL, teams=teams)}
+    rows = fetch_splits([game, GAME], NOW, pages.__getitem__, league="nba")
+    assert [(r["market"], r["side"], r["tickets_pct"]) for r in rows] == [
+        ("spread", "away", 64), ("spread", "home", 36), ("total", "over", 29), ("total", "under", 71)]
+    assert all(r["source_url"] == url for r in rows)

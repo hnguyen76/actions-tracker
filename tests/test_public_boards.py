@@ -76,3 +76,23 @@ def test_major_source_registration_and_distinct_samples(tmp_path, slug, label, m
         totals = [dict(r, market="total", side=s, sample_type=family) for r, s in zip(rows, ("over", "under"))]
         assert store_public_splits(tmp_path, games, totals, NOW) == 0
     conn.close()
+
+
+def test_nba_scans_only_supported_league_sources_without_any_expert_picks(tmp_path):
+    conn = db.connect(tmp_path / "a.db")
+    conn.execute("INSERT INTO games(id,league,start_time,away_abbr,home_abbr) VALUES(17,'nba',?,'BOS','ATL')", (KICK,))
+    conn.execute("INSERT INTO games(id,league,start_time,away_abbr,home_abbr) VALUES(99,'ncaaf',?,'BC','ND')", (KICK,))
+    seen = []
+
+    def scan(games, now, *, league):
+        seen.append((league, [g["id"] for g in games]))
+        return [dict(game_id=17, source="scoresandodds", provider="ScoresAndOdds",
+                     source_url="https://www.scoresandodds.com/nba/consensus-picks", market="spread",
+                     side=side, tickets_pct=pct, money_pct=money, line=line)
+                for side, pct, money, line in [("away", 64, 42, -3.5), ("home", 36, 58, 3.5)]]
+
+    sources = {slug: (*BOARDS[slug][:3], scan) for slug in ("scoresandodds", "espn_pickem")}
+    assert collect_public_boards(conn, tmp_path, NOW, boards=sources, clock=lambda: NOW, leagues=["nba"]) == 1
+    assert seen == [("nba", [17])]
+    assert {(r["game_id"], r["league"], r["side"]) for r in public_split_history(tmp_path, NOW)
+            if r["split_source"] == "scoresandodds"} == {(17, "nba", "away"), (17, "nba", "home")}

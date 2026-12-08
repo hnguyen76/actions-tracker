@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 import pandas as pd
 
+from actions_tracker.match_news import fixture_index
 from actions_tracker.media_picks import (_Node, _Tree, _code, _download, _expert_key, _iso, _name, _time,
                                        media_games)
 
@@ -292,11 +293,11 @@ def add_verified_ats(conn, items, now):
     return count
 
 
-def refresh_ats(conn, board, now, fetcher=None, force=False) -> int:
+def refresh_ats(conn, board, now, fetcher=None, force=False, *, fixtures=()) -> int:
     """Refresh explicit human ATS from public grids/articles hourly, retaining independent source failures."""
     from actions_tracker import media_ats_articles as articles
 
-    games = media_games(conn, board, now, include_started=True)
+    games = media_games(conn, board, now, include_started=True, fixtures=fixtures)
     if not games:
         return 0
     _schema(conn)
@@ -380,10 +381,10 @@ def refresh_ats(conn, board, now, fetcher=None, force=False) -> int:
     return stored
 
 
-def load_ats(conn, board, now) -> pd.DataFrame:
+def load_ats(conn, board, now, *, fixtures=()) -> pd.DataFrame:
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='media_ats'").fetchone():
         return pd.DataFrame(columns=ATS_COLS)
-    games = {g["id"]: g for g in media_games(conn, board, now, include_started=True)}
+    games = fixture_index(media_games(conn, board, now, include_started=True, fixtures=fixtures))
     cursor = conn.execute("SELECT * FROM media_ats")
     rows = [dict(zip([c[0] for c in cursor.description], r)) for r in cursor]
     unique = {}
@@ -399,7 +400,7 @@ def load_ats(conn, board, now) -> pd.DataFrame:
         if _team_code(raw["pick_team"], game["league"]) not in {_team_code(game.get(s + "_abbr"), game["league"]) for s in ("away", "home")}:
             continue
         row = {c: raw.get(c) for c in ATS_COLS}
-        row.update(source=source, expert_key=_expert_key(raw["expert"]), source_note=str(raw.get("source_note") or ""))
+        row.update(game_id=game["id"], source=source, expert_key=_expert_key(raw["expert"]), source_note=str(raw.get("source_note") or ""))
         if source != "CBS Sports":
             published, modified, kickoff = _time(raw.get("published_at")), _time(raw.get("modified_at")), _time(game["start_time"])
             if pd.isna(published) or published >= kickoff or published > _time(now) or (pd.notna(modified) and (modified >= kickoff or modified > _time(now))):

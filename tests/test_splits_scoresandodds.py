@@ -61,3 +61,14 @@ def test_malformed_data_never_becomes_a_quote():
     ):
         assert _scan(broken) == []
     assert len(_scan(html + html)) == 2
+
+
+def test_college_labels_and_publisher_logos_have_sport_specific_codes():
+    game = dict(GAME, league="ncaaf", away_abbr="NAVY", home_abbr="ARMY")
+    page = _card(labels=("NAVY (+1.5)", "ARMY (-1.5)")).replace("/nfl/100/dal","/ncaaf/100/nav").replace(
+        "/nfl/100/sea", "/ncaaf/100/arm")
+    url = BOARD.replace("/nfl/", "/ncaaf/")
+    rows = fetch_splits([game, dict(game, league="nba")], NOW, {url: page}.__getitem__, league="ncaaf")
+    assert [(q["side"], q["tickets_pct"], q["money_pct"], q["line"]) for q in rows] == [
+        ("away", 64, 60, 1.5), ("home", 36, 40, -1.5)]
+    assert fetch_splits([game], NOW, {url: page.replace("/ncaaf/100", "/nba/100")}.__getitem__, league="ncaaf") == []

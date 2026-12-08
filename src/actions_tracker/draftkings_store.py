@@ -5,9 +5,12 @@ import logging
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from actions_tracker.media_ats import _team_code
+from actions_tracker.matching import normalize
+from actions_tracker.public_boards import upcoming_public_games
+from actions_tracker.public_split_teams import board_team_code
 
 
 _SIDES = {"ml": {"away", "home"}, "spread": {"away", "home"}, "total": {"over", "under"}}
@@ -19,12 +22,31 @@ _SCHEMA = """CREATE TABLE IF NOT EXISTS snapshots(
     PRIMARY KEY (game_id, market, source_updated_at))"""
 
 
-def _path(data_dir: Path) -> Path:
-    return data_dir / "private" / "draftkings_splits.sqlite3"
+def _path(data_dir: Path, league: str) -> Path:
+    filename = "draftkings_splits.sqlite3" if league == "nfl" else f"draftkings_{league}_splits.sqlite3"
+    return data_dir / "private" / filename
 
 
-def _game_key(away, home, start_time):
-    return _team_code(away, "nfl"), _team_code(home, "nfl"), start_time[:16]
+def _fixture(row, games, league):
+    """Resolve both sides, including neutral college matchups listed in reversed order."""
+    start = datetime.fromisoformat(row["start_time"])
+    # DK posts tipoff ten minutes after the published NBA broadcast start.
+    tolerance = timedelta(minutes=15) if league == "nba" else timedelta(0)
+    labels = tuple(normalize(board_team_code(row[side + "_abbr"], league)) for side in ("away", "home"))
+    matches = []
+    if not all(labels) or labels[0] == labels[1]:
+        return None
+    for game in games:
+        if abs(datetime.fromisoformat(game["start_time"]) - start) > tolerance:
+            continue
+        teams = [{normalize(board_team_code(game[side + "_abbr"], league)),
+                  normalize(game.get(side + "_name")), normalize(game.get(side + "_location"))}
+                 for side in ("away", "home")]
+        if labels[0] in teams[0] and labels[1] in teams[1]:
+            matches.append((game, False))
+        if league == "ncaaf" and labels[1] in teams[0] and labels[0] in teams[1]:
+            matches.append((game, True))
+    return matches[0] if len(matches) == 1 else None
 
 
 def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at: str) -> int:
@@ -35,30 +57,36 @@ def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at:
     """
     if not rows:
         return 0
-    has_live = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_scores'").fetchone()
-    not_started = ("AND NOT EXISTS (SELECT 1 FROM live_scores l WHERE l.game_id=g.id "
-                   "AND l.state IN ('in','post','live','final'))"
-                   if has_live else "")
-    games = defaultdict(list)
-    for game in conn.execute(f"""SELECT id, away_abbr, home_abbr, start_time FROM games g
-                                 WHERE league='nfl' AND start_time > ?
-                                   AND (status IS NULL OR status IN ('pre','scheduled')) {not_started}""",
-                             (captured_at,)):
-        games[_game_key(game["away_abbr"], game["home_abbr"], game["start_time"])].append(game)
-
-    groups = defaultdict(list)
+    captured = datetime.fromisoformat(captured_at)
+    by_league = defaultdict(list)
     for row in rows:
-        if not (row["source_updated_at"] <= captured_at < row["start_time"]):
-            continue
-        matches = games.get(_game_key(row["away_abbr"], row["home_abbr"], row["start_time"]), [])
-        if len(matches) == 1:
-            g = matches[0]
-            groups[(row["source_updated_at"], g["id"], g["away_abbr"], g["home_abbr"],
-                    g["start_time"], row["market"])].append(row)
-    if not groups:
-        return 0
+        league = row.get("league", "nfl")
+        if league in {"nfl", "nba", "ncaaf"}:
+            by_league[league].append(row)
+    changed = 0
+    for league, quotes in by_league.items():
+        games = upcoming_public_games(conn, captured, league)
+        groups = defaultdict(list)
+        matched = {}
+        for row in quotes:
+            if not datetime.fromisoformat(row["source_updated_at"]) <= captured < datetime.fromisoformat(row["start_time"]):
+                continue
+            key = (row["away_abbr"], row["home_abbr"], row["start_time"])
+            if key not in matched:
+                matched[key] = _fixture(row, games, league)
+            if not matched[key]:
+                continue
+            game, reverse = matched[key]
+            if reverse and row["side"] in ("away", "home"):
+                row = dict(row, side="home" if row["side"] == "away" else "away")
+            groups[(row["source_updated_at"], game["id"], game["away_abbr"], game["home_abbr"],
+                    game["start_time"], row["market"])].append(row)
+        if groups:
+            changed += _write(_path(data_dir, league), groups, captured_at)
+    return changed
 
-    path = _path(data_dir)
+
+def _write(path, groups, captured_at):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     changed = 0
     with closing(sqlite3.connect(path)) as history, history:
@@ -88,7 +116,11 @@ def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at:
 
 def read_draftkings_splits(data_dir: Path) -> list[dict]:
     """Return each change with its original timestamp and last confirmed timestamp, newest first."""
-    path = _path(data_dir)
+    rows = (row for league in ("nfl", "nba", "ncaaf") for row in _history(_path(data_dir, league), league))
+    return sorted(rows, key=lambda row: row["source_updated_at"], reverse=True)
+
+
+def _history(path, league):
     try:
         if not path.exists():
             return []
@@ -100,7 +132,7 @@ def read_draftkings_splits(data_dir: Path) -> list[dict]:
             for entry in history.execute("SELECT * FROM snapshots ORDER BY source_updated_at DESC, game_id, market"):
                 event = dict(entry)
                 quotes = json.loads(event.pop("quotes"))
-                rows.extend({**event, **quote} for quote in quotes)
+                rows.extend({**event, **quote, "league": league} for quote in quotes)
             return rows
     except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
         logging.getLogger(__name__).warning("Chưa đọc được lịch sử DraftKings (%s).", type(exc).__name__)

@@ -1,4 +1,4 @@
-"""Store pregame Yahoo Sports NFL ticket and money percentages as separate source observations."""
+"""Store pregame Yahoo Sports ticket and money percentages as separate source observations."""
 
 import csv
 import json
@@ -21,8 +21,12 @@ _SCHEMA = """CREATE TABLE IF NOT EXISTS snapshots (
     quotes TEXT NOT NULL, PRIMARY KEY(game_id,market,captured_at))"""
 
 
-def _store_path(data_dir):
-    return data_dir / "private" / "yahoo_splits.sqlite3"
+_LEAGUES = ("nfl", "nba", "ncaaf")
+
+
+def _store_path(data_dir, league):
+    filename = "yahoo_splits.sqlite3" if league == "nfl" else f"yahoo_{league}_splits.sqlite3"
+    return data_dir / "private" / filename
 
 
 def store_yahoo_splits(data_dir: Path, game, rows, *, bets_captured_at: str, money_captured_at: str,
@@ -43,7 +47,10 @@ def store_yahoo_splits(data_dir: Path, game, rows, *, bets_captured_at: str, mon
     complete = [(market, q) for market, rows in grouped.items() if (q := market_pair(market, rows))]
     if not complete:
         return 0
-    path = _store_path(data_dir)
+    league = game.get("league", "nfl")
+    if league not in _LEAGUES:
+        return 0
+    path = _store_path(data_dir, league)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     added = 0
     with closing(sqlite3.connect(path)) as db, db:
@@ -108,8 +115,9 @@ def yahoo_history(data_dir: Path, as_of: str) -> list[dict]:
     """Return market research as known by as_of, without mixing Yahoo and other sources."""
     cutoff = timestamp(as_of)
     records = {}
-    for reader, path in ((_screen_history, data_dir / "yahoo_recorded.csv"),
-                         (_web_history, _store_path(data_dir))):
+    sources = [("nfl", _screen_history, data_dir / "yahoo_recorded.csv")]
+    sources.extend((league, _web_history, _store_path(data_dir, league)) for league in _LEAGUES)
+    for league, reader, path in sources:
         try:
             for row in reader(path):
                 captured = row["captured_at"]
@@ -118,10 +126,11 @@ def yahoo_history(data_dir: Path, as_of: str) -> list[dict]:
                 last = row["last_captured_at"]
                 if last > cutoff:
                     last = captured
-                entry_id = f"yahoo-{row['game_id']}-{row['market']}-{row['side']}-{captured}"
+                prefix = "yahoo" if league == "nfl" else f"yahoo-{league}"
+                entry_id = f"{prefix}-{row['game_id']}-{row['market']}-{row['side']}-{captured}"
                 et_game = datetime.fromisoformat(row["start_time"]).astimezone(ZoneInfo(TZ))
                 records[entry_id] = dict(row, entry_id=entry_id, kind="yahoo", source="Yahoo Sports",
-                                         league="nfl", match=f"{row['away_abbr']}@{row['home_abbr']}",
+                                         league=league, match=f"{row['away_abbr']}@{row['home_abbr']}",
                                          et_date=et_game.date().isoformat(),
                                          source_updated_at=captured, last_captured_at=last, last_source_updated_at=last)
         except (OSError, sqlite3.Error, KeyError, TypeError, ValueError) as exc:

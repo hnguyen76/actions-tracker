@@ -5,6 +5,7 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from time import monotonic
 
@@ -16,6 +17,7 @@ from actions_tracker import db
 from actions_tracker.analysis import build_tables
 from actions_tracker.build_site import build_site
 from actions_tracker.config import LEAGUES
+from actions_tracker.daily_schedule import collect_daily_schedule, today_games
 from actions_tracker.draftkings import fetch_draftkings_splits
 from actions_tracker.draftkings_store import store_draftkings_splits
 from actions_tracker.yahoo_web import collect_yahoo_splits
@@ -276,10 +278,35 @@ def _prepare_second_half_decisions(conn, db_path: Path, now: str) -> int:
     return changed
 
 
+def _refresh_game_news(conn, now, fetcher, force=False):
+    from actions_tracker.analysis.consensus import upcoming_board
+    from actions_tracker.grading import load_graded_picks
+    from actions_tracker.match_news import refresh_news
+    from actions_tracker.media_ats import refresh_ats
+    from actions_tracker.media_picks import refresh_picks
+    from actions_tracker.sports_news import refresh_sports_news
+
+    board = upcoming_board(load_graded_picks(conn), now)
+    fixtures = today_games(conn, now)
+    try:
+        refresh_sports_news(conn, now)
+    except Exception as exc:
+        print(f"Sports news chưa cập nhật được ({type(exc).__name__}).")
+    started = monotonic()
+    for label, refresh in (("Tin đội", refresh_news), ("Expert winner", refresh_picks), ("Expert spread", refresh_ats)):
+        try:
+            count = refresh(conn, board, now, fetcher=fetcher, force=force, fixtures=fixtures)
+            print(f"[{label}] {count} cập nhật.")
+        except Exception as exc:
+            print(f"[{label}] Chưa cập nhật được ({type(exc).__name__}).")
+    # ATS sources record the time their responses arrive. Include observations from this run.
+    return _shift(now, seconds=int(monotonic() - started) + 1)
+
+
 def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fetcher, now: str,
         odds_api=None, budget: bool = False, telegram: tuple | None = None, news_fetcher=None,
         live_get=None, samples: bool = False, soccer: bool = False, draftkings_fetch=None, yahoo_collect=None,
-        boards_collect=None) -> int:
+        boards_collect=None, schedule_collect=None) -> int:
     """Exit codes: 0 ok, 1 every league failed, 2 page structure changed, 3 unexpected error,
     4 Excel file open, 5 no The Odds API key."""
     conn = db.connect(db_path)
@@ -299,6 +326,12 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
                           f"live {c['live']}, ket qua moi {c['final']}")
             except live.LiveError as e:
                 errors.append(FetchError(f"ESPN {e}"))
+        if schedule_collect is not None:
+            try:
+                summary = schedule_collect(conn, league, now, get=live_get)
+                print(f"[{league}] Lịch ESPN: {summary['events']} trận, {summary['feeds_failed']} bảng chưa cập nhật.")
+            except Exception as exc:
+                print(f"[{league}] Chưa cập nhật được lịch ESPN ({type(exc).__name__}); dùng bản đã lưu.")
         if errors:
             failed += 1
             parse_failed |= any(isinstance(e, ParseError) for e in errors)
@@ -352,61 +385,39 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
             print(f"ESPN standings/playoff chua cap nhat duoc: {e}; dung cache hien co.")
 
     research_options = {}
-    if "nfl" in leagues and draftkings_fetch is not None:
+    if live_get is requests.get:
+        research_options["rankings_as_of"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    tracked_leagues = [league for league in leagues if league in ("nba", "ncaaf", "nfl")]
+    if tracked_leagues and draftkings_fetch is not None:
         try:
             splits = draftkings_fetch(utc_now())
             observed = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
             added = store_draftkings_splits(conn, Path(db_path).parent, splits, observed)
             research_options["draftkings_as_of"] = observed
-            print(f"[DraftKings] Đã lưu {added} thay đổi kèo NFL vào Research.")
+            print(f"[DraftKings] Đã lưu {added} thay đổi kèo vào Research.")
         except Exception as exc:  # Optional research source; retain history and publish even during outages.
-            print(f"[DraftKings] Chưa cập nhật được tỷ lệ NFL ({type(exc).__name__}).")
+            print(f"[DraftKings] Chưa cập nhật được tỷ lệ ({type(exc).__name__}).")
 
-    if "nfl" in leagues and yahoo_collect is not None:
+    if tracked_leagues and yahoo_collect is not None:
         try:
             added = yahoo_collect(conn, Path(db_path).parent, utc_now())
             research_options["yahoo_as_of"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-            print(f"[Yahoo Sports] Đã lưu {added} thay đổi kèo NFL vào Research.")
+            print(f"[Yahoo Sports] Đã lưu {added} thay đổi kèo vào Research.")
         except Exception as exc:
-            print(f"[Yahoo Sports] Chưa cập nhật được tỷ lệ NFL ({type(exc).__name__}).")
+            print(f"[Yahoo Sports] Chưa cập nhật được tỷ lệ ({type(exc).__name__}).")
 
-    if "nfl" in leagues and boards_collect is not None:
+    if tracked_leagues and boards_collect is not None:
         try:
             added = boards_collect(conn, Path(db_path).parent, utc_now())
             research_options["boards_as_of"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-            print(f"[NFL] Đã lưu {added} thay đổi từ các bảng tỷ lệ công chúng.")
+            print(f"[Public splits] Đã lưu {added} thay đổi từ các bảng tỷ lệ công chúng.")
         except Exception as exc:
-            print(f"[NFL] Chưa cập nhật được các bảng tỷ lệ công chúng ({type(exc).__name__}).")
+            print(f"[Public splits] Chưa cập nhật được các bảng tỷ lệ công chúng ({type(exc).__name__}).")
 
     _prepare_second_half_decisions(conn, db_path, now)
-    tables = build_tables(conn, now, Path(db_path).parent / "history", **research_options)
     if news_fetcher is not None:
-        from actions_tracker.sports_news import load_sports_news, refresh_sports_news
-        try:
-            count = refresh_sports_news(conn, now)
-            tables["Sports_News"] = load_sports_news(conn)
-            if count:
-                print(f"Sports news: {count} tin moi hoac thay doi.")
-        except Exception as e:
-            print(f"Sports news chua cap nhat duoc ({type(e).__name__}); dung cache hien co.")
-        from actions_tracker.match_news import load_news, refresh_news
-        try:
-            refresh_news(conn, tables["Upcoming_Board"], now, fetcher=news_fetcher)
-            tables["Match_News"] = load_news(conn, tables["Upcoming_Board"], now)
-        except Exception as e:
-            # News must never interrupt picks, grading, or publication.
-            print(f"Tin tuc chua cap nhat duoc ({type(e).__name__}); dung tin da xac minh con han.")
-        from actions_tracker.media_picks import load_picks as load_media_picks, refresh_picks
-        try:
-            refresh_picks(conn, tables["Upcoming_Board"], now, fetcher=news_fetcher)
-            from actions_tracker.media_ats import load_ats, refresh_ats
-            ats_started = monotonic()
-            refresh_ats(conn, tables["Upcoming_Board"], now, fetcher=news_fetcher)
-            ats_asof = _shift(now, seconds=int(monotonic() - ats_started) + 1)
-            tables["Media_ATS"] = load_ats(conn, tables["Upcoming_Board"], ats_asof)
-            tables["Media_Picks"] = load_media_picks(conn, tables["Upcoming_Board"], now)
-        except Exception as e:
-            print(f"Picks chuyen gia chua cap nhat duoc ({type(e).__name__}); dung picks da xac minh.")
+        research_options["media_as_of"] = _refresh_game_news(conn, now, news_fetcher)
+    tables = build_tables(conn, now, Path(db_path).parent / "history", **research_options)
     from actions_tracker.pregame_archive import refresh_snapshots
     refresh_snapshots(conn, tables, now)
     excel_ok = write_report(tables, report_path)
@@ -733,37 +744,17 @@ def main(argv: list[str] | None = None) -> int:
                            utc_now(), telegram=load_telegram(Path.cwd()), playoff_get=requests.get,
                            soccer_get=requests.get)
     if args.cmd == "news":
-        from actions_tracker.sports_news import load_sports_news, refresh_sports_news
-        from actions_tracker.match_news import board_games, load_news, refresh_news
-        from actions_tracker.media_picks import load_picks as load_media_picks, refresh_picks
         conn = db.connect(Path(args.db))
         try:
             now = utc_now()
-            tables = build_tables(conn, now, Path(args.db).parent / "history")
-            sports_count = refresh_sports_news(conn, now)
-            tables["Sports_News"] = load_sports_news(conn)
-            count = refresh_news(conn, tables["Upcoming_Board"], now, fetcher=Fetcher(delay=(0.3, 0.8)),
-                                 force=args.force)
-            tables["Match_News"] = load_news(conn, tables["Upcoming_Board"], now)
-            from actions_tracker.media_ats import load_ats, refresh_ats
-            ats_started = monotonic()
-            ats_count = refresh_ats(conn, tables["Upcoming_Board"], now, fetcher=Fetcher(delay=(0.3, 0.8)), force=args.force)
-            ats_asof = _shift(now, seconds=int(monotonic() - ats_started) + 1)
-            tables["Media_ATS"] = load_ats(conn, tables["Upcoming_Board"], ats_asof)
-            print(f"Spread chuyen gia: {len(tables['Media_ATS'])} picks; {ats_count} cap nhat.")
-            media_count = refresh_picks(conn, tables["Upcoming_Board"], now, fetcher=Fetcher(delay=(0.3, 0.8)),
-                                        force=args.force)
-            tables["Media_Picks"] = load_media_picks(conn, tables["Upcoming_Board"], now)
+            media_as_of = _refresh_game_news(conn, now, Fetcher(delay=(0.3, 0.8)), force=args.force)
+            tables = build_tables(conn, now, Path(args.db).parent / "history", media_as_of=media_as_of)
             from actions_tracker.pregame_archive import refresh_snapshots
             refresh_snapshots(conn, tables, now)
             status = [dict(row) for row in conn.execute("SELECT * FROM league_status ORDER BY league")]
             remaining = db.get_meta(conn, "odds_api_remaining")
             build_site(tables, status, Path(args.site), Path(args.report), now,
                        {"odds_api_remaining": int(remaining) if remaining is not None else None})
-            games = board_games(conn, tables["Upcoming_Board"], now, include_started=True)
-            print(f"Tin tuc: {len(games)} tran; {len(tables['Match_News'])} tom tat; {count} tin cap nhat.")
-            print(f"Sports news: {len(tables['Sports_News'])} tin; {sports_count} tin moi hoac thay doi.")
-            print(f"Winner: {len(tables['Media_Picks'])} picks chuyen gia; {media_count} picks cap nhat.")
             return 0
         finally:
             conn.close()
@@ -785,9 +776,10 @@ def main(argv: list[str] | None = None) -> int:
                telegram=tg, news_fetcher=None if getattr(args, "offline", None) else Fetcher(delay=(0.3, 0.8)),
                live_get=None if getattr(args, "offline", None) else requests.get,
                samples=not getattr(args, "offline", None), soccer=not getattr(args, "offline", None),
-               draftkings_fetch=None if getattr(args, "offline", None) else fetch_draftkings_splits,
-               yahoo_collect=None if getattr(args, "offline", None) else collect_yahoo_splits,
-               boards_collect=None if getattr(args, "offline", None) else collect_public_boards)
+               draftkings_fetch=None if getattr(args, "offline", None) else partial(fetch_draftkings_splits, leagues=leagues),
+               yahoo_collect=None if getattr(args, "offline", None) else partial(collect_yahoo_splits, leagues=leagues),
+               boards_collect=None if getattr(args, "offline", None) else partial(collect_public_boards, leagues=leagues),
+               schedule_collect=None if getattr(args, "offline", None) else collect_daily_schedule)
 
 
 if __name__ == "__main__":

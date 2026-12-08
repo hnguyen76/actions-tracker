@@ -246,9 +246,9 @@ def parse_scoreboard(data: dict) -> list[dict]:
     return out
 
 
-def _fetch_json(get, url: str):
+def _fetch_json(get, url: str, *, timeout: int = 30):
     try:
-        response = get(url, timeout=30, headers={"User-Agent": "actions-tracker/1.0"})
+        response = get(url, timeout=timeout, headers={"User-Agent": "actions-tracker/1.0"})
     except Exception:  # noqa: BLE001 - halftime odds must never stop live-score collection
         return None
     if getattr(response, "status_code", None) != 200:

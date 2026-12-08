@@ -27,7 +27,7 @@ import requests
 from actions_tracker.analysis import my_method
 from actions_tracker.build_site import _records
 from actions_tracker.config import TZ
-from actions_tracker.game_context import SUMMARY
+from actions_tracker.game_context import SUMMARY, parse_technique
 
 ASK_URL = "https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE"
 DASHBOARD = "https://trapradar.pages.dev/"
@@ -242,64 +242,6 @@ def _tonight_games(tables: dict, now: str) -> dict[int, dict]:
             if r.get("espn_event_id"):
                 game["espn_event_id"] = str(r["espn_event_id"])
     return games
-
-
-def _text(value, size: int = 90) -> str | None:
-    return " ".join(str(value).split())[:size] if value not in (None, "") else None
-
-
-def _number(value):
-    try:
-        return round(float(str(value).replace(",", "")), 1)
-    except (TypeError, ValueError):
-        return _text(value, 20)
-
-
-def parse_technique(data: dict, match: str) -> list[dict]:
-    """Both teams of one ESPN game summary, the away team first: record, ESPN's win %, season numbers per game,
-    the last five results (oldest first), statistical leaders and the injury report."""
-    comp = ((data.get("header") or {}).get("competitions") or [{}])[0]
-    teams: dict[str, dict] = {}
-    for c in comp.get("competitors") or []:
-        team, side = c.get("team") or {}, c.get("homeAway")
-        records = {r.get("type"): r.get("summary") for r in c.get("record") or []}
-        teams[str(team.get("id"))] = {
-            "match": match, "team": _text(team.get("abbreviation"), 6), "side": side,
-            "record": _text(records.get("total"), 12),
-            "record_here": _text(records.get("home" if side == "home" else "road"), 12),   # home or road record
-            "espn_win_pct": None, "per_game": {}, "last_five": [], "leaders": [], "injuries": []}
-    of = lambda block: teams.get(str((block.get("team") or {}).get("id")))
-    predictor = data.get("predictor") or {}
-    for key in ("homeTeam", "awayTeam"):
-        row = teams.get(str((predictor.get(key) or {}).get("id")))
-        if row:
-            row["espn_win_pct"] = _number(predictor[key].get("gameProjection"))
-    for block in (data.get("boxscore") or {}).get("teams") or []:
-        if row := of(block):
-            row["per_game"] = {_text(s.get("name"), 40): _number(s.get("displayValue"))
-                               for s in (block.get("statistics") or [])[:14] if s.get("name")}
-    for block in data.get("lastFiveGames") or []:
-        if row := of(block):
-            for ev in (block.get("events") or [])[-5:]:
-                opponent = (ev.get("opponent") or {}).get("abbreviation")
-                row["last_five"].append(_text(f"{str(ev.get('gameDate') or '')[5:10]} {ev.get('atVs')} {opponent} "
-                                              f"{ev.get('gameResult')} {ev.get('score')}", 40))
-    for block in data.get("leaders") or []:
-        if row := of(block):
-            for cat in (block.get("leaders") or [])[:6]:
-                top = (cat.get("leaders") or [{}])[0]
-                name = (top.get("athlete") or {}).get("displayName")
-                if name:
-                    row["leaders"].append(_text(f"{cat.get('name')}: {name} {top.get('displayValue') or ''}"))
-    for block in data.get("injuries") or []:
-        if row := of(block):
-            for injury in (block.get("injuries") or [])[:10]:
-                athlete = injury.get("athlete") or {}
-                where = (injury.get("details") or {}).get("type")
-                row["injuries"].append(_text(f"{athlete.get('displayName')} "
-                                             f"{(athlete.get('position') or {}).get('abbreviation') or ''} "
-                                             f"{injury.get('status')}" + (f" ({where})" if where else "")))
-    return sorted((t for t in teams.values() if t["team"]), key=lambda t: t["side"] != "away")
 
 
 def team_technique(tables: dict, now: str, get=requests.get) -> list[dict]:

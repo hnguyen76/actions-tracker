@@ -105,3 +105,25 @@ def test_collection_filters_game_urls_and_respects_postfetch_kickoff(tmp_path):
     calls.clear()
     assert collect(NOW) == 0
     assert calls == []
+
+
+@pytest.mark.parametrize(("league", "event", "away", "home"), [
+    ("nba", "2026120829", "SA", "MEM"), ("ncaaf", "202612120097", "NAVY", "ARMY")])
+def test_nba_and_college_game_identification_and_archive(tmp_path, league, event, away, home):
+    from actions_tracker.yahoo_splits import yahoo_history
+
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    connection.execute("CREATE TABLE games(id, away_abbr, home_abbr, start_time, status, league)")
+    connection.execute("INSERT INTO games VALUES(99,?,?,?,'scheduled',?)", (away, home, KICKOFF, league))
+    item = game()
+    url = f"https://sports.yahoo.com/{league}/visiting-team-home-team-{event}/"
+    item.update(gameId=f"{league}.g.{event}", alias={"url": url})
+    item["awayTeam"]["abbreviation"], item["homeTeam"]["abbreviation"] = away, home
+    docs = {url: board(item), yahoo._BOARDS[league]: board(item)}
+    assert not yahoo.parse_yahoo_game(board(item), KEY, url, "nfl")
+    assert yahoo.collect_yahoo_splits(connection, tmp_path, NOW, get_text=docs.__getitem__, clock=lambda: NOW) == 3
+    rows = yahoo_history(tmp_path, NOW)
+    assert len(rows) == 6
+    assert {(r["league"], r["game_id"], r["source_url"]) for r in rows} == {(league, 99, url)}
+    connection.close()

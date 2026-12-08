@@ -1,4 +1,4 @@
-"""Read full-game NFL Public Bet % from the ordinary Yahoo Sports website."""
+"""Read full-game Public Bet % from the ordinary Yahoo Sports website."""
 
 import json
 import logging
@@ -11,12 +11,14 @@ from pathlib import Path
 
 import requests
 
-from actions_tracker.media_ats import _team_code
-from actions_tracker.public_boards import upcoming_nfl_games
+from actions_tracker.public_split_teams import board_team_code
+from actions_tracker.public_boards import upcoming_public_games
 from actions_tracker.yahoo_splits import store_yahoo_splits
 
 BOARD_URL = "https://sports.yahoo.com/nfl/odds/"
-_EVENT_URL = re.compile(r"https://sports\.yahoo\.com/nfl/[a-z0-9-]+-(\d{11})/")
+_BOARDS = {"nfl": BOARD_URL, "nba": "https://sports.yahoo.com/nba/odds/",
+           "ncaaf": "https://sports.yahoo.com/college-football/odds/"}
+_EVENT_URL = re.compile(r"https://sports\.yahoo\.com/(nfl|nba|ncaaf)/[a-z0-9()-]+-(\d{10,12})/")
 _MARKETS = {"SPREAD": "spread", "MONEY_LINE": "ml", "OVER_UNDER": "total"}
 _LOG = logging.getLogger(__name__)
 
@@ -79,14 +81,14 @@ def _utc(value):
     return dt.astimezone(timezone.utc)
 
 
-def _game_info(item):
+def _game_info(item, league="nfl"):
     if item.get("status") != "PREGAME" or not isinstance(item.get("alias"), dict):
         return None
     url = item["alias"].get("url")
     match = _EVENT_URL.fullmatch(url) if isinstance(url, str) else None
-    if not match or item.get("gameId") != f"nfl.g.{match[1]}":
+    if not match or match[1] != league or item.get("gameId") != f"{league}.g.{match[2]}":
         return None
-    teams = [_team_code(item[k].get("abbreviation"), "nfl") for k in ("awayTeam", "homeTeam")]
+    teams = [board_team_code(item[k].get("abbreviation"), league) for k in ("awayTeam", "homeTeam")]
     if not all(teams) or teams[0] == teams[1] or not isinstance(item.get("startTime"), str):
         return None
     try:
@@ -138,10 +140,10 @@ def _market_pair(bet, market, team_ids):
     return sorted((first, second), key=lambda r: r["side"])
 
 
-def parse_yahoo_game(html, game_key, source_url):
+def parse_yahoo_game(html, game_key, source_url, league="nfl"):
     markets = {}
     for game in _page_games(html):
-        if _game_info(game) != (game_key, source_url) or not isinstance(game.get("bets"), list):
+        if _game_info(game, league) != (game_key, source_url) or not isinstance(game.get("bets"), list):
             continue
         ids = {game["awayTeam"].get("teamId"): "away", game["homeTeam"].get("teamId"): "home"}
         if len(ids) != 2 or None in ids:
@@ -170,35 +172,47 @@ def _clock():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def collect_yahoo_splits(conn, data_dir: Path, now: str, *, get_text=None, clock=None) -> int:
-    """Only fetch linked NFL games tracked locally, and verify each game again at capture."""
+def collect_yahoo_splits(conn, data_dir: Path, now: str, *, get_text=None, clock=None,
+                         leagues=("nfl", "nba", "ncaaf")) -> int:
+    """Read only the Yahoo event links that match locally scheduled games."""
     current = _utc(now)
     fetch = get_text or _get
     clock = clock or _clock
-    tracked = {}
-    for game in upcoming_nfl_games(conn, current):
-        key = (_team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"), _utc(game["start_time"]))
-        tracked[key] = None if key in tracked else game
-    if not tracked:
-        return 0
-    pages = set()
-    for item in _page_games(fetch(BOARD_URL)):
-        match = _game_info(item)
-        if match and tracked.get(match[0]):
-            pages.add(match)
-
-    def scan(args):
-        key, url = args
+    targets = []
+    for league, board in _BOARDS.items():
+        if league not in leagues:
+            continue
+        tracked = {}
+        for game in upcoming_public_games(conn, current, league):
+            key = (board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league),
+                   _utc(game["start_time"]))
+            tracked[key] = None if key in tracked else game
+        if not tracked:
+            continue
         try:
-            rows = parse_yahoo_game(fetch(url), key, url)
-            return tracked[key], rows, clock(), url
+            matches = {_game_info(item, league) for item in _page_games(fetch(board))}
+        except (requests.RequestException, ValueError) as exc:
+            _LOG.warning("Yahoo Sports %s unavailable (%s)", league, type(exc).__name__)
+            continue
+        urls = {}
+        for match in matches:
+            if match and tracked.get(match[0]):
+                key, url = match
+                urls[key] = url if key not in urls else None
+        targets.extend((league, tracked[key], key, url) for key, url in urls.items() if url)
+
+    def scan(target):
+        league, game, key, url = target
+        try:
+            rows = parse_yahoo_game(fetch(url), key, url, league)
+            return game, rows, clock(), url
         except (requests.RequestException, ValueError) as exc:
             _LOG.warning("Yahoo Sports skipped %s (%s)", url, type(exc).__name__)
-            return tracked[key], [], None, url
+            return game, [], None, url
 
     changed = 0
     with ThreadPoolExecutor(max_workers=3) as workers:
-        for game, rows, observed, url in workers.map(scan, sorted(pages)):
+        for game, rows, observed, url in workers.map(scan, targets):
             if rows and current <= _utc(observed) < _utc(game["start_time"]):
                 changed += store_yahoo_splits(data_dir, game, rows, bets_captured_at=observed,
                                               money_captured_at=observed, source_url=url, provider="Action Network")

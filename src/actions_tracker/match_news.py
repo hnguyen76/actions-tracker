@@ -87,7 +87,7 @@ def eligible_games(conn, board, now):
 RECENT_H = 12  # games that kicked off this recently keep showing the news verified before kickoff
 
 
-def board_games(conn, board, now, include_started=False):
+def board_games(conn, board, now, include_started=False, *, fixtures=()):
     """Every NFL/NCAAF game with picks on the upcoming board (the whole decision card), optionally plus picked
     games that kicked off within RECENT_H hours."""
     ids = set()
@@ -110,7 +110,24 @@ def board_games(conn, board, now, include_started=False):
         games += [g for row in cursor for g in [dict(zip(names, row))]
                   if g["id"] not in seen and g.get("status") not in
                   ("complete", "closed", "canceled", "cancelled", "postponed")]
-    return games
+    return with_daily_fixtures(fixtures, games, now, include_started, ("nfl", "ncaaf", "nba"))
+
+
+def with_daily_fixtures(fixtures, existing, now, include_started, leagues):
+    by_id = {game["id"]: game for game in existing}
+    for fixture in fixtures:
+        if fixture["league"] not in leagues or fixture.get("status") in ("canceled", "cancelled", "postponed"):
+            continue
+        if not include_started and _time(fixture["start_time"]) <= _time(now):
+            continue
+        by_id[fixture["id"]] = {**by_id.get(fixture["id"], {}), **fixture}
+    return list(by_id.values())
+
+
+def fixture_index(games):
+    index = {game["schedule_id"]: game for game in games if game.get("schedule_id") is not None}
+    index.update((game["id"], game) for game in games)
+    return index
 
 
 def _schema(conn):
@@ -272,10 +289,10 @@ def _download(url):
     return response.text
 
 
-def refresh_news(conn, board, now, fetcher=None, force=False):
+def refresh_news(conn, board, now, fetcher=None, force=False, *, fixtures=()):
     """Refresh public reports for upcoming and recent live games; failures leave fresh cache intact."""
     try:
-        games = board_games(conn, board, now, include_started=True)  # upcoming board plus picked games live <12h
+        games = board_games(conn, board, now, include_started=True, fixtures=fixtures)  # upcoming board plus picked games live <12h
         if not games:
             return 0
         _schema(conn)
@@ -340,20 +357,27 @@ def refresh_news(conn, board, now, fetcher=None, force=False):
         return 0
 
 
-def load_news(conn, board, now):
+def load_news(conn, board, now, *, fixtures=()):
     """No-network, read-only view for the current highlighted games only."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_news'").fetchone():
         return pd.DataFrame(columns=NEWS_COLS)
-    ids = {g["id"] for g in board_games(conn, board, now, include_started=True)}
+    ids = fixture_index(board_games(conn, board, now, include_started=True, fixtures=fixtures))
     if not ids:
         return pd.DataFrame(columns=NEWS_COLS)
     cursor = conn.execute("SELECT * FROM match_news")
     names = [c[0] for c in cursor.description]
     items = [dict(zip(names, row)) for row in cursor]
-    items = [r for r in items if r["game_id"] in ids and r["sentiment"] in ("positive", "negative") and _allowed(r["url"]) and _fresh(r, now)]
+    items = [dict(r, game_id=ids[r["game_id"]]["id"]) for r in items
+             if r["game_id"] in ids and _allowed(r["url"]) and _fresh(r, now)]
     items.sort(key=lambda r: (r["published_at"], r["priority"], r["fetched_at"]), reverse=True)
-    counts, selected = {}, []
+    counts, selected, seen = {}, [], set()
     for item in items:
+        subject = (item["game_id"], item["team_abbr"], item["subject"])
+        if subject in seen:
+            continue
+        seen.add(subject)
+        if item["sentiment"] not in ("positive", "negative"):
+            continue
         key = (item["game_id"], item["team_abbr"], item["sentiment"])
         if counts.get(key, 0) < 2:
             selected.append(item)

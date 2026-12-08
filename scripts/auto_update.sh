@@ -3,7 +3,7 @@
 #   auto_update.sh update   every 15 min: `run --budget` (picks, ESPN lines/scores, news, rules)
 #   auto_update.sh alert    every 5 min:  Telegram message ~15 min before kickoff (collects first when due)
 #   auto_update.sh live     every 5 min:  ESPN live scores + finals (light)
-#   auto_update.sh news     every 15 min overnight: ESPN breaking + Yahoo Sports, then rebuild
+#   auto_update.sh news     every 15 min overnight: the first pass each ET hour scans the full slate; others refresh news
 #   auto_update.sh traffic  hourly: cookieless traffic summary + health/anomaly alert to Telegram
 #   auto_update.sh bookscan every 5 min: private read-only WagerHub/WCSports scan
 #   auto_update.sh sync     every 5 min, 24/7: pull code, rebuild locally and publish only when HEAD changed
@@ -167,6 +167,9 @@ publish_site() {
   fi
   if "$PY" scripts/publish_site.py; then
     git rev-parse HEAD 2>/dev/null > "$PUBLISHED_HEAD"
+    if [ "$MODE" = update ] && [ "${collection_code:-1}" -eq 0 ]; then
+      printf '%s\n' "$scan_hour" > "$scan_stamp"
+    fi
   fi
 }
 
@@ -177,7 +180,8 @@ collect_and_commit() {
   fi
   # shellcheck disable=SC2086
   "$PY" -m actions_tracker $CMD
-  echo "$MODE ma thoat: $?"
+  collection_code=$?
+  echo "$MODE ma thoat: $collection_code"
   if [ "$MODE" = bookscan ]; then return; fi
   git add data/actions.db
   if ! git diff --cached --quiet; then
@@ -203,6 +207,19 @@ if [ "$MODE" = sync ]; then
   echo "=== xong $MODE ==="
   exit 0
 fi
+
+# Reuse the installed news schedule. The first available overnight slot collects picks, splits and ESPN
+# leaders for the new ET date, even when a different job held the lock at the top of the hour.
+scan_hour="$(TZ=America/New_York date '+%Y-%m-%d-%H')"
+scan_stamp="$(git rev-parse --git-path actions-last-slate-hour)"
+case "$MODE/${scan_hour##*-}" in
+  news/0[0-9]|news/10)
+    if [ "$(cat "$scan_stamp" 2>/dev/null || true)" != "$scan_hour" ]; then
+      MODE=update
+      CMD="run --budget"
+      echo "Quet lich, expert, bet split va ESPN top 10 cho khung gio $scan_hour ET."
+    fi ;;
+esac
 
 collect_and_commit
 if [ "$COMMITTED" = 1 ] && ! git push -q 2>/dev/null; then

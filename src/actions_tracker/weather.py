@@ -5,13 +5,18 @@ forecast (temperature, condition). For outdoor games the hourly forecast at kick
 rain, wind, gusts) comes from Open-Meteo, geocoded from the stadium's city/state and cached.
 """
 
+import math
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 
 import pandas as pd
 import requests
 
 GEO = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
+HTTP_TIMEOUT = 5
+SCAN_SECONDS = 40  # allow the last in-flight call to finish within its socket timeout
 REFRESH_H = 1.0  # a game's forecast is refreshed at most hourly
 WEATHER_COLS = ["game_id", "venue", "city", "state", "indoor", "condition", "temp_f", "precip_pct", "wind_mph",
                 "gust_mph", "updated_at"]
@@ -88,63 +93,123 @@ def _schema(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS geo_cache(city TEXT, state TEXT, lat REAL, lon REAL, PRIMARY KEY(city, state))")
 
 
-def _geocode(conn, city, state, get):
-    row = conn.execute("SELECT lat, lon FROM geo_cache WHERE city=? AND state=?", (city, state)).fetchone()
-    if row:
-        return (row[0], row[1]) if row[0] is not None else None
-    r = get(GEO, params={"name": city, "count": 10, "country": "US"}, timeout=30)
-    hits = (r.json() or {}).get("results", []) if r.status_code == 200 else []
-    want = STATES.get(str(state or "").upper(), state)
-    hit = next((h for h in hits if h.get("admin1") == want), hits[0] if hits and not state else None)
-    lat, lon = (hit["latitude"], hit["longitude"]) if hit else (None, None)
-    conn.execute("INSERT OR REPLACE INTO geo_cache VALUES (?,?,?,?)", (city, state, lat, lon))
-    return (lat, lon) if hit else None
+def _number(value):
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def _geocode(city, state, get):
+    r = get(GEO, params={"name": city, "count": 10, "country": "US"}, timeout=HTTP_TIMEOUT)
+    if r.status_code != 200:
+        return None
+    hits = (r.json() or {}).get("results") or []
+    want = STATES.get(state.upper(), state)
+    for hit in hits:
+        if not isinstance(hit, dict) or (want and hit.get("admin1") != want):
+            continue
+        lat, lon = _number(hit.get("latitude")), _number(hit.get("longitude"))
+        if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180:
+            return lat, lon
+    return None
 
 
 def _forecast(lat, lon, kickoff: str, get):
-    r = get(FORECAST, timeout=30, params={
+    r = get(FORECAST, timeout=HTTP_TIMEOUT, params={
         "latitude": lat, "longitude": lon, "timezone": "UTC", "forecast_days": 7,
         "hourly": "temperature_2m,precipitation_probability,wind_speed_10m,wind_gusts_10m",
         "temperature_unit": "fahrenheit", "wind_speed_unit": "mph"})
     if r.status_code != 200:
-        return None
+        return {}
     h = (r.json() or {}).get("hourly") or {}
     times = h.get("time") or []
     target = pd.Timestamp(kickoff).tz_convert("UTC").floor("h").strftime("%Y-%m-%dT%H:%M")
-    if target not in times:
-        return None
+    if not isinstance(times, list) or target not in times:
+        return {}
     i = times.index(target)
-    pick = lambda k: (h.get(k) or [None] * len(times))[i]  # noqa: E731
-    return {"temp_f": pick("temperature_2m"), "precip_pct": pick("precipitation_probability"),
-            "wind_mph": pick("wind_speed_10m"), "gust_mph": pick("wind_gusts_10m")}
+    metrics = {"temp_f": "temperature_2m", "precip_pct": "precipitation_probability",
+               "wind_mph": "wind_speed_10m", "gust_mph": "wind_gusts_10m"}
+    result = {}
+    for metric, key in metrics.items():
+        values = h.get(key)
+        if isinstance(values, list) and i < len(values) and _number(values[i]) is not None:
+            result[metric] = values[i]
+    return result
 
 
 def store_weather(conn: sqlite3.Connection, games: dict, now: str, get=requests.get) -> int:
-    """games: {game_id: {"start_time", "venue": parse_venue(...)}} for upcoming games. Returns games updated."""
+    """Fetch uncached outdoor forecasts concurrently, then save ESPN's venue and best available weather."""
     _schema(conn)
-    done = 0
-    for gid, g in games.items():
-        v = g.get("venue") or {}
-        if not v.get("venue"):
-            continue
-        last = conn.execute("SELECT updated_at FROM game_weather WHERE game_id=?", (gid,)).fetchone()
-        if last and pd.Timestamp(now) - pd.Timestamp(last[0]) < pd.Timedelta(hours=REFRESH_H):
-            continue
-        row = {"temp_f": v.get("temp_f"), "precip_pct": None, "wind_mph": None, "gust_mph": None}
+    conn.commit()  # Earlier collection steps can have pending writes; release them before external I/O.
+    fresh_after = (pd.Timestamp(now) - pd.Timedelta(hours=REFRESH_H)).isoformat()
+    if not games:
+        return 0
+    placeholders = ",".join("?" for _ in games)
+    history = conn.execute(f"""SELECT game_id, julianday(updated_at), julianday(updated_at) > julianday(?)
+                               FROM game_weather WHERE game_id IN ({placeholders})""", (fresh_after, *games))
+    last = {gid: (updated or 0, bool(fresh)) for gid, updated, fresh in history}
+    candidates = [(gid, g) for gid, g in games.items() if not last.get(gid, (0, False))[1] and (g.get("venue") or {}).get("venue")]
+    # Cold games first, then the oldest attempt. Kickoff breaks ties within each group.
+    due = sorted(candidates, key=lambda item: (last.get(item[0], (0, False))[0], item[1]["start_time"], item[0]))
+    if not due:
+        return 0
+    locations = {(city, state or ""): (lat, lon) for city, state, lat, lon in conn.execute(
+        "SELECT city,state,lat,lon FROM geo_cache WHERE lat IS NOT NULL AND lon IS NOT NULL")}
+    outdoor = {}
+    for _, game in due:
+        v = game["venue"]
         if not v.get("indoor") and v.get("city"):
+            outdoor.setdefault((v["city"], v.get("state") or ""), {})[game["start_time"]] = None
+
+    deadline = monotonic() + SCAN_SECONDS
+
+    def fetch(place):
+        bad_response = (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, OverflowError)
+        if monotonic() >= deadline:
+            return place, None, {}
+        coords = locations.get(place)
+        try:
+            if coords is None:
+                coords = _geocode(*place, get)
+        except bad_response:
+            pass
+        if not coords:
+            # This city was attempted. Use ESPN for its fixtures and let the next poll try other cities first.
+            return place, None, {(place, kickoff): {} for kickoff in outdoor[place]}
+        forecasts = {}
+        for kickoff in outdoor[place]:
+            if monotonic() >= deadline:
+                break
             try:
-                where = _geocode(conn, v["city"], v.get("state"), get)
-                fc = _forecast(*where, g["start_time"], get) if where else None
-                if fc:
-                    row.update({k: x for k, x in fc.items() if x is not None})
-            except (requests.RequestException, ValueError, KeyError):
-                pass  # keep ESPN's short forecast
-        conn.execute("INSERT OR REPLACE INTO game_weather VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (gid, v.get("venue"), v.get("city"), v.get("state"), int(bool(v.get("indoor"))),
-                      v.get("condition"), row["temp_f"], row["precip_pct"], row["wind_mph"], row["gust_mph"], now))
-        done += 1
-    conn.commit()
-    return done
+                forecasts[place, kickoff] = _forecast(*coords, kickoff, get)
+            except bad_response:
+                forecasts[place, kickoff] = {}
+        return place, coords, forecasts
+
+    readings = {}
+    new_locations = []
+    # Worker threads do network I/O only. SQLite stays on its owner thread.
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        for place, coords, forecasts in workers.map(fetch, outdoor):
+            readings.update(forecasts)
+            if coords and place not in locations:
+                new_locations.append((*place, *coords))
+    rows = []
+    for gid, g in due:
+        v = g["venue"]
+        place = (v.get("city"), v.get("state") or "")
+        if not v.get("indoor") and v.get("city") and (place, g["start_time"]) not in readings:
+            continue  # Its request never started. Retain the cache and its place in the next scan.
+        fc = {} if v.get("indoor") else readings.get((place, g["start_time"]), {})
+        rows.append((gid, v["venue"], v.get("city"), v.get("state"), int(bool(v.get("indoor"))), v.get("condition"),
+                     fc.get("temp_f", v.get("temp_f")), fc.get("precip_pct"), fc.get("wind_mph"), fc.get("gust_mph"), now))
+    with conn:
+        conn.executemany("INSERT OR REPLACE INTO geo_cache VALUES (?,?,?,?)", new_locations)
+        before = conn.total_changes
+        conn.executemany("""INSERT INTO game_weather VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(game_id) DO UPDATE SET venue=excluded.venue, city=excluded.city, state=excluded.state,
+            indoor=excluded.indoor, condition=excluded.condition, temp_f=excluded.temp_f,
+            precip_pct=excluded.precip_pct, wind_mph=excluded.wind_mph, gust_mph=excluded.gust_mph,
+            updated_at=excluded.updated_at WHERE julianday(excluded.updated_at)>julianday(game_weather.updated_at)""", rows)
+    return conn.total_changes - before
 
 
 def weather_table(conn: sqlite3.Connection, now: str) -> pd.DataFrame:

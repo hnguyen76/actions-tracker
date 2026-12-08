@@ -29,31 +29,43 @@ def draftkings_history(data_dir: Path, as_of: str) -> list[dict]:
             continue
         if row.get("last_captured_at") and datetime.fromisoformat(row["last_captured_at"]).timestamp() > cutoff:
             row = {**row, "last_captured_at": first, "last_source_updated_at": source}
-        entry_id = f"dk-{row['game_id']}-{row['market']}-{row['side']}-{source}"
+        league = row.get("league", "nfl")
+        prefix = "dk" if league == "nfl" else f"dk-{league}"
+        entry_id = f"{prefix}-{row['game_id']}-{row['market']}-{row['side']}-{source}"
         records[entry_id] = {
-            **row, "entry_id": entry_id, "kind": "draftkings", "league": "nfl",
+            **row, "entry_id": entry_id, "kind": "draftkings", "league": league,
             "match": f"{row['away_abbr']}@{row['home_abbr']}",
             "et_date": datetime.fromisoformat(row["start_time"]).astimezone(ZoneInfo(TZ)).date().isoformat(),
         }
     return list(records.values())
 
 
-def latest_market_splits(rows: list[dict]) -> dict:
+def latest_market_splits(rows: list[dict], *, league: str | None = None) -> dict:
     """Select both sides of the same most recent market observation."""
     latest = {}
+    leagues = {}
+    ambiguous = set()
     for row in rows:
+        sport = row.get("league", "nfl")
+        if league is not None and league != sport:
+            continue
         key = row["game_id"], row["market"]
+        if leagues.setdefault(key, sport) != sport:
+            ambiguous.add(key)
+            continue
         stamp = row.get("last_source_updated_at") or row["source_updated_at"]
-        if key not in latest or stamp > latest[key]["source_updated_at"]:
+        captured = row.get("last_captured_at") or row.get("captured_at")
+        order = (stamp, captured or "")
+        if key not in latest or order > latest[key]["order"]:
             latest[key] = {"market": row["market"], "source_updated_at": stamp,
-                           "captured_at": row.get("last_captured_at") or row.get("captured_at"), "sides": {}}
+                           "captured_at": captured, "order": order, "sides": {}}
             for field in ("bets_captured_at", "money_captured_at", "provider", "time_basis", "split_source", "source_label",
                           "source_url", "source_type", "sample_type", "published_at"):
                 if row.get(field):
                     latest[key][field] = row[field]
             if row.get("last_published_at"):
                 latest[key]["published_at"] = row["last_published_at"]
-        if stamp == latest[key]["source_updated_at"]:
+        if order == latest[key]["order"]:
             side = row["side"]
             label = row.get(f"{side}_abbr") or side.title()
             latest[key]["sides"][side] = {"label": label, "line": row["line"],
@@ -66,6 +78,7 @@ def latest_market_splits(rows: list[dict]) -> dict:
     result = {}
     for key, quote in latest.items():
         pair = ("over", "under") if key[1] == "total" else ("away", "home")
-        if all(side in quote["sides"] for side in pair):
+        if key not in ambiguous and all(side in quote["sides"] for side in pair):
+            del quote["order"]
             result[key] = {**quote, "sides": [quote["sides"][s] for s in pair]}
     return result
