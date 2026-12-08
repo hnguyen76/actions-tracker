@@ -7,7 +7,9 @@ work by hand in any session. `<scratch>` below is the session's scratchpad direc
 
 ## Steps
 
-1. **Newest code and data.** `git fetch origin main && git checkout -q --detach origin/main`. If
+1. **Newest code and data.** A session started by the task has no checkout: `cd /home/user && git clone -q
+   https://github.com/hnguyen76/actions-tracker.git && cd actions-tracker` (the repository is public). In an
+   existing checkout: `git fetch origin main && git checkout -q --detach origin/main`. Then, if
    `python -c "import actions_tracker"` fails: `pip install -q -e .`
 2. **Read the live page first:** Artifact tool, `action: "read"`, the url above. A publish to a page the session has
    not read is refused. Its `<script id="knowledge">` JSON holds the data time (`about.data_as_of_et`) and, when one
