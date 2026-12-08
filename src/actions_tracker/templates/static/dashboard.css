@@ -1073,3 +1073,19 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
   .fixture-info { padding: 8px; }
   .fixture-info .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.fixture-history { margin-block: 12px; min-width: 0; }
+.fixture-history h4 { margin: 0 0 8px; }
+.fixture-history-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.fixture-history-teams button { color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 6px; cursor: pointer; }
+.fixture-history-teams button[aria-pressed="true"] { color: var(--ink); font-weight: 700; border-color: var(--accent); }
+.fixture-history-scroll { overflow-x: auto; }
+.fixture-history table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.fixture-history th, .fixture-history td { white-space: nowrap; padding: 8px 7px; text-align: left; }
+.fixture-history th { color: var(--muted); font-weight: 600; }
+.fixture-history tbody tr { border-top: 1px solid var(--border); }
+.fixture-history .history-win { color: var(--win); }
+.fixture-history .history-loss { color: var(--loss); }
+.fixture-history-note { display: block; margin-top: 6px; color: var(--muted); }
+.fixture-info > .fixture-technique { min-width: 0; }
+.fixture-history-scroll { max-width: 100%; }

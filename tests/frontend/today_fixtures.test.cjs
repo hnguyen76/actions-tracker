@@ -24,7 +24,7 @@ function dashboard(sources = {}) {
   const context = {
     tr, document: { getElementById: id => id === 'today-fixtures' ? host : list },
     el: element, scoreOf: () => null, leagueName: value => value.toUpperCase(),
-    splitTime: String, num: String, T: () => [], state: {day:'2026-12-08'},
+    splitTime: String, num: String, numberFormat: () => ({ format: String }), T: () => [], state: {day:'2026-12-08'},
     crowdDetails(markets, key, open) {
       charts.push({markets, key, open});
       return element('details', {text:'SPLIT CHART'});
@@ -37,7 +37,7 @@ function dashboard(sources = {}) {
     matchNewsCell() {}, atsPicksCell() {}, mediaPicksCell() {}, playoffContextCell() {}, weatherCell() {},
     ...sources,
   };
-  const api = vm.runInNewContext(schedule + '\n({renderTodayFixtures, fixtureScore, fixtureExpertText})', context);
+  const api = vm.runInNewContext(schedule + '\n({renderTodayFixtures, fixtureScore, fixtureExpertText, historicalMarkets})', context);
   return { api, list, host, charts };
 }
 
@@ -102,4 +102,24 @@ test('pick and unit counts retain side identity, known zero and missing-unit dat
     a_label:'ATL', a_count:3, a_units:1.5, a_missing:1, b_label:'BOS', b_count:0, b_units:0, b_missing:0,
   });
   assert.equal(api.fixtureExpertText({}, {market:'ml', experts:[]}), '');
+});
+
+test("five-game history grades the chosen team's closing spread and displays the winner's moneyline", () => {
+  const { api } = dashboard();
+  const event = { id: "401", homeTeamScore: "107", awayTeamScore: "98" };
+  const competition = { id: "401", status: { type: { completed: true } },
+    competitors: [{ homeAway: "home", team: { abbreviation: "ATL" } }] };
+  const summary = { header: { competitions: [competition] }, pickcenter: [{
+    provider: { name: "DraftKings" }, pointSpread: {
+      home: { close: { line: "+1.5" } }, away: { close: { line: "-1.5" } },
+    }, total: { over: { close: { line: "o226.5" } } },
+    moneyline: { home: { close: { odds: "-103" } } },
+  }] };
+  const home = api.historicalMarkets(summary, event, "home");
+  assert.equal(home.spread, "+1.5 W");
+  assert.equal(home.total, "U 226.5");
+  assert.equal(home.moneyline, "ATL -103");
+  assert.equal(api.historicalMarkets(summary, event, "away").spread, "-1.5 L");
+  competition.status.type.completed = false;
+  assert.equal(api.historicalMarkets(summary, event, "home").spread, undefined);
 });
