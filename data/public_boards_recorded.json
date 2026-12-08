@@ -97,5 +97,231 @@
         "money_pct": 12
       }
     ]
+  },
+  {
+    "split_source": "fox",
+    "game_id": 291021,
+    "market": "spread",
+    "captured_at": "2026-12-08T00:09:40.905Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "FOX Sports",
+    "provider": "FOX Sports",
+    "source_url": "https://www.foxsports.com/nfl/week-13-dallas-cowboys-vs-seattle-seahawks-dec-07-2026-game-boxscore-11310?tab=odds",
+    "sample_type": "unattributed",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 6.0,
+        "odds": null,
+        "tickets_pct": 64,
+        "money_pct": 53
+      },
+      {
+        "side": "home",
+        "line": -6.0,
+        "odds": null,
+        "tickets_pct": 36,
+        "money_pct": 47
+      }
+    ]
+  },
+  {
+    "split_source": "fox",
+    "game_id": 291021,
+    "market": "ml",
+    "captured_at": "2026-12-08T00:09:40.905Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "FOX Sports",
+    "provider": "FOX Sports",
+    "source_url": "https://www.foxsports.com/nfl/week-13-dallas-cowboys-vs-seattle-seahawks-dec-07-2026-game-boxscore-11310?tab=odds",
+    "sample_type": "unattributed",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": null,
+        "odds": 218,
+        "tickets_pct": 17,
+        "money_pct": 39
+      },
+      {
+        "side": "home",
+        "line": null,
+        "odds": -265,
+        "tickets_pct": 83,
+        "money_pct": 61
+      }
+    ]
+  },
+  {
+    "split_source": "fox",
+    "game_id": 291021,
+    "market": "total",
+    "captured_at": "2026-12-08T00:09:40.905Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "FOX Sports",
+    "provider": "FOX Sports",
+    "source_url": "https://www.foxsports.com/nfl/week-13-dallas-cowboys-vs-seattle-seahawks-dec-07-2026-game-boxscore-11310?tab=odds",
+    "sample_type": "unattributed",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "over",
+        "line": 51.5,
+        "odds": null,
+        "tickets_pct": 29,
+        "money_pct": 18
+      },
+      {
+        "side": "under",
+        "line": 51.5,
+        "odds": null,
+        "tickets_pct": 71,
+        "money_pct": 82
+      }
+    ]
+  },
+  {
+    "split_source": "espn_pickem",
+    "game_id": 291021,
+    "market": "ml",
+    "captured_at": "2026-12-08T00:09:40.030Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "ESPN NFL Pick’em",
+    "provider": "ESPN NFL Pick’em",
+    "source_url": "https://fantasy.espn.com/games/nfl-pickem-2026/make-picks",
+    "sample_type": "community",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": null,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 14.81,
+        "pick_count": 88348
+      },
+      {
+        "side": "home",
+        "line": null,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 85.19,
+        "pick_count": 508313
+      }
+    ]
+  },
+  {
+    "split_source": "espn_pickem",
+    "game_id": 291021,
+    "market": "spread",
+    "captured_at": "2026-12-08T00:09:40.030Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "ESPN NFL Pick’em",
+    "provider": "ESPN NFL Pick’em",
+    "source_url": "https://fantasy.espn.com/games/nfl-pickem-2026/make-picks",
+    "sample_type": "community",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 6.5,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 43.12,
+        "pick_count": 44220
+      },
+      {
+        "side": "home",
+        "line": -6.5,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 56.88,
+        "pick_count": 58335
+      }
+    ]
+  },
+  {
+    "split_source": "yahoo_pickem",
+    "game_id": 291021,
+    "market": "ml",
+    "captured_at": "2026-12-08T00:09:40.863Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "Yahoo Fantasy Pick’em",
+    "provider": "Yahoo Fantasy Pick’em",
+    "source_url": "https://football.fantasysports.yahoo.com/pickem/pickdistribution?gid=&week=13&type=",
+    "sample_type": "community",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": null,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 12,
+        "pick_count": null
+      },
+      {
+        "side": "home",
+        "line": null,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 88,
+        "pick_count": null
+      }
+    ]
+  },
+  {
+    "split_source": "yahoo_pickem",
+    "game_id": 291021,
+    "market": "spread",
+    "captured_at": "2026-12-08T00:09:40.863Z",
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "Yahoo Fantasy Pick’em",
+    "provider": "Yahoo Fantasy Pick’em",
+    "source_url": "https://football.fantasysports.yahoo.com/pickem/pickdistribution?gid=&week=13&type=s",
+    "sample_type": "community",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 6.5,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 38,
+        "pick_count": null
+      },
+      {
+        "side": "home",
+        "line": -6.5,
+        "odds": null,
+        "tickets_pct": null,
+        "money_pct": null,
+        "picks_pct": 62,
+        "pick_count": null
+      }
+    ]
   }
 ]

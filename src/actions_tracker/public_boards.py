@@ -4,7 +4,10 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
-from actions_tracker import splits_covers, splits_sbd, splits_scoresandodds, splits_vsin, splits_wagertalk
+from actions_tracker import (
+    splits_covers, splits_espn_pickem, splits_fox, splits_sbd, splits_scoresandodds, splits_vsin,
+    splits_wagertalk, splits_yahoo_pickem,
+)
 from actions_tracker.public_split_store import store_public_splits
 
 _LOG = logging.getLogger(__name__)
@@ -15,6 +18,9 @@ BOARDS = {
     "scoresandodds": ("ScoresAndOdds", "aggregate", "board", splits_scoresandodds.fetch_splits),
     "wagertalk": ("WagerTalk", "unattributed", "board", splits_wagertalk.fetch_splits),
     "sbd": ("Sports Betting Dime", "aggregate", "article", splits_sbd.fetch_splits),
+    "fox": ("FOX Sports", "unattributed", "board", splits_fox.fetch_splits),
+    "espn_pickem": ("ESPN NFL Pick’em", "community", "board", splits_espn_pickem.fetch_splits),
+    "yahoo_pickem": ("Yahoo Fantasy Pick’em", "community", "board", splits_yahoo_pickem.fetch_splits),
 }
 
 

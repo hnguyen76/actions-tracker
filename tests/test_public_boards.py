@@ -1,12 +1,13 @@
 from datetime import datetime
 
 import pandas as pd
+import pytest
 
 from actions_tracker import db
 from actions_tracker.analysis.draftkings import latest_market_splits
 from actions_tracker.analysis.signals import signals
-from actions_tracker.public_boards import collect_public_boards, upcoming_nfl_games
-from actions_tracker.public_split_store import public_split_history
+from actions_tracker.public_boards import BOARDS, collect_public_boards, upcoming_nfl_games
+from actions_tracker.public_split_store import public_split_history, store_public_splits
 
 NOW = "2026-12-07T23:38:00.000Z"
 KICK = "2026-12-08T01:15:00.000Z"
@@ -42,4 +43,36 @@ def test_sources_share_fixture_but_keep_their_own_percentages_and_fail_independe
     [r] = signals(decisions, empty, empty, empty, empty, empty, empty, empty,
                   public_boards={"covers": quote}).itertuples()
     assert r.signal_kind == "public_split" and "43% lượt chọn" in r.text and "tiền" not in r.text
+    conn.close()
+
+
+@pytest.mark.parametrize(("slug", "label", "metric"), [
+    ("fox", "FOX Sports", "tickets_pct"),
+    ("espn_pickem", "ESPN NFL Pick’em", "picks_pct"),
+    ("yahoo_pickem", "Yahoo Fantasy Pick’em", "picks_pct"),
+])
+def test_major_source_registration_and_distinct_samples(tmp_path, slug, label, metric):
+    name, family, kind, adapter = BOARDS[slug]
+    assert name == label and kind == "board" and adapter.__module__.endswith("splits_" + slug)
+    assert family == ("unattributed" if slug == "fox" else "community")
+    conn = db.connect(tmp_path / "a.db")
+    conn.execute("INSERT INTO games(id,league,start_time,away_abbr,home_abbr,status) VALUES(29,'nfl',?,'DAL','SEA','pre')", (KICK,))
+    games = upcoming_nfl_games(conn, datetime.fromisoformat(NOW))
+    rows = [dict(source=slug, game_id=29, market="ml", side=side, provider=label,
+                 source_url="https://example.org/picks", **{metric: share})
+            for side, share in [("away", 38), ("home", 62)]]
+    boards = {slug: (name, family, kind, lambda games, now: rows)}
+    assert collect_public_boards(conn, tmp_path, NOW, boards=boards, clock=lambda: NOW) == 1
+    history = public_split_history(tmp_path, NOW)
+    assert all(r["source_url"] == rows[0]["source_url"] and r["captured_at"] == NOW
+               and r["published_at"] is None and r["source_label"] == label for r in history)
+    sides = latest_market_splits(history)[29, "ml"]["sides"]
+    assert [side[metric] for side in sides] == [38, 62]
+    assert all(side["money_pct"] is None for side in sides)
+    if family == "community":
+        assert all(side["tickets_pct"] is None for side in sides)
+        unsafe = [dict(r, sample_type=family, tickets_pct=r["picks_pct"]) for r in rows]
+        assert store_public_splits(tmp_path, games, unsafe, "2026-12-07T23:39:00Z") == 0
+        totals = [dict(r, market="total", side=s, sample_type=family) for r, s in zip(rows, ("over", "under"))]
+        assert store_public_splits(tmp_path, games, totals, NOW) == 0
     conn.close()
