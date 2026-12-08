@@ -14,6 +14,14 @@
   // Source phrase -> [English, Simplified Chinese, Spanish, Hindi, Korean]. Vietnamese is the source itself.
   // Keeping phrases as keys lets the large existing dashboard move to i18n incrementally.
   const rows = {
+    "Mới nhất": ["Latest", "最新", "Más reciente", "नवीनतम", "최신"],
+    "Lịch sử split theo giờ": ["Hourly split history", "每小时投注占比历史", "Historial de porcentajes por hora", "हर घंटे का स्प्लिट इतिहास", "시간별 비율 이력"],
+    "Forecast sát giờ đấu": ["Pregame closing forecast", "开赛前收盘预测", "Pronóstico de cierre previo al partido", "मैच शुरू होने से पहले का पूर्वानुमान", "경기 직전 마감 예측"],
+    "Mốc trước giờ đấu": ["Time before kickoff", "距开赛时间", "Tiempo antes del inicio", "मैच शुरू होने से पहले का समय", "경기 시작 전 기준 시점"],
+    "Chưa có forecast vượt mốc giữ nguyên.": ["No forecast has beaten the no-change baseline yet.", "预测尚未超过维持现值的基准。", "Aún no hay un pronóstico que supere la referencia sin cambios.", "अभी कोई पूर्वानुमान यथास्थिति के आधार से बेहतर नहीं है।", "현재 값 유지 기준을 능가한 예측이 아직 없습니다."],
+    "Xác suất ngụ ý Moneyline": ["Moneyline implied probability", "独赢隐含概率", "Probabilidad implícita de Moneyline", "मनीलाइन की निहित संभावना", "머니라인 내재 확률"],
+    "Kiểm chứng {n} trận · sai số {model} / {baseline} khi giữ nguyên": ["Validated on {n} games · error {model} vs {baseline} with no change", "验证 {n} 场 · 误差 {model}，现值基准误差 {baseline}", "Validado en {n} partidos · error {model} frente a {baseline} sin cambios", "{n} मैचों पर जाँच · त्रुटि {model}, यथास्थिति में {baseline}", "{n}경기 검증 · 오차 {model}, 현재 값 유지 시 {baseline}"],
+
     "Chưa có cầu thủ của hai đội trong top 10 ở các chỉ số đã quét.": ["Neither team has a top-10 player in the stats checked.", "在已查的统计项目中，两队均无球员进入前十。", "Ningún jugador de estos equipos está entre los diez primeros en las estadísticas consultadas.", "जाँचे गए आँकड़ों में दोनों टीमों का कोई खिलाड़ी शीर्ष 10 में नहीं है।", "조회한 지표에서 두 팀 모두 상위 10위에 든 선수가 없습니다."],
     "Lịch thi đấu": ["Game schedule", "赛程", "Calendario de partidos", "मैच कार्यक्रम", "경기 일정"],
     "Chưa có trận trong lịch ngày này.": ["No games on the schedule for this date.", "这一天暂无比赛。", "No hay partidos programados para esta fecha.", "इस तारीख के लिए कोई मैच निर्धारित नहीं है।", "이 날짜에 예정된 경기가 없습니다."],

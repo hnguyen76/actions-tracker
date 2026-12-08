@@ -68,7 +68,11 @@
     header.append(node("span", "crowd-source-name", source.label));
     const lines = source.sides.map(side => {
       const line = side?.line;
-      if (!Number.isFinite(line) || market.market === "ml") return "";
+      if (market.market === "ml") {
+        const odds = side?.odds;
+        return Number.isFinite(odds) ? (odds > 0 ? "+" : "") + opts.numberFormat(0, 0).format(odds) : "";
+      }
+      if (!Number.isFinite(line)) return "";
       return (market.market === "spread" && line > 0 ? "+" : "") + opts.numberFormat(2, 0).format(line);
     });
     if (lines.some(Boolean)) {
@@ -147,12 +151,110 @@
     return group;
   }
 
+  function historyControls(host, markets, market, opts) {
+    if (!market.timeline) return null;
+    const { history = {}, forecasts = {} } = market.timeline;
+    const times = [...new Set(Object.values(history).flatMap(series => series.map(point => point[0])))].sort();
+    const selected = times.indexOf(opts.selection.hour);
+    const wrap = node("div", "crowd-timeline");
+    if (times.length) {
+      const caption = node("label", "crowd-timeline-label");
+      const words = node("span", "", opts.tr("Lịch sử split theo giờ") + " · " +
+        (selected < 0 ? opts.tr("Mới nhất") : opts.splitTime(times[selected])));
+      const range = node("input");
+      range.type = "range";
+      range.min = "0";
+      range.max = String(times.length);
+      range.value = String(selected < 0 ? times.length : selected);
+      range.setAttribute("aria-label", opts.tr("Lịch sử split theo giờ"));
+      range.setAttribute("aria-valuetext", words.textContent);
+      range.addEventListener("change", () => {
+        opts.selection.hour = times[Number(range.value)] || null;
+        const focused = document.activeElement === range;
+        render(host, markets, opts);
+        if (focused) host.querySelector(".crowd-timeline input")?.focus({ preventScroll: true });
+      });
+      caption.append(words, range);
+      wrap.append(caption);
+    }
+    const details = node("details", "crowd-forecast");
+    details.open = Boolean(opts.selection.forecastOpen);
+    details.addEventListener("toggle", () => { opts.selection.forecastOpen = details.open; });
+    details.append(node("summary", "", opts.tr("Forecast sát giờ đấu")));
+    const horizons = [60, 30, 15].filter(h => Object.keys(forecasts[h] || {}).length);
+    if (!horizons.length) {
+      details.append(node("p", "crowd-empty", opts.tr("Chưa có forecast vượt mốc giữ nguyên.")));
+    } else {
+      const chosen = horizons.includes(opts.selection.horizon) ? opts.selection.horizon : horizons.at(-1);
+      const select = node("select");
+      select.setAttribute("aria-label", opts.tr("Mốc trước giờ đấu"));
+      for (const h of horizons) {
+        const option = node("option", "", "T−" + h);
+        option.value = String(h);
+        select.append(option);
+      }
+      select.value = String(chosen);
+      select.addEventListener("change", () => {
+        opts.selection.horizon = Number(select.value);
+        render(host, markets, opts);
+        host.querySelector(".crowd-forecast select")?.focus({ preventScroll: true });
+      });
+      details.append(select);
+      const side = market.market === "total" ? "Over" : market.away_abbr;
+      const fmt = opts.numberFormat(2, 0);
+      const labels = { ...METRICS, line: market.market === "total" ? "Total" : "Spread",
+        implied_pct: "Xác suất ngụ ý Moneyline" };
+      for (const [source, byMetric] of Object.entries(forecasts[chosen])) {
+        const sourceLabel = opts.sourceCatalog.find(item => item.id === source)?.label || opts.sourceNames.get(source) || source;
+        const group = node("section", "crowd-forecast-source");
+        group.append(node("strong", "", [sourceLabel, side].filter(Boolean).join(" · ")));
+        for (const [metric, estimate] of Object.entries(byMetric)) {
+          const format = (value) => metric === "line"
+            ? (market.market === "spread" && value > 0 ? "+" : "") + fmt.format(value)
+            : opts.splitPct(value);
+          group.append(node("div", "", opts.tr(labels[metric]) + " · " + format(estimate.current) + " → " +
+            format(estimate.value) + " [" + format(estimate.low) + " – " + format(estimate.high) + "]"));
+          const values = [estimate.low, estimate.current, estimate.value, estimate.high];
+          const min = Math.min(...values), span = Math.max(...values) - min || 1;
+          const position = value => 3 + 94 * (value - min) / span;
+          const track = node("div", "crowd-forecast-track");
+          const band = node("span", "crowd-forecast-band");
+          band.style.left = position(estimate.low) + "%";
+          band.style.width = Math.max(1, position(estimate.high) - position(estimate.low)) + "%";
+          const actual = node("i", "crowd-forecast-actual");
+          actual.style.left = position(estimate.current) + "%";
+          const forecast = node("i", "crowd-forecast-estimate");
+          forecast.style.left = position(estimate.value) + "%";
+          track.setAttribute("aria-hidden", "true");
+          track.append(band, actual, forecast);
+          group.append(track);
+          group.append(node("small", "crowd-empty", opts.tr("Kiểm chứng {n} trận · sai số {model} / {baseline} khi giữ nguyên",
+            { n: estimate.n, model: fmt.format(estimate.mae), baseline: fmt.format(estimate.baseline_mae) })));
+        }
+        details.append(group);
+      }
+    }
+    wrap.append(details);
+    return wrap;
+  }
+
   function render(host, markets, opts) {
     const available = new Map();
     for (const market of markets || []) {
       if (!Object.hasOwn(MARKETS, market.market)) continue;
-      const parsed = orderedSources(market, opts);
-      if (parsed.sources.length) available.set(market.market, { market, ...parsed });
+      const history = market.timeline?.history;
+      const at = opts.selection.hour;
+      let shown = market;
+      if (at && history && Object.values(history).some(series => series.some(([time]) => time === at))) {
+        const splits = {};
+        for (const [id, series] of Object.entries(history)) {
+          const point = series.filter(([time]) => time <= at).at(-1);
+          if (point) splits[id] = point[1];
+        }
+        shown = { ...market, splits };
+      }
+      const parsed = orderedSources(shown, opts);
+      if (parsed.sources.length) available.set(market.market, { market: shown, ...parsed });
     }
     if (!available.size) {
       host.replaceChildren(node("p", "crowd-empty", opts.tr("Chưa có dữ liệu")));
@@ -175,6 +277,7 @@
         if (key === selection.market) return;
         const focused = document.activeElement === button;
         selection.market = key;
+        selection.hour = null;
         render(host, markets, opts);
         if (focused) host.querySelector('button[data-market="' + key + '"]')?.focus({ preventScroll: true });
       });
@@ -192,7 +295,10 @@
     const rows = node("div", "crowd-chart-rows");
     for (const source of sources) rows.append(sourceGroup(source, market, opts));
     figure.append(rows);
-    root.append(switches, figure);
+    root.append(switches);
+    const controls = historyControls(host, markets, market, opts);
+    if (controls) root.append(controls);
+    root.append(figure);
     host.replaceChildren(root);
   }
 

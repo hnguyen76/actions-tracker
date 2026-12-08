@@ -209,6 +209,13 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
                                                      **dict.fromkeys(extra_boards, boards_as_of)},
                                        pick_totals=pick_totals, player_rankings=player_ranks,
                                        rankings_as_of=rankings_as_of)
+    if history_dir is not None:
+        from actions_tracker.analysis.split_timeline import split_timeline
+        timeline_as_of = max((v for v in (now, draftkings_as_of, yahoo_as_of, boards_as_of) if v),
+                             key=pd.Timestamp)
+        tables["Split_Timeline"] = split_timeline(fixtures, {
+            "draftkings": dk_history, "yahoo": yahoo_rows, "fliff": fliff_rows, **grouped,
+        }, timeline_as_of)
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     split_history = dk_history + fliff_rows + yahoo_rows + board_rows

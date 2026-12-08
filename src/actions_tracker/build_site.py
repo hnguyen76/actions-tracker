@@ -16,6 +16,7 @@ STALE_SUFFIXES = {".js", ".css", ".png", ".svg", ".webmanifest", ".txt", ".json"
 RESEARCH_TABLE = "Research_Journal"
 RESEARCH_PIN = "2014"
 LAZY_TABLE = "Pregame_Snapshots"
+SPLIT_TIMELINE = "Split_Timeline"
 # The page reads Picks only to count picks/experts for the league and market filters (KPI tiles) and to list expert
 # comments (expertCommentsCell). The full records stay in the database and the Excel report; sending only these
 # fields drops ~1,9 MB that every visit had to parse.
@@ -117,14 +118,22 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
         "generated_at": generated_at,
         "meta": {k: _plain(v) for k, v in (meta or {}).items()},
         "league_status": [{k: _plain(v) for k, v in s.items()} for s in status],
-        "tables": {name: _site_records(name, df) for name, df in tables.items() if name not in (RESEARCH_TABLE, LAZY_TABLE)},
+        "tables": {name: _site_records(name, df) for name, df in tables.items() if name not in (RESEARCH_TABLE, LAZY_TABLE, SPLIT_TIMELINE)},
     }
-    chunk = None
+    chunks = {}
+    def add_chunk(prefix, records):
+        chunk = json.dumps(records, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        filename = f"{prefix}-{hashlib.sha256(chunk).hexdigest()[:20]}.json"
+        chunks[filename] = chunk
+        return filename
+
     if LAZY_TABLE in tables:
-        chunk = json.dumps(_records(tables[LAZY_TABLE]), ensure_ascii=False, allow_nan=False,
-                           separators=(",", ":")).encode("utf-8")
-        chunk_name = "pregame-snapshots-" + hashlib.sha256(chunk).hexdigest()[:20] + ".json"
-        payload["table_files"] = {LAZY_TABLE: chunk_name}
+        payload["table_files"] = {LAZY_TABLE: add_chunk("pregame-snapshots", _records(tables[LAZY_TABLE]))}
+    timeline = _records(tables.get(SPLIT_TIMELINE, pd.DataFrame()))
+    if timeline:
+        payload.setdefault("table_files", {})[SPLIT_TIMELINE] = {
+            str(row["game_id"]): add_chunk("split-timeline", row["markets"]) for row in timeline
+        }
     # The build timestamp alone does not represent a change in any dashboard data.
     content = {key: value for key, value in payload.items() if key != "generated_at"}
     content_json = json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
@@ -148,7 +157,7 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
                 (out_dir / f.name).write_bytes(f.read_bytes())
     # the same site/ folder is rebuilt and published again and again: drop asset files removed from the code
     current = {name for name, _ in files}
-    if chunk is not None:
+    for chunk_name, chunk in chunks.items():
         current.add(chunk_name)
         (out_dir / chunk_name).write_bytes(chunk)
     for old in out_dir.iterdir():
