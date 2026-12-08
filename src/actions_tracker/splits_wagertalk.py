@@ -1,4 +1,4 @@
-"""NFL totals from WagerTalk's labeled O/U percentages on the public odds board."""
+"""Full-game totals from WagerTalk's labeled O/U percentages on the public odds board."""
 
 import re
 from datetime import datetime
@@ -6,29 +6,33 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from actions_tracker.media_ats import _team_code
 from actions_tracker.media_picks import _Node, _Tree
+from actions_tracker.public_split_teams import board_team_code
 
 BOARD = "https://www.wagertalk.com/odds"
 _PACIFIC = ZoneInfo("America/Los_Angeles")
-_FULL_GAME = re.compile(r"NFL WEEK \d{1,2} - ([A-Za-z]+), ([A-Za-z]+) (\d{1,2})(?:st|nd|rd|th)", re.I)
+_DATE = r"([A-Za-z]+), ([A-Za-z]+) (\d{1,2})(?:st|nd|rd|th)"
+_FULL_GAME = {
+    "nfl": re.compile(rf"NFL WEEK \d{{1,2}} - {_DATE}", re.I),
+    "nba": re.compile(rf"NBA - {_DATE}(?: - NBA CUP - (?:QUARTERFINALS|SEMIFINALS|FINAL|CHAMPIONSHIP))?", re.I),
+}
 
 
 def _cells(node, tags):
     return [c for c in node.children if isinstance(c, _Node) and c.tag in tags]
 
 
-def _tracked(games, now):
+def _tracked(games, now, league):
     cutoff = datetime.fromisoformat(now)
     tracked = {}
     for game in games:
         start = datetime.fromisoformat(game["start_time"])
-        if start <= cutoff:
+        if game.get("league", "nfl") != league or start <= cutoff:
             continue
         kickoff = start.astimezone(_PACIFIC)
         key = (kickoff.strftime("%A").lower(), kickoff.strftime("%B").lower(), kickoff.strftime("%m/%d"),
                kickoff.strftime("%I:%M%p").lower().lstrip("0")[:-1],
-               _team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"))
+               board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league))
         tracked[key] = None if key in tracked else game["id"]
     return tracked
 
@@ -48,7 +52,7 @@ def _total(cell):
     return {s: (marked[s], False) if s in marked else (100 - next(iter(marked.values())), True) for s in ("o", "u")}
 
 
-def _quotes(row, heading, tracked, columns):
+def _quotes(row, heading, tracked, columns, league):
     cells = _cells(row, {"td", "th"})
     if len(cells) != len(columns):
         return []
@@ -56,7 +60,7 @@ def _quotes(row, heading, tracked, columns):
     if score.text().strip():
         return []
     times = [n.text() for n in _cells(time, {"div"})]
-    codes = [_team_code(n.text(), "nfl") for n in _cells(teams, {"div"})]
+    codes = [board_team_code(n.text(), league) for n in _cells(teams, {"div"})]
     if len(times) != 2 or len(codes) != 2 or not re.fullmatch(r"\d{2}/\d{2}", times[0]):
         return []
     if int(times[0].split("/")[1]) != int(heading[3]):
@@ -78,8 +82,10 @@ def _quotes(row, heading, tracked, columns):
     return quotes
 
 
-def fetch_splits(games, now, get_text=None):
-    tracked = _tracked(games, now)
+def fetch_splits(games, now, get_text=None, *, league="nfl"):
+    if league not in _FULL_GAME:
+        return []
+    tracked = _tracked(games, now, league)
     if not tracked:
         return []
     if get_text is None:
@@ -104,9 +110,9 @@ def fetch_splits(games, now, get_text=None):
     for row in table.walk("tr"):
         title = next(row.walk(cls="headTD2"), None)
         if title is not None or "head1" in row.attrs.get("class", "").split():
-            heading = _FULL_GAME.fullmatch(title.text()) if title is not None else None
-        elif heading and "reg" in row.attrs.get("class", "").split():
-            pair = _quotes(row, heading, tracked, columns)
+            heading = _FULL_GAME[league].fullmatch(title.text()) if title is not None else None
+        elif heading and {"reg", "alt"}.intersection(row.attrs.get("class", "").split()):
+            pair = _quotes(row, heading, tracked, columns, league)
             if pair:
                 gid = pair[0]["game_id"]
                 games_found[gid] = pair if games_found.get(gid, pair) == pair else []

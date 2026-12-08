@@ -114,6 +114,33 @@ def test_normal_command_only_enables_draftkings_when_online(tmp_path, monkeypatc
     if offline:
         args += ["--offline", str(tmp_path)]
     assert cli.main(args) == 0
-    assert options["draftkings_fetch"] is (None if offline else cli.fetch_draftkings_splits)
-    assert options["yahoo_collect"] is (None if offline else cli.collect_yahoo_splits)
-    assert options["boards_collect"] is (None if offline else cli.collect_public_boards)
+    providers = {"draftkings_fetch": cli.fetch_draftkings_splits, "yahoo_collect": cli.collect_yahoo_splits,
+                 "boards_collect": cli.collect_public_boards}
+    for key, provider in providers.items():
+        if offline:
+            assert options[key] is None
+        else:
+            assert options[key].func is provider
+            assert options[key].keywords["leagues"] == ["nfl"]
+    assert options["schedule_collect"] is (None if offline else cli.collect_daily_schedule)
+
+
+def test_league_games_remap_neutral_sides_and_nba_tipoff(tmp_path):
+    from actions_tracker.analysis.draftkings import draftkings_history
+
+    conn = db.connect(tmp_path / "games.db")
+    fixtures = [("nba", "SA", "MEM"), ("ncaaf", "NAVY", "ARMY")]
+    for game_id, (league, away, home) in enumerate(fixtures, 1):
+        db.upsert_games(conn, [dict(id=game_id, league=league, away_abbr=away, home_abbr=home,
+                                    start_time=KICKOFF, status="scheduled")], NOW)
+    nba = [dict(q, league="nba", away_abbr="SAS", home_abbr="MEM",
+                start_time="2026-12-08T01:25:00.000Z") for q in _pair()]
+    college = [dict(q, league="ncaaf", away_abbr="Army", home_abbr="Navy") for q in _pair()]
+    assert store_draftkings_splits(conn, tmp_path, nba + college, NOW) == 2
+    rows = draftkings_history(tmp_path, LATER)
+    assert {(r["league"], r["away_abbr"], r["line"], r["tickets_pct"]) for r in rows if r["side"] == "away"} == {
+        ("ncaaf", "NAVY", -6, 52), ("nba", "SA", 6, 48)}
+    assert not store_draftkings_splits(conn, tmp_path, [dict(q, league="nfl") for q in nba], LATER)
+    assert not store_draftkings_splits(conn, tmp_path, [dict(q, away_abbr="Army State") for q in college], LATER)
+    assert not store_draftkings_splits(conn, tmp_path, nba, "2026-12-08T01:20:00Z")
+    conn.close()

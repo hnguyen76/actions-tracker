@@ -1,7 +1,8 @@
-"""Read pregame NFL tickets and handle from DraftKings Network's public splits board."""
+"""Read pregame tickets and handle from DraftKings Network's public splits board."""
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
@@ -12,7 +13,7 @@ from actions_tracker.config import TZ
 from actions_tracker.media_picks import _Node, _Tree
 
 BOARD_URL = "https://dknetwork.draftkings.com/draftkings-sportsbook-betting-splits/"
-NFL_QUERY = "?tb_eg=88808&itm_content=NFL&tb_edate=n7days"
+_BOARDS = {"nfl": ("88808", "NFL"), "nba": ("42648", "NBA"), "ncaaf": ("87637", "NCAA+Football")}
 MARKETS = {"moneyline": "ml", "spread": "spread", "total": "total"}
 _COLUMNS = {"selection", "odds", "handle", "bets"}
 _NUMBER = r"\d+(?:\.\d+)?"
@@ -98,34 +99,48 @@ def _market_pair(section, headers, team_names):
     return rows
 
 
-def _game_rows(card, published, now):
+def _game_rows(card, published, now, league):
     heading = next(card.walk(cls="tb-se-title"), None)
     head = next(card.walk(cls="tb-se-head"), None)
     markets = next(card.walk(cls="tb-market-wrap"), None)
     if not (heading and head and markets):
         return []
     names = next(heading.walk("h5"), _Node()).text().split(" @ ")
-    logos = [re.fullmatch(r"/static/logos/teams/nfl/([A-Z]{2,4})\.png", urlsplit(img.attrs.get("src", "")).path)
-             for img in heading.walk("img")]
-    if len(names) != 2 or len(logos) != 2 or not all(logos) or logos[0][1] == logos[1][1]:
+    if len(names) != 2 or not all(names) or names[0] == names[1]:
         return []
+    if league == "ncaaf":
+        # DK's college board prints the two schools' names without logos.
+        labels = names
+    else:
+        logos = [re.fullmatch(rf"/static/logos/teams/{league}/([A-Z]{{2,4}})\.png", urlsplit(img.attrs.get("src", "")).path)
+                 for img in heading.walk("img")]
+        if len(logos) != 2 or not all(logos) or logos[0][1] == logos[1][1]:
+            return []
+        labels = [logo[1] for logo in logos]
     start = _kickoff(next(heading.walk("span"), _Node()).text(), published)
     headers = [col.text().lower() for col in _elements(head)]
     if start is None or start <= now or len(headers) != 4 or set(headers) != _COLUMNS:
         return []
-    game = dict(away_abbr=logos[0][1], home_abbr=logos[1][1], start_time=_iso(start), source_updated_at=_iso(published))
+    game = dict(league=league, away_abbr=labels[0], home_abbr=labels[1], start_time=_iso(start), source_updated_at=_iso(published))
     sides = dict(zip(names, ("away", "home")))
     return [game | row for section in _elements(markets) for row in _market_pair(section, headers, sides)]
 
 
-def parse_draftkings_page(html, now):
+def parse_draftkings_page(html, now, league="nfl"):
     root = _Tree(html).root
+    if league not in _BOARDS:
+        raise ValueError("Unknown DraftKings league")
+    if league != "nfl":
+        selected = [opt.attrs.get("value") for el in root.walk("select") if el.attrs.get("name") == "tb_eg"
+                    for opt in el.walk("option") if "selected" in opt.attrs]
+        if selected != [_BOARDS[league][0]]:
+            return [], set()
     freshness = next(root.walk(cls="tb-freshness"), None)
     if freshness is None or not freshness.attrs.get("data-generated-at"):
         raise ValueError("DraftKings splits board has no publisher timestamp")
     published = _utc(freshness.attrs["data-generated-at"])
     observed = _utc(now)
-    rows = [row for card in root.walk(cls="tb-se") for row in _game_rows(card, published, observed)]
+    rows = [row for card in root.walk(cls="tb-se") for row in _game_rows(card, published, observed, league)]
     pages = set()
     for pagination in root.walk(cls="tb_pagination"):
         for link in pagination.walk("a"):
@@ -142,9 +157,9 @@ def _get_page(url):
     return response.text
 
 
-def fetch_draftkings_splits(now: str, get_text=None) -> list[dict]:
-    """Fetch available NFL pages. URLs always point at the public, league-filtered board."""
-    get_text = get_text or _get_page
+def _league_board(now, get_text, league):
+    group, label = _BOARDS[league]
+    url = f"{BOARD_URL}?tb_eg={group}&itm_content={label}&tb_edate=n7days"
     pending = {1}
     visited = set()
     snapshots = {}
@@ -152,14 +167,32 @@ def fetch_draftkings_splits(now: str, get_text=None) -> list[dict]:
         page = min(pending)
         visited.add(page)
         try:
-            rows, links = parse_draftkings_page(get_text(f"{BOARD_URL}{NFL_QUERY}&tb_page={page}"), now)
+            rows, links = parse_draftkings_page(get_text(f"{url}&tb_page={page}"), now, league)
         except (requests.RequestException, ValueError) as exc:
             if page == 1:
                 raise
-            logging.getLogger(__name__).warning("DraftKings NFL page %s skipped: %s", page, exc)
+            logging.getLogger(__name__).warning("DraftKings %s page %s skipped: %s", league, page, exc)
             links, rows = set(), []
         for row in rows:
             key = tuple(row[k] for k in ("away_abbr", "home_abbr", "start_time", "source_updated_at", "market", "side"))
             snapshots[key] = row
         pending = (pending | links) - visited
     return list(snapshots.values())
+
+def fetch_draftkings_splits(now: str, get_text=None, *, leagues=("nfl",)) -> list[dict]:
+    """Read each requested league board independently, even if another board is unavailable."""
+    read = get_text or _get_page
+    active = [league for league in _BOARDS if league in leagues]
+    if not active:
+        return []
+    if len(active) == 1:
+        return _league_board(now, read, active[0])
+    rows = []
+    with ThreadPoolExecutor(max_workers=len(active)) as pool:
+        tasks = [(league, pool.submit(_league_board, now, read, league)) for league in active]
+        for league, task in tasks:
+            try:
+                rows.extend(task.result())
+            except (requests.RequestException, ValueError) as exc:
+                logging.getLogger(__name__).warning("DraftKings %s unavailable (%s)", league, type(exc).__name__)
+    return rows

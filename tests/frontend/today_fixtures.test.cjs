@@ -1,0 +1,105 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.resolve(__dirname, '../../src/actions_tracker/templates/index.html'), 'utf8');
+const schedule = html.slice(html.indexOf('  const fixtureStatusLabels'), html.indexOf('  // game-day decision:'));
+const tr = (value, vars = {}) => String(value).replace(/\{(\w+)\}/g, (_, key) => vars[key]);
+
+function element(tag, attrs = {}, ...children) {
+  return {
+    tag, attrs, children: children.filter(Boolean), listeners: {}, open: false,
+    classList: { contains: (className) => (attrs.class || '').split(' ').includes(className) },
+    get textContent() { return [attrs.text, ...this.children.map(child => child.textContent || child)].filter(Boolean).join(' '); },
+    append(...items) { this.children.push(...items.filter(Boolean)); },
+    replaceChildren(...items) { this.children = items; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+  };
+}
+
+function dashboard(sources = {}) {
+  const list = element('div'), host = element('section'), charts = [];
+  const context = {
+    tr, document: { getElementById: id => id === 'today-fixtures' ? host : list },
+    el: element, scoreOf: () => null, leagueName: value => value.toUpperCase(),
+    splitTime: String, num: String, T: () => [], state: {day:'2026-12-08'},
+    crowdDetails(markets, key, open) {
+      charts.push({markets, key, open});
+      return element('details', {text:'SPLIT CHART'});
+    },
+    signalText: row => JSON.stringify(row.signal_args),
+    playerComparison: () => null,
+    detailBlock: (key, value) => element('section', {}, key, value),
+    LABEL: {over:'Over', under:'Under'}, MARKET_LABEL: {spread:'Spread', ml:'Moneyline', total:'Total'},
+    venueDetails: () => '', expertCommentsCell: () => element('span', {class:'news-empty'}),
+    matchNewsCell() {}, atsPicksCell() {}, mediaPicksCell() {}, playoffContextCell() {}, weatherCell() {},
+    ...sources,
+  };
+  const api = vm.runInNewContext(schedule + '\n({renderTodayFixtures, fixtureScore, fixtureExpertText})', context);
+  return { api, list, host, charts };
+}
+
+function game(id, league, start, overrides = {}) {
+  return {game_id:id, league, et_date:'2026-12-08', start_time:start, state:'scheduled',
+    away_name:'Away ' + id, home_name:'Home ' + id, away_abbr:'A', home_abbr:'H',
+    markets:['spread', 'total', 'ml'].map(market => ({market, splits:{}, experts:[], issued:null, lines:[]})), ...overrides};
+}
+
+test('an entire slate remains browsable without picks; charts and player details are lazy per fixture', () => {
+  const {api, list, host, charts} = dashboard();
+  const first = game(1, 'ncaaf', '2026-12-08T22:00:00Z');
+  const second = game(2, 'nba', '2026-12-09T02:00:00Z');
+  const third = game(3, 'nfl', '2026-12-09T03:00:00Z', {player_rankings_checked_at:'2026-12-08T13:15:00Z'});
+  api.renderTodayFixtures([second, first, third], '2026-12-08');
+  assert.equal(host.hidden, false);
+  assert.deepEqual(list.children.map(row => row.children[0].children[0].attrs.text), ['NCAAF', 'NBA', 'NFL']);
+  assert.equal(charts.length, 0);
+  assert.ok(list.children.every(row => row.children.length === 1));
+  assert.match(list.children[1].textContent, /Chưa có picks xác minh/);
+  const row = list.children[1];
+  row.open = true;
+  row.listeners.toggle();
+  assert.equal(charts.length, 1);
+  assert.equal(charts[0].key, 'fixture:nba:2');
+  assert.equal(charts[0].open, true);
+  assert.deepEqual(Array.from(charts[0].markets, m => m.market), ['spread', 'total', 'ml']);
+  assert.ok(charts[0].markets.every(m => m.away_abbr === 'A' && m.home_abbr === 'H' && m.league === 'nba'));
+  assert.match(row.textContent, /Không có dữ liệu top 10/);
+  assert.doesNotMatch(row.textContent, /Kèo đã phát/);
+  row.open = false;
+  row.listeners.toggle();
+  row.open = true;
+  row.listeners.toggle();
+  assert.equal(charts.length, 1);
+  const verified = list.children[2];
+  verified.open = true;
+  verified.listeners.toggle();
+  assert.match(verified.textContent, /Chưa có cầu thủ của hai đội trong top 10/);
+  assert.match(verified.textContent, /2026-12-08T13:15:00Z/);
+});
+
+test('fixture scores display confirmed zeroes, honor final and suspended states, and do not invent scores', () => {
+  let latest = null;
+  const {api} = dashboard({scoreOf: () => latest});
+  const time = '2026-12-09T02:00:00Z';
+  const old = { state:'live', away_score:0, home_score:12, detail:'Q2', updated_at:time };
+  assert.equal(api.fixtureScore(old), 'Đang đá · 0–12 · Q2');
+  latest = {...old, home_score:7, updated_at:'2026-12-09T01:00:00Z'};
+  assert.equal(api.fixtureScore(old), 'Đang đá · 0–12 · Q2');
+  assert.equal(api.fixtureScore({...old, state:'final'}), 'Đã kết thúc · 0–12');
+  assert.equal(api.fixtureScore({...old, state:'suspended'}), 'Tạm dừng · 0–12');
+  latest = null;
+  assert.equal(api.fixtureScore({state:'scheduled', start_time:'2020-01-01T00:00:00Z', away_score:0, home_score:0}), 'Chờ cập nhật tỷ số');
+  assert.equal(api.fixtureScore({state:'scheduled', start_time:'2099-01-01T00:00:00Z', away_score:0, home_score:0}), 'Chưa bắt đầu');
+});
+
+test('pick and unit counts retain side identity, known zero and missing-unit data', () => {
+  const {api} = dashboard();
+  const market = {market:'spread', experts:[{side:'home', count:0, units:0, missing:0}, {side:'away', count:3, units:1.5, missing:1}]};
+  assert.deepEqual(JSON.parse(api.fixtureExpertText({away_abbr:'ATL', home_abbr:'BOS'}, market)), {
+    a_label:'ATL', a_count:3, a_units:1.5, a_missing:1, b_label:'BOS', b_count:0, b_units:0, b_missing:0,
+  });
+  assert.equal(api.fixtureExpertText({}, {market:'ml', experts:[]}), '');
+});

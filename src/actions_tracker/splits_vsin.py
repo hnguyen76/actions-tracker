@@ -1,4 +1,4 @@
-"""The freely displayed NFL game cards on VSiN's Circa Sports board."""
+"""The freely displayed game cards on VSiN's Circa Sports board."""
 
 import re
 from collections import defaultdict
@@ -12,8 +12,18 @@ from actions_tracker.media_picks import _Tree
 
 
 SOURCE_URL = "https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card"
+_BOARDS = {
+    "nfl": ("NFL", SOURCE_URL),
+    "nba": ("NBA", "https://data.vsin.com/nba/betting-splits/?source=CIRCA&sport=NBA&display=card"),
+    "ncaaf": ("CFB", "https://data.vsin.com/college-football/betting-splits/?source=CIRCA&sport=CFB&display=card"),
+}
 _ET = ZoneInfo("America/New_York")
 _MARKETS = {"Spread": "spread", "Total": "total", "Money": "ml"}
+
+
+def _team(name):
+    text = normalize(name)
+    return "army black knights" if text == "army black nights" else text
 
 
 def _single(node, cls):
@@ -54,22 +64,22 @@ def _values(row, market):
     return {"tickets_pct": tickets, "money_pct": money, "line": line, "odds": odds}
 
 
-def _market_rows(section, game):
+def _market_rows(section, game, source_url):
     heads = list(section.walk(cls="sp-card-section-head"))
     labels = [s.text() for s in heads[0].walk("span")] if len(heads) == 1 else []
     if len(labels) != 4 or labels[2:] != ["Handle", "Bets"] or labels[1] not in _MARKETS:
         return []
     market = _MARKETS[labels[1]]
     sides = ({"over": "over", "under": "under"} if market == "total" else
-             {normalize(game[f"{side}_name"]): side for side in ("away", "home")})
+             {_team(game[f"{side}_name"]): side for side in ("away", "home")})
     quotes = []
     for row in section.walk(cls="sp-card-row"):
-        side = sides.get(normalize(_single(row, "sp-card-team")))
+        side = sides.get(_team(_single(row, "sp-card-team")))
         values = _values(row, market)
         if not side or not values:
             return []
         quotes.append({"game_id": game["id"], "source": "circa", "provider": "Circa Sports",
-                       "source_url": SOURCE_URL, "market": market, "side": side, **values})
+                       "source_url": source_url, "market": market, "side": side, **values})
     if len(quotes) != 2 or quotes[0]["side"] == quotes[1]["side"]:
         return []
     a, b = quotes
@@ -80,37 +90,40 @@ def _market_rows(section, game):
     return quotes
 
 
-def fetch_splits(games, now, get_text=None):
+def fetch_splits(games, now, get_text=None, *, league="nfl"):
     """Read only open cards, matching both named teams and exact Eastern kickoff minute."""
+    if league not in _BOARDS:
+        return []
+    sport, source_url = _BOARDS[league]
     current = datetime.fromisoformat(now)
     candidates = defaultdict(list)
     for game in games:
         start = datetime.fromisoformat(game["start_time"])
-        if not current < start <= current + timedelta(days=8):
+        if game.get("league", "nfl") != league or not current < start <= current + timedelta(days=8):
             continue
         local = start.astimezone(_ET)
         date = f"{local:%a, %b} {local.day}"
         time = f"{local.hour % 12 or 12}:{local:%M %p} ET"
-        key = (normalize(game["away_name"]), normalize(game["home_name"]), date, time)
+        key = (_team(game.get("away_name")), _team(game.get("home_name")), date, time)
         candidates[key].append(game)
     if not candidates:
         return []
-    page = _Tree((get_text or _get)(SOURCE_URL)).root
+    page = _Tree((get_text or _get)(source_url)).root
     if not any(logo.attrs.get("alt") == "Circa" for logo in page.walk("img", "sp-title-logo")):
         return []
-    if _single(page, "sp-title-text") != "NFL":
+    if _single(page, "sp-title-text") != sport:
         return []
     pairs = defaultdict(list)
     for card in page.walk(cls="sp-card"):
         teams = re.split(r"\s+vs\.?\s+", _single(card, "sp-card-matchup"), flags=re.I)
         if len(teams) != 2:
             continue
-        key = (normalize(teams[0]), normalize(teams[1]), _single(card, "sp-card-date"), _single(card, "sp-card-time"))
+        key = (_team(teams[0]), _team(teams[1]), _single(card, "sp-card-date"), _single(card, "sp-card-time"))
         matched = candidates.get(key, [])
         if len(matched) != 1:
             continue
         for section in card.walk(cls="sp-card-section"):
-            quotes = _market_rows(section, matched[0])
+            quotes = _market_rows(section, matched[0], source_url)
             if quotes:
                 pairs[matched[0]["id"], quotes[0]["market"]].append(quotes)
     return [q for group in pairs.values() if len(group) == 1 for q in group[0]]

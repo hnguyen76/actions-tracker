@@ -17,7 +17,7 @@ import pandas as pd
 import requests
 
 from actions_tracker.config import TZ
-from actions_tracker.match_news import eligible_games
+from actions_tracker.match_news import fixture_index, with_daily_fixtures
 from actions_tracker.matching import normalize
 
 MEDIA_PICK_COLS = ["game_id", "league", "expert", "source", "pick_team", "source_url", "published_at", "fetched_at", "source_note"]
@@ -326,7 +326,7 @@ _DEAD = ("complete", "closed", "canceled", "cancelled", "postponed")
 RECENT_H = 12  # games that kicked off this recently keep showing the picks captured before kickoff
 
 
-def media_games(conn, board, now, include_started=False):
+def media_games(conn, board, now, include_started=False, *, fixtures=()):
     """Every NFL/NCAAF game with picks on the upcoming board (the whole decision card, not only 8+ games).
     The weekly CBS / NFL.com pages list every game anyway, so a wider scope costs no extra download."""
     ids = set()
@@ -346,12 +346,12 @@ def media_games(conn, board, now, include_started=False):
         names = [c[0] for c in cursor.description]
         seen = {g["id"] for g in games}
         games += [g for r in cursor for g in [dict(zip(names, r))] if g["id"] not in seen]
-    return games
+    return with_daily_fixtures(fixtures, games, now, include_started, ("nfl", "ncaaf"))
 
 
-def refresh_picks(conn, board, now, fetcher=None, force=False):
+def refresh_picks(conn, board, now, fetcher=None, force=False, *, fixtures=()):
     """Refresh football matchups hourly, independently of odds credits."""
-    games = media_games(conn, board, now)
+    games = media_games(conn, board, now, fixtures=fixtures)
     if not games:
         return 0
     _schema(conn)
@@ -399,18 +399,28 @@ def refresh_picks(conn, board, now, fetcher=None, force=False):
     return count
 
 
-def load_picks(conn, board, now):
+def load_picks(conn, board, now, *, fixtures=()):
     """Read-only current winner selections; absent tables and ineligible games are empty."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='media_picks'").fetchone():
         return pd.DataFrame(columns=MEDIA_PICK_COLS)
-    games = {g["id"]: g for g in media_games(conn, board, now, include_started=True)}
+    games = fixture_index(media_games(conn, board, now, include_started=True, fixtures=fixtures))
     cursor = conn.execute("SELECT * FROM media_picks")
     names = [c[0] for c in cursor.description]
-    rows = []
+    latest = {}
     for values in cursor:
         item = dict(zip(names, values))
         game = games.get(item["game_id"])
-        if game and _allowed(item["source_url"]) and item["pick_team"] in (game["home_abbr"], game["away_abbr"]):
-            if _time(item["fetched_at"]) <= _time(now) and _time(item["fetched_at"]) < _time(game["start_time"]) and (pd.isna(_time(item["published_at"])) or _time(item["published_at"]) <= _time(now) and _time(item["published_at"]) < _time(game["start_time"])):
-                rows.append(item)
-    return pd.DataFrame(rows, columns=MEDIA_PICK_COLS).sort_values(["game_id", "pick_team", "expert"], kind="stable").reset_index(drop=True) if rows else pd.DataFrame(columns=MEDIA_PICK_COLS)
+        if not game or not _allowed(item["source_url"]) or item["pick_team"] not in (game["home_abbr"], game["away_abbr"]):
+            continue
+        kickoff, fetched, published = _time(game["start_time"]), _time(item["fetched_at"]), _time(item["published_at"])
+        if not (fetched <= _time(now) and fetched < kickoff):
+            continue
+        if pd.notna(published) and (published > _time(now) or published >= kickoff):
+            continue
+        key = (game["id"], item["expert_key"])
+        order = (_source_rank(item["source_url"]), published if pd.notna(published) else fetched, fetched)
+        if key not in latest or order > latest[key][0]:
+            latest[key] = (order, dict(item, game_id=game["id"]))
+    rows = [item for _, item in latest.values()]
+    return pd.DataFrame(rows, columns=MEDIA_PICK_COLS).sort_values(["game_id", "pick_team", "expert"],
+                                                                   kind="stable").reset_index(drop=True)

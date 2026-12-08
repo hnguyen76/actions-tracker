@@ -1,4 +1,4 @@
-"""Read full-game NFL betting breakdowns published on FOX Sports game pages."""
+"""Read full-game betting breakdowns published on FOX Sports game pages."""
 
 import logging
 import re
@@ -8,11 +8,11 @@ from urllib.parse import urljoin
 
 import requests
 
-from actions_tracker.media_ats import _team_code
 from actions_tracker.media_picks import _Tree
+from actions_tracker.public_split_teams import board_team_code
 
 BOARD = "https://www.foxsports.com/betting/nfl"
-_GAME_LINK = re.compile(r"/nfl/[a-z0-9-]+-game-boxscore-\d+\?tab=odds")
+_SECTIONS = {"nfl": "nfl", "nba": "nba", "ncaaf": "college-football"}
 _MARKETS = {"SPREAD BREAKDOWN": "spread", "TOTAL BREAKDOWN": "total", "TEAM TO WIN BREAKDOWN": "ml"}
 _METRICS = {"% OF BETS PLACED": "tickets_pct", "% OF MONEY WAGERED": "money_pct"}
 
@@ -32,8 +32,8 @@ def _read(url):
     return result.text
 
 
-def _teams(card):
-    return tuple(_team_code(n.text(), "nfl") for n in card.walk(cls="abbr-text"))
+def _teams(card, league):
+    return tuple(board_team_code(n.text(), league) for n in card.walk(cls="abbr-text"))
 
 
 def _prices(card):
@@ -63,7 +63,7 @@ def _prices(card):
     return prices
 
 
-def _metric_values(bar, sides):
+def _metric_values(bar, sides, league):
     """Read the explicit left/right labels and center metric, ignoring win probabilities."""
     cells = list(bar.walk(cls="bar-chart-container-item"))
     if len(cells) != 3:
@@ -71,10 +71,10 @@ def _metric_values(bar, sides):
     metric = _METRICS.get(cells[1].text().upper())
     values = {}
     for cell in (cells[0], cells[2]):
-        match = re.fullmatch(r"([A-Z]{2,5})\s+(\d{1,3})%", cell.text().upper())
+        match = re.fullmatch(r"([A-Z0-9-]{2,8})\s+(\d{1,3})%", cell.text().upper())
         if not match:
             return None
-        label = match[1] if match[1] in {"OVER", "UNDER"} else _team_code(match[1], "nfl")
+        label = match[1] if match[1] in {"OVER", "UNDER"} else board_team_code(match[1], league)
         if label not in sides:
             return None
         values[sides[label]] = int(match[2])
@@ -84,12 +84,13 @@ def _metric_values(bar, sides):
 
 
 def _game_rows(page, url, game, teams, kickoff):
+    league = game.get("league", "nfl")
     root = _Tree(page).root
     events = [n for n in root.walk("div") if _time(n.attrs.get("data-event-time")) == kickoff]
     if len(events) != 1:
         return []
     cards = list(events[0].walk(cls="odds-sp"))
-    if len(cards) != 1 or _teams(cards[0]) != teams:
+    if len(cards) != 1 or _teams(cards[0], league) != teams:
         return []
     prices = _prices(cards[0])
     pairs = {}
@@ -100,7 +101,7 @@ def _game_rows(page, url, game, teams, kickoff):
             continue
         market = _MARKETS[headings[0]]
         sides = {"OVER": "over", "UNDER": "under"} if market == "total" else dict(zip(teams, ("away", "home")))
-        metrics = [_metric_values(bar, sides) for bar in chart.walk(cls="bar-chart-container")]
+        metrics = [_metric_values(bar, sides, league) for bar in chart.walk(cls="bar-chart-container")]
         if len(metrics) != 2 or not all(metrics) or len(dict(metrics)) != 2:
             continue
         quotes = [dict(game_id=game["id"], source="fox", provider="FOX Sports", source_url=url,
@@ -110,28 +111,31 @@ def _game_rows(page, url, game, teams, kickoff):
     return [row for pair in pairs.values() for row in pair]
 
 
-def fetch_splits(games, now, get_text=None):
+def fetch_splits(games, now, get_text=None, *, league="nfl"):
     """Fetch the public index once, then at most one event page per unique matchup within 24h."""
     now = _time(now)
-    if now is None:
+    if now is None or league not in _SECTIONS:
         return []
+    section = _SECTIONS[league]
+    board = f"https://www.foxsports.com/betting/{section}"
+    game_link = re.compile(rf"/{section}/[a-z0-9-]+-game-boxscore-\d+\?tab=odds")
     upcoming = {}
     for game in games:
         kickoff = _time(game.get("start_time"))
-        if game.get("league", "nfl") != "nfl" or not kickoff or not now < kickoff <= now + timedelta(days=1):
+        if game.get("league", "nfl") != league or not kickoff or not now < kickoff <= now + timedelta(days=1):
             continue
-        teams = tuple(_team_code(game.get(key), "nfl") for key in ("away_abbr", "home_abbr"))
+        teams = tuple(board_team_code(game.get(key), league) for key in ("away_abbr", "home_abbr"))
         if all(teams) and teams[0] != teams[1]:
             upcoming[teams] = (game, kickoff) if teams not in upcoming else None
     if not any(upcoming.values()):
         return []
     read = get_text or _read
     links = {}
-    for card in _Tree(read(BOARD)).root.walk("a", "odds-sp"):
+    for card in _Tree(read(board)).root.walk("a", "odds-sp"):
         href = card.attrs.get("href", "")
-        teams = _teams(card)
-        if _GAME_LINK.fullmatch(href) and upcoming.get(teams):
-            links.setdefault(teams, set()).add(urljoin(BOARD, href))
+        teams = _teams(card, league)
+        if game_link.fullmatch(href) and upcoming.get(teams):
+            links.setdefault(teams, set()).add(urljoin(board, href))
     jobs = [(upcoming[teams][1], teams, next(iter(urls))) for teams, urls in links.items() if len(urls) == 1]
 
     def scan(job):
@@ -139,8 +143,8 @@ def fetch_splits(games, now, get_text=None):
         try:
             return _game_rows(read(url), url, upcoming[teams][0], teams, kickoff)
         except requests.RequestException as exc:
-            logging.getLogger(__name__).warning("FOX NFL %s: %s", teams, type(exc).__name__)
+            logging.getLogger(__name__).warning("FOX %s %s: %s", league, teams, type(exc).__name__)
             return []
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return [row for result in pool.map(scan, sorted(jobs)[:16]) for row in result]
+        return [row for result in pool.map(scan, sorted(jobs)) for row in result]

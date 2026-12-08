@@ -240,3 +240,15 @@ def test_every_board_game_gets_news_not_only_eight_plus(tmp_path):
     news.refresh_news(conn, board, NOW, lambda url: calls.append(url) or _html(team="Kansas City Chiefs", code="KC"))
     assert set(calls) == {"https://www.rotowire.com/football/news.php?team=KC",
                           "https://www.rotowire.com/football/news.php?team=ATL"}
+
+
+def test_schedule_only_news_deduplicates_after_action_starts_tracking_game(tmp_path):
+    conn = _db(tmp_path)
+    game = dict(conn.execute("SELECT * FROM games WHERE id=1").fetchone())
+    fixture = dict(game, id=10000000401, game_id=10000000401, schedule_id=10000000401)
+    board = pd.DataFrame()
+    assert news.refresh_news(conn, board, NOW, lambda _: _html(), fixtures=[fixture]) == 1
+    merged = dict(fixture, id=game["id"], game_id=game["id"])
+    assert news.refresh_news(conn, board, NOW, lambda _: _html(), fixtures=[merged]) == 1
+    rows = news.load_news(conn, board, NOW, fixtures=[merged])
+    assert rows["game_id"].tolist() == [1]

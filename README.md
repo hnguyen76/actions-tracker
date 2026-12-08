@@ -88,9 +88,11 @@ Chạy riêng phần tin và picks chuyên gia, rồi dựng lại dashboard; kh
 
 Tạo lại shortcut: `powershell -ExecutionPolicy Bypass -File scripts/install_shortcut.ps1`
 
-### Tỷ lệ công chúng NFL trên S21
+### Lịch đấu và tỷ lệ công chúng trên S21
 
-Mỗi lượt `update` đọc bảng NFL của DraftKings và mục **Odds → Public Bet %** trên trang Yahoo Sports của những trận sắp đấu đang theo dõi. Cả hai nguồn hiển thị riêng tỷ lệ vé và tỷ lệ tiền theo spread, total và moneyline. Yahoo ghi nguồn Action Network cho các thị trường đã xác minh. Tab Research lưu lịch sử từng nguồn và thời điểm thu thập. Kèo đã được chọn hiển thị tỷ lệ mới nhất của đúng thị trường.
+**Kèo hôm nay** liệt kê NBA, NCAAF (FBS và FCS) và NFL theo ngày ở miền Đông Hoa Kỳ, kể cả khi chưa có expert pick. Mở một trận để xem biểu đồ bet split cho spread, total và moneyline, số pick và unit mỗi phía, cùng cầu thủ top 10 ESPN theo từng chỉ số. Chỉ những trận đáp ứng quy tắc phát kèo mới có mức cược.
+
+S21 đối chiếu lịch ESPN với trận trên Action. Lượt quét lấy DraftKings, Yahoo Sports, Covers, Circa, ScoresAndOdds và FOX Sports theo giải. WagerTalk có thêm total cho NBA và NFL. Nguồn và thị trường có thể thay đổi theo trận. Mỗi thanh cho biết đó là vé, tiền, picks hay Fliff Coins. Trong khung lịch quét tin qua đêm, lượt đầu tiên chạy được mỗi giờ ET sẽ quét cả lịch, picks, bet split và top 10. Các lượt còn lại tiếp tục cập nhật tin.
 
 Lượt quét NFL cũng kiểm tra các nguồn sau. Mở **Research** để xem lịch sử, thời điểm và liên kết của từng nguồn. Tỷ lệ của các nguồn có thể dựa trên những nhóm người khác nhau hoặc chồng lấp.
 

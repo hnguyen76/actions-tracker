@@ -139,3 +139,28 @@ exit 0
     assert "3-59/5 6-8 * * 0,6" in installed
     # lines added one at a time keep every line already there (the crontab is read before it is written)
     assert all(installed.count(f"auto_update.sh {mode}") == 1 for mode in ("sync", "news", "traffic", "bookscan"))
+
+
+def test_overnight_news_fills_slate_on_first_available_slot_per_eastern_hour(tmp_path):
+    scripts, fake_bin = tmp_path / "scripts", tmp_path / "bin"
+    scripts.mkdir()
+    fake_bin.mkdir()
+    (tmp_path / ".git").mkdir()
+    shutil.copy2(ROOT / "scripts" / "auto_update.sh", scripts)
+    commands = {
+        "date": """if [ "$1" = '+%Y-%m-%d-%H' ]; then echo "$HOUR"; else /bin/date "$@"; fi""",
+        "git": """if [ "$2" = --git-path ]; then echo ".git/$3"; elif [ "$2" = HEAD ]; then echo abc; fi""",
+        "python": """echo "$*" >> "$CALLS" """,
+    }
+    for name, body in commands.items():
+        path = fake_bin / name
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}", HOME=str(tmp_path), CALLS=str(calls),
+               PYTHON="python", PREFIX="")
+    for hour in ["06", "06", "07"]:
+        subprocess.run(["bash", str(scripts / "auto_update.sh"), "news"], cwd=tmp_path, check=True,
+                       env=dict(env, HOUR="2026-12-08-" + hour))
+    actions = [s for s in calls.read_text().splitlines() if s.startswith("-m actions_tracker ")]
+    assert actions == ["-m actions_tracker run --budget", "-m actions_tracker news", "-m actions_tracker run --budget"]

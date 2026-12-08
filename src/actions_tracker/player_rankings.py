@@ -1,6 +1,8 @@
 """Informational ESPN season category leaders; no inference about availability or odds."""
 
 from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
+import json
 import sqlite3
 
 import pandas as pd
@@ -25,6 +27,24 @@ def _schema(conn: sqlite3.Connection) -> None:
                  "player TEXT, athlete_id TEXT, category_key TEXT, category TEXT, rank INTEGER, "
                  "value TEXT, season TEXT, captured_at TEXT, PRIMARY KEY(league, category_key, athlete_id))")
     conn.execute("CREATE TABLE IF NOT EXISTS player_rankings_refresh (league TEXT PRIMARY KEY, captured_at TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS game_player_rankings (game_id INTEGER PRIMARY KEY, "
+                 "captured_at TEXT NOT NULL, items_json TEXT NOT NULL)")
+
+
+def valid_ranking_value(value) -> bool:
+    if value is None or not str(value).strip():
+        return False
+    try:
+        return Decimal(str(value).strip().replace(",", "").removesuffix("%")).is_finite()
+    except InvalidOperation:
+        return False
+
+
+def observation_time(now, get):
+    """Use HTTP completion time online and the caller's as-of time for replayed responses."""
+    if get is requests.get:
+        return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return now
 
 
 def parse_leaders(data: dict, league: str, now: str) -> list[dict]:
@@ -45,10 +65,10 @@ def parse_leaders(data: dict, league: str, now: str) -> list[dict]:
             if not isinstance(item, dict):
                 continue
             # ESPN rounds displayValue; its numeric value is needed to detect real ties.
-            value = str(item.get("displayValue") or "").strip()
+            value = str(item.get("displayValue", "")).strip()
             try:
                 tie_value = Decimal(str(item["value"]))
-                if not value or not tie_value.is_finite():
+                if not valid_ranking_value(value) or not tie_value.is_finite():
                     continue
             except (InvalidOperation, KeyError, ValueError):
                 continue
@@ -82,7 +102,9 @@ def collect_player_rankings(conn: sqlite3.Connection, league: str, now: str, get
         response = get(URLS[league], timeout=8, headers={"User-Agent": "actions-tracker/1.0"})
         if response.status_code != 200:
             return 0
-        rows = parse_leaders(response.json(), league, now)
+        payload = response.json()
+        captured = observation_time(now, get)
+        rows = parse_leaders(payload, league, captured)
     except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
         return 0
     if not rows:
@@ -90,11 +112,15 @@ def collect_player_rankings(conn: sqlite3.Connection, league: str, now: str, get
     columns = ("league", "team", "team_name", "player", "athlete_id", "category_key", "category",
                "rank", "value", "season", "captured_at")
     with conn:
+        refreshed = conn.execute("INSERT INTO player_rankings_refresh(league,captured_at) VALUES(?,?) "
+                                 "ON CONFLICT(league) DO UPDATE SET captured_at=excluded.captured_at "
+                                 "WHERE julianday(excluded.captured_at) >= julianday(player_rankings_refresh.captured_at)",
+                                 (league, captured))
+        if not refreshed.rowcount:
+            return 0
         conn.execute("DELETE FROM player_rankings WHERE league=?", (league,))
         conn.executemany(f"INSERT OR REPLACE INTO player_rankings ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
                          [tuple(row[c] for c in columns) for row in rows])
-        conn.execute("INSERT INTO player_rankings_refresh(league,captured_at) VALUES(?,?) "
-                     "ON CONFLICT(league) DO UPDATE SET captured_at=excluded.captured_at", (league, now))
     return len(rows)
 
 
@@ -108,7 +134,9 @@ def ranking_signals(conn: sqlite3.Connection, games: pd.DataFrame, now: str) -> 
     for record in conn.execute("SELECT * FROM player_rankings"):
         row = dict(record)
         timestamp = pd.to_datetime(row["captured_at"], utc=True, errors="coerce")
-        if pd.notna(timestamp) and pd.Timedelta(0) <= current - timestamp <= pd.Timedelta(hours=2):
+        rank = row["rank"]
+        if (isinstance(rank, int) and 1 <= rank <= 10 and valid_ranking_value(row["value"])
+                and pd.notna(timestamp) and pd.Timedelta(0) <= current - timestamp <= pd.Timedelta(hours=2)):
             by_league.setdefault(row["league"], []).append(row)
     result = {}
     for game in games.itertuples():
@@ -124,7 +152,7 @@ def ranking_signals(conn: sqlite3.Connection, games: pd.DataFrame, now: str) -> 
                 rank_name = normalize(row["team_name"])
                 match = (game_name == rank_name) if game_name and rank_name else (game_abbr and game_abbr == rank_abbr)
                 if match:
-                    items.append({"team": game_abbr, "player": row["player"], "rank": row["rank"],
+                    items.append({"team": game_abbr, "side": side, "player": row["player"], "rank": row["rank"],
                                   "category": row["category"], "category_key": row["category_key"],
                                   "value": row["value"], "season": row["season"],
                                   "captured_at": row["captured_at"]})
@@ -132,3 +160,24 @@ def ranking_signals(conn: sqlite3.Connection, games: pd.DataFrame, now: str) -> 
         if items:
             result[int(game.id)] = sorted(items, key=lambda r: (r["team"], r["rank"], r["category_key"], r["player"]))
     return result
+
+
+def capture_game_rankings(conn: sqlite3.Connection, fixtures: list[dict], now: str) -> None:
+    """Keep the latest pregame league leaders on a game's card through live and final."""
+    if not fixtures:
+        return
+    current = pd.Timestamp(now)
+    games = [g for g in fixtures if g["status"] == "scheduled" and current < pd.Timestamp(g["start_time"])]
+    if not games:
+        return
+    ranks = ranking_signals(conn, pd.DataFrame(games), now)
+    refreshed = dict(conn.execute("SELECT league,captured_at FROM player_rankings_refresh"))
+    rows = []
+    for g in games:
+        stamp = refreshed.get(g["league"])
+        if stamp and pd.Timedelta(0) <= current - pd.Timestamp(stamp) <= pd.Timedelta(hours=2):
+            rows.append((g.get("schedule_id") or g["game_id"], stamp, json.dumps(ranks.get(g["id"], []), ensure_ascii=False)))
+    with conn:
+        conn.executemany("INSERT INTO game_player_rankings(game_id,captured_at,items_json) VALUES (?,?,?) "
+                         "ON CONFLICT(game_id) DO UPDATE SET captured_at=excluded.captured_at,items_json=excluded.items_json "
+                         "WHERE julianday(excluded.captured_at) >= julianday(game_player_rankings.captured_at)", rows)

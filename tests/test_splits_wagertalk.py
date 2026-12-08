@@ -50,3 +50,13 @@ def test_filter_periods_league_teams_time_and_duplicate_match():
     assert _scan(board.replace("<div>SEA</div>", "<div>KC</div>")) == []
     assert _scan(board, [GAME, dict(GAME, id=8)]) == []
     assert _scan(board, now=GAME["start_time"]) == []
+
+
+def test_nba_cup_full_game_alternating_rows_and_no_half_totals():
+    game = dict(GAME, league="nba", away_abbr="SAS", home_abbr="MEM")
+    page = _board().replace("NFL WEEK 13", "NBA").replace("December 7th", "December 7th - NBA CUP - SEMIFINALS")
+    page = page.replace('class="reg"', 'class="alt"').replace(">DAL<", ">SA<").replace(">SEA<", ">MEM<")
+    url = {BOARD: page}
+    rows = fetch_splits([game], NOW, url.__getitem__, league="nba")
+    assert [(r["side"], r["tickets_pct"], r["money_pct"]) for r in rows] == [("over", 64, 32), ("under", 36, 68)]
+    assert not fetch_splits([game], NOW, lambda _: page.replace("NBA CUP - SEMIFINALS", "1ST HALF"), league="nba")

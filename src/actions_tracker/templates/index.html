@@ -379,11 +379,6 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .decide-sub.is-empty { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
 .decide-note { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
 #decide-skips { margin-top: 12px; }
-.featured-prime { margin: 12px 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
-.featured-prime h3 { margin: 0 0 5px; }
-.featured-prime .prime-market { margin-top: 12px; }
-.featured-prime p { margin: 4px 0; overflow-wrap: anywhere; }
-.featured-prime summary { cursor: pointer; }
 
 td.cell-wrap { white-space: normal; min-width: 300px; max-width: 460px; }
 td.news-cell { white-space: normal; min-width: 320px; max-width: 420px; vertical-align: top; }
@@ -811,7 +806,10 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         </h2>
         <div class="day-chips" id="decide-days"></div>
       </div>
-      <section id="featured-prime" class="featured-prime" hidden></section>
+      <section id="today-fixtures" aria-labelledby="today-fixtures-title" hidden>
+        <h3 id="today-fixtures-title">Lịch thi đấu</h3>
+        <div id="today-fixtures-list"></div>
+      </section>
       <div class="verdict" id="decide-verdict"></div>
       <h3 class="decide-sub" id="decide-h-spread">Spread</h3>
       <div class="table-scroll" id="decide-table-spread"></div>
@@ -1718,7 +1716,7 @@ const DATA = /*__DATA__*/null;
 
   function filters() {
     const leagues = new Set();
-    for (const name of ["Consensus", "Upcoming", "Experts", "History_Summary", "Rule_Summary"]) for (const r of T(name)) if (r.league && r.league !== "ALL") leagues.add(r.league);
+    for (const name of ["Today_Games", "Consensus", "Upcoming", "Experts", "History_Summary", "Rule_Summary"]) for (const r of T(name)) if (r.league && r.league !== "ALL") leagues.add(r.league);
     for (const s of D.league_status || []) leagues.add(s.league);
     const fl = document.getElementById("f-league");
     fl.replaceChildren(el("option", { value: "ALL", text: "Tất cả" }), ...[...leagues].sort().map((l) => el("option", { value: l, text: leagueName(l) })));
@@ -2170,7 +2168,8 @@ const DATA = /*__DATA__*/null;
     card.append(el("div", { class: "player-compare-note", text: "Chỉ so sánh top 10 ESPN theo từng chỉ số; không xác nhận cầu thủ ra sân hay lợi thế kèo." }));
     return card;
   }
-  function signalsCell(r) {
+  // The fixture card already shows expert sides, player rankings and a chart across all markets.
+  function signalsCell(r, fixtureView = false) {
     if (!signalMap) {
       signalMap = new Map();
       for (const x of T("Signals")) {
@@ -2180,13 +2179,15 @@ const DATA = /*__DATA__*/null;
       }
     }
     const list = (signalMap.get(`${r.game_id}|${r.market}|${r.bet_side}`) || []).slice().sort((a, b) => a.order - b.order);
-    const teamRanking = teamRankingSignalText(T("Team_Rankings").filter((row) => Number(row.game_id) === Number(r.game_id)));
-    if (!list.length && !teamRanking) return el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
+    const teamRanking = !fixtureView && teamRankingSignalText(T("Team_Rankings").filter((row) => Number(row.game_id) === Number(r.game_id)));
+    if (!list.length && !teamRanking) return fixtureView ? null : el("span", { class: "news-empty", text: "Chưa có tín hiệu" });
     const quotes = {};
     const rows = [];
     let quoteIndex;
     for (const x of list) {
       const kind = x.signal_kind || "";
+      if (fixtureView && (kind === "public_split" || kind.endsWith("_public") ||
+          kind === "expert_pick_units" || kind === "player_rankings")) continue;
       if (["spread", "total", "ml"].includes(r.market) && (kind === "public_split" || kind.endsWith("_public"))) {
         const args = signalArgs(x.signal_args);
         const source = kind === "public_split" ? args?.split_source : kind.slice(0, -7);
@@ -2207,7 +2208,7 @@ const DATA = /*__DATA__*/null;
       rows.splice(quoteIndex, 0, el("li", { class: "sig info sig-crowd" }, comparison));
     }
     if (teamRanking) rows.push(el("li", { class: "sig info" }, el("span", { class: "sig-dot", text: "⚪" }), el("span", { text: teamRanking })));
-    return el("ul", { class: "signals" }, ...rows);
+    return rows.length ? el("ul", { class: "signals" }, ...rows) : null;
   }
 
   let crowdScript;
@@ -2226,6 +2227,12 @@ const DATA = /*__DATA__*/null;
     { id: "espn_pickem", label: "ESPN NFL Pick’em", markets: ["ml", "spread"] },
     { id: "yahoo_pickem", label: "Yahoo Fantasy Pick’em", markets: ["ml", "spread"] },
   ];
+  const sharedCrowdSources = nflCrowdSources.filter(({ id }) =>
+    ["draftkings", "yahoo", "covers", "circa", "scoresandodds", "fox"].includes(id));
+  const sourceCatalogByLeague = {
+    nfl: nflCrowdSources, ncaaf: sharedCrowdSources,
+    nba: nflCrowdSources.filter((source) => sharedCrowdSources.includes(source) || source.id === "wagertalk"),
+  };
   function loadCrowdChart() {
     if (!crowdScript) {
       crowdScript = new Promise((resolve, reject) => {
@@ -2238,11 +2245,11 @@ const DATA = /*__DATA__*/null;
     }
     return crowdScript;
   }
-  function crowdDetails(markets, key) {
+  function crowdDetails(markets, key, initiallyOpen = false) {
     const panel = el("div", {});
     const details = el("details", { class: "crowd-details" }, el("summary", { text: "Tỷ lệ công chúng" }), panel);
     const selection = crowdSelections.get(key) || {};
-    details.open = Boolean(selection.open);
+    details.open = selection.open ?? initiallyOpen;
     let drawn = false;
     async function update() {
       if (!details.isConnected) return;
@@ -2254,7 +2261,7 @@ const DATA = /*__DATA__*/null;
         const chart = await loadCrowdChart();
         if (details.open && details.isConnected) {
           chart.render(panel, markets, { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources,
-            sourceCatalog: markets[0]?.league === "nfl" ? nflCrowdSources : [], selection });
+            sourceCatalog: sourceCatalogByLeague[markets[0]?.league] || [], selection });
           drawn = true;
         }
       } catch {
@@ -2271,9 +2278,9 @@ const DATA = /*__DATA__*/null;
 
   // game-time weather and a rough read of what it means for the side the user bets
   let weatherMap = null;
-  function weatherCell(r) {
+  function weatherCell(r, fixtureWeather = null) {
     if (!weatherMap) weatherMap = new Map(T("Weather").map((w) => [Number(w.game_id), w]));
-    const w = weatherMap.get(Number(r.game_id));
+    const w = fixtureWeather || weatherMap.get(Number(r.game_id));
     if (!w) return el("span", { class: "news-empty", text: "Chưa có dự báo" });
     if (w.indoor) return el("div", { class: "wx" }, el("div", { text: "Sân trong nhà" }),
       el("span", { class: "pill", text: "Không ảnh hưởng" }));
@@ -2791,57 +2798,225 @@ const DATA = /*__DATA__*/null;
       venue ? el("small", { class: "neutral-venue", text: [tr("Sân trung lập"), venueDetails(venue)].filter(Boolean).join(" · ") }) : null);
   }
 
-  let featuredExpiry;
-  function featuredPrimeCard(decisions, now = Date.now()) {
-    clearTimeout(featuredExpiry);
-    const host = document.getElementById("featured-prime");
-    const markets = rawFilter(T("Featured_Markets")).filter((row) =>
-      state.day === etDate(row.start_time) && now < Date.parse(row.start_time));
-    const game = markets[0];
-    const score = game && scoreOf(game);
-    host.hidden = !game || Boolean(score && (score.graded || ["live", "final"].includes(score.state)));
-    if (host.hidden) { host.replaceChildren(); return; }
+  const fixtureStatusLabels = { scheduled: "Chưa bắt đầu", live: "Đang đá", started: "Chờ cập nhật tỷ số",
+    final: "Đã kết thúc", postponed: "Tạm hoãn", canceled: "Đã hủy", delayed: "Bắt đầu muộn", suspended: "Tạm dừng" };
+  const openFixtures = new Set();
+  const fixtureScoreNodes = new Map();
 
-    featuredExpiry = setTimeout(() => { host.hidden = true; }, Date.parse(game.start_time) - now);
-    const content = [el("h3", { text: `NFL Primetime · ${game.away_name} @ ${game.home_name}` })];
-    const header = el("p", { class: "note" }, splitTime(game.start_time));
-    if (/^\d+$/.test(String(game.espn_event_id || ""))) {
-      header.append(" · ", el("a", { href: "https://www.espn.com/nfl/game/_/gameId/" + game.espn_event_id,
-        target: "_blank", rel: "noopener", text: tr("Tỷ số trên ESPN") }));
+  function fixtureScore(game) {
+    let status = game.state || game.status, score = game;
+    const current = scoreOf(game);
+    if (current && !["postponed", "canceled", "suspended"].includes(status)) {
+      const newer = !game.updated_at || Date.parse(current.updated_at) >= Date.parse(game.updated_at);
+      if (current.state === "final" && (status !== "final" || newer)
+          || current.state === "live" && status !== "final" && (status !== "live" || newer)) {
+        status = current.state;
+        score = current;
+      }
     }
-    content.push(header);
-    for (const row of markets) {
-      // Moneyline is available in the crowd comparison only.
-      if (row.market === "ml") continue;
-      const decision = decisions.find((r) => r.game_id === row.game_id && r.market === row.market
-        && ["mine", "bet"].includes(r.action) && r.stake_u > 0);
-      const status = decision ? tr("Đặt") + " " + decision.pick + " · " + num(decision.stake_u, 1) + "u"
-        : tr("Chỉ theo dõi · 0u");
-      const section = el("div", { class: "prime-market" }, el("b", { text: tr(MARKET_LABEL[row.market]) + " · " + status }));
-      const lines = new Map(movementRows(row).map((x) => [x.side, x]));
-      const prices = [...lines.values()].map((x) => splitSide(x.team, row.market, x.line)
-        + (x.odds == null ? "" : ` (${x.odds > 0 ? "+" : ""}${x.odds})`));
-      if (prices.length) section.append(el("p", { text: "ESPN · " + prices.join(" | ") }));
-      const experts = T("Upcoming").find((r) => r.game_id === row.game_id && r.market === row.market);
-      if (experts) section.append(el("p", { class: "note", text: `Expert · ${sideName(experts)} · ${experts.votes}/${experts.total_votes}` }));
-      content.push(section);
+    const kickoff = Date.parse(game.start_time);
+    if (status === "scheduled" && kickoff <= Date.now() && !(Date.parse(game.updated_at) >= kickoff)) status = "started";
+    const parts = [tr(fixtureStatusLabels[status] || "Chờ cập nhật tỷ số")];
+    if (["live", "final", "suspended"].includes(status) && score.away_score != null && score.home_score != null) {
+      parts.push(score.away_score + "–" + score.home_score);
     }
-    if (markets.some(row => Object.keys(row.splits || {}).length)) {
-      const details = crowdDetails(markets, "featured:" + game.game_id);
-      details.classList.add("prime-market");
-      content.push(details);
+    if (status === "live" && score.detail && !/^live$/i.test(score.detail)) parts.push(score.detail);
+    return parts.join(" · ");
+  }
+
+  function updateFixtureScores() {
+    for (const [node, game] of fixtureScoreNodes) {
+      const label = fixtureScore(game);
+      if (node.textContent !== label) node.textContent = label;
     }
-    host.replaceChildren(...content);
+  }
+
+  function fixtureExpertCount(markets) {
+    return markets.reduce((total, market) => total + (market.experts || []).reduce((n, side) => n + (Number(side.count) || 0), 0), 0);
+  }
+
+  function fixtureExpertText(game, market) {
+    if (!fixtureExpertCount([market])) return "";
+    const sides = market.market === "total" ? ["over", "under"] : ["away", "home"];
+    const args = {};
+    sides.forEach((side, index) => {
+      const row = market.experts.find((entry) => entry.side === side);
+      const prefix = index ? "b_" : "a_";
+      args[prefix + "label"] = game[side + "_abbr"] || LABEL[side];
+      for (const key of ["count", "units", "missing"]) args[prefix + key] = row ? row[key] : null;
+    });
+    return signalText({ signal_kind: "expert_pick_units", signal_args: args });
+  }
+
+  function fixtureTechnique(game) {
+    const teams = (game.technique || []).map((team) => {
+      const rows = [];
+      const field = (label, value) => {
+        if (value == null || value === "") return;
+        rows.push(el("dt", { text: label }), el("dd", { text: value }));
+      };
+      field("Thành tích", team.record);
+      field(team.side === "away" ? "Thành tích sân khách" : "Thành tích sân nhà", team.record_here);
+      if (team.espn_win_pct != null) field("Xác suất thắng ESPN", splitPct(team.espn_win_pct));
+      field("5 trận gần nhất", (team.last_five || []).join(" · "));
+      field("Cầu thủ dẫn đầu", (team.leaders || []).join(" · "));
+      field("Chấn thương", (team.injuries || []).join(" · "));
+      const stats = Object.entries(team.per_game || {}).filter(([, value]) => value != null).map(([key, value]) => {
+        const label = PLAYER_RANK_CATEGORY[key] || key.replace(/([a-z])([A-Z])/g, "$1 $2");
+        return tr(label) + " " + value;
+      });
+      field("Thống kê mỗi trận", stats.join(" · "));
+      return rows.length ? el("section", {}, el("b", { text: team.team }), el("dl", {}, ...rows)) : null;
+    }).filter(Boolean);
+    return teams.length ? el("details", { class: "fixture-technique" },
+      el("summary", { text: "Thống kê đội · ESPN" }), el("div", { class: "fixture-technique-teams" }, ...teams)) : null;
+  }
+
+  function fixtureInfo(game, key) {
+    const markets = game.markets || [];
+    const content = el("div", { class: "fixture-info" });
+    content.append(crowdDetails(markets.map((market) => ({ league: game.league, start_time: game.start_time,
+      away_abbr: game.away_abbr, home_abbr: game.home_abbr, ...market })), "fixture:" + key, true));
+
+    const expertRows = markets.flatMap((market) => {
+      const text = fixtureExpertText(game, market);
+      return text ? [el("p", {}, el("b", { text: MARKET_LABEL[market.market] }), " · ", text)] : [];
+    });
+    content.append(detailBlock("Expert", expertRows.length ? el("div", {}, ...expertRows) : tr("Chưa có picks xác minh")));
+    const players = playerComparison({ signal_args: { items: game.player_rankings || [] } }, game);
+    const rankingNote = game.player_rankings_checked_at
+      ? [tr("Chưa có cầu thủ của hai đội trong top 10 ở các chỉ số đã quét."), splitTime(game.player_rankings_checked_at)].join(" · ")
+      : tr("Không có dữ liệu top 10");
+    content.append(players || detailBlock("So sánh cầu thủ · ESPN top 10 theo chỉ số", rankingNote));
+
+    const blocks = [];
+    const ids = [game.game_id, game.schedule_id].filter((id) => id != null).map(String);
+    // New info can use the Action ID while earlier S21 observations still have the schedule ID.
+    const storedRow = (name, market = null) => {
+      const rows = T(name);
+      for (const id of ids) {
+        const row = rows.find((r) => String(r.game_id) === id && (market === null || r.market === market));
+        if (row) return { ...game, game_id: row.game_id, market };
+      }
+      return null;
+    };
+    const contextBlock = (table, title, renderer) => {
+      const row = storedRow(table);
+      if (row) blocks.push(detailBlock(title, renderer(row)));
+    };
+    for (const market of markets) {
+      const heading = tr(MARKET_LABEL[market.market]);
+      const lines = (market.lines || []).map((line) => {
+        const side = game[line.side + "_abbr"] || LABEL[line.side] || line.side;
+        const price = (odds) => odds == null ? "" : " (" + (odds > 0 ? "+" : "") + odds + ")";
+        const meta = (source, stamp) => [source, stamp && splitTime(stamp)].filter(Boolean).join(" · ");
+        return el("p", {}, el("b", { text: splitSide(side, market.market, line.line) + price(line.odds) }),
+          el("small", { class: "fixture-line-source", text: meta(line.source, line.captured_at) }),
+          line.open_line == null ? null : el("small", { class: "fixture-line-source", text: [tr("Line mở"),
+            splitSide(side, market.market, line.open_line) + price(line.open_odds),
+            meta(line.open_source, line.open_captured_at)].filter(Boolean).join(" · ") }));
+      });
+      if (lines.length) blocks.push(detailBlock(heading + " · " + tr("Line trước trận"), el("div", {}, ...lines)));
+      const issued = market.issued;
+      if (issued && ["mine", "bet"].includes(issued.action) && issued.stake_u > 0) {
+        const signalGame = storedRow("Signals", market.market) || game;
+        const row = { ...signalGame, ...issued, market: market.market };
+        blocks.push(detailBlock(heading + " · " + tr("Kèo đã phát"),
+          el("div", {}, el("b", { text: issued.pick + " · " + num(issued.stake_u, 1) + "u" }), signalsCell(row, true))));
+      }
+      const movement = storedRow("Line_Movement", market.market);
+      if (movement) {
+        const history = el("details", { class: "fixture-line-history" }, el("summary", { text: heading + " · " + tr("Lịch sử line") }));
+        history.addEventListener("toggle", () => {
+          if (history.open && history.childElementCount === 1) history.append(lineMovementDetail(movement));
+        });
+        blocks.push(history);
+      }
+      const comments = expertCommentsCell({ ...game, market: market.market });
+      if (!comments.classList.contains("news-empty")) blocks.push(detailBlock(heading + " · " + tr("Comment của expert"), comments));
+    }
+    const rankGame = storedRow("Team_Rankings");
+    const rankings = rankGame ? teamRankingSignalText(T("Team_Rankings").filter((r) => r.game_id === rankGame.game_id)) : "";
+    const standing = ["away", "home"].map((side) => {
+      const record = game[side + "_record"], rank = game[side + "_rank"];
+      return record || rank ? [game[side + "_abbr"], rank && "#" + rank, record].filter(Boolean).join(" · ") : "";
+    }).filter(Boolean).join(" | ");
+    if (rankings || standing) blocks.push(detailBlock("Xếp hạng", rankings || standing));
+    const venue = game.venue || {};
+    const place = venueDetails(venue);
+    if (place || venue.neutral_site) blocks.push(detailBlock(venue.neutral_site ? "Sân trung lập" : "Sân thi đấu", place || tr("Sân trung lập")));
+    const context = game.context || {};
+    const health = ["away", "home"].flatMap((side) => {
+      const team = game[side + "_abbr"], rest = context[side + "_rest_days"], qb = context[side + "_qb"];
+      const injuries = [qb && "QB " + qb, ...(context[side + "_key_injuries"] || [])].filter(Boolean);
+      const text = [rest != null ? tr("{team} · nghỉ {days} ngày", { team, days: numberFormat(1, 0).format(rest) })
+        : (injuries.length ? team : ""), ...injuries].filter(Boolean).join(" · ");
+      return text ? [el("p", { text })] : [];
+    });
+    if (health.length) blocks.push(detailBlock("Thể lực và chấn thương", el("div", {}, ...health)));
+    contextBlock("Match_News", "Tin tức", matchNewsCell);
+    contextBlock("Media_ATS", "Chuyên gia chọn spread", atsPicksCell);
+    contextBlock("Media_Picks", "Chuyên gia chọn winner", mediaPicksCell);
+    contextBlock("Pregame_Playoff", "Playoff", playoffContextCell);
+    if (game.weather && Object.keys(game.weather).length) blocks.push(detailBlock("Thời tiết (giờ đá)", weatherCell(game, game.weather)));
+    else contextBlock("Weather", "Thời tiết (giờ đá)", weatherCell);
+    if (blocks.length) content.append(el("div", { class: "detail-grid" }, ...blocks));
+    const technique = fixtureTechnique(game);
+    if (technique) content.append(technique);
+    const leaguePath = { nba: "nba", nfl: "nfl", ncaaf: "college-football" }[game.league];
+    if (leaguePath && /^\d+$/.test(String(game.espn_event_id || ""))) {
+      content.append(el("a", { class: "fixture-espn-link", href: "https://www.espn.com/" + leaguePath + "/game/_/gameId/" + game.espn_event_id,
+        target: "_blank", rel: "noopener noreferrer", text: "Tỷ số trên ESPN" }));
+    }
+    return content;
+  }
+
+  function renderTodayFixtures(games, today) {
+    const host = document.getElementById("today-fixtures");
+    const list = document.getElementById("today-fixtures-list");
+    fixtureScoreNodes.clear();
+    host.hidden = !games.length && state.day !== today;
+    if (!games.length) {
+      list.replaceChildren(el("p", { class: "note", text: "Chưa có trận trong lịch ngày này." }));
+      return;
+    }
+    const rows = games.slice().sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+    list.replaceChildren(...rows.map((game) => {
+      const key = game.league + ":" + (game.espn_event_id || game.game_id);
+      const score = el("span", { class: "fixture-status", text: fixtureScore(game) });
+      fixtureScoreNodes.set(score, game);
+      const count = fixtureExpertCount(game.markets || []);
+      const match = [game.away_name || game.away_abbr, game.home_name || game.home_abbr].join(" @ ");
+      const summary = el("summary", { class: "fixture-summary" },
+        el("span", { class: "fixture-league", text: leagueName(game.league) }),
+        el("span", { class: "fixture-match" }, el("strong", { text: match }),
+          el("small", {}, el("time", { datetime: game.start_time, text: splitTime(game.start_time) }), " · ",
+            count ? tr("{count} lượt pick expert", { count: num(count) }) : tr("Chưa có picks xác minh"))),
+        score);
+      const details = el("details", { class: "fixture-game" }, summary);
+      let drawn = false;
+      function showInfo() {
+        if (details.open) {
+          openFixtures.add(key);
+          if (!drawn) { details.append(fixtureInfo(game, key)); drawn = true; }
+        } else openFixtures.delete(key);
+      }
+      details.open = openFixtures.has(key);
+      details.addEventListener("toggle", showInfo);
+      return details;
+    }));
   }
 
   // game-day decision: what to bet, how much, and why — for one US/Eastern date at a time
   function decideCard() {
     const all = rawFilter(T("Decisions")).filter(inRangeAhead);
     const board = rawFilter(T("Upcoming_Board")).filter(inRangeAhead);
-    const featured = rawFilter(T("Featured_Markets")).filter(inRangeAhead);
-    const days = [...new Set([...all.map((r) => r.et_date), ...board.map((r) => etDate(r.start_time)),
-      ...featured.map((r) => etDate(r.start_time))])].sort();
+    // A market filter applies to picks. A fixture remains on the schedule even when it has no markets.
     const today = etDate(Date.now());
+    const fixtures = T("Today_Games").filter((game) => ["nba", "ncaaf", "nfl"].includes(game.league) &&
+      (state.league === "ALL" || state.league === game.league));
+    const days = [...new Set([...all.map((r) => r.et_date), ...board.map((r) => etDate(r.start_time)),
+      ...fixtures.map((game) => game.et_date), today])].sort();
     if (!days.includes(state.day)) state.day = days.includes(today) ? today : days[0] || null;
     const chips = document.getElementById("decide-days");
     chips.replaceChildren(...days.slice(0, 5).map((d) => {
@@ -2856,7 +3031,7 @@ const DATA = /*__DATA__*/null;
       return b;
     }));
     const rows = all.filter((r) => r.et_date === state.day);
-    featuredPrimeCard(rows);
+    renderTodayFixtures(fixtures.filter((game) => game.et_date === state.day), today);
     const boardRows = board.filter((r) => etDate(r.start_time) === state.day);
     // experts with a pick on that game x market (the board counts every expert, also on split markets)
     const experts = new Map(board.map((r) => [`${r.game_id}|${r.market}`, Number(r.total_votes) || 0]));
@@ -5397,13 +5572,7 @@ const DATA = /*__DATA__*/null;
       return;
     }
     if (currentTab() !== "upcoming") return;
-    const prime = document.getElementById("featured-prime");
-    if (prime && !prime.hidden) {
-      const game = T("Featured_Markets")[0], score = game && scoreOf(game);
-      if (!game || Date.now() >= Date.parse(game.start_time) || (score && (score.graded || score.state === "live" || score.state === "final"))) {
-        prime.hidden = true;
-      }
-    }
+    updateFixtureScores();
     ownerTicketsCard();
     const rows = rawFilter(allRows);
     document.getElementById("inplay-card").hidden = !rows.length;
@@ -5481,7 +5650,7 @@ const DATA = /*__DATA__*/null;
       if (result.type !== "update") return;
       D = result.data;
       pickCount = null; boardStatus = null; boardRow = null; scoreMap = null; atsByGame = null; weatherMap = null; signalMap = null; pregameSnapshotMap = null;
-      expertCommentsMap = null; pregamePlayoffMap = null;
+      expertCommentsMap = null; pregamePlayoffMap = null; matchNewsByGame = null; mediaPicksByGame = null;
       header(); render();
     } catch (e) { /* offline or not published: keep what is shown */ }
     finally {

@@ -1,4 +1,4 @@
-"""Covers Overall NFL consensus reflects free contest selections across line changes."""
+"""Covers Overall consensus reflects free contest selections across line changes."""
 
 import logging
 import re
@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from actions_tracker.media_ats import _team_code
 from actions_tracker.media_picks import _Tree
+from actions_tracker.public_split_teams import board_team_code
 
 URLS = {
     "spread": "https://contests.covers.com/consensus/topconsensus/nfl/overall",
@@ -19,30 +19,30 @@ _RE_PERCENT = re.compile(r"(\d{1,3})\s*%\s*(over|under)?", re.I)
 _LOG = logging.getLogger(__name__)
 
 
-def _game_index(games, now):
+def _game_index(games, now, league):
     keys = {}
     current = datetime.fromisoformat(now)
     for game in games:
         kickoff = datetime.fromisoformat(game["start_time"])
-        if not current < kickoff <= current + timedelta(days=15):
+        if game.get("league", "nfl") != league or not current < kickoff <= current + timedelta(days=15):
             continue
         # Covers prints the local weekday/month/date and ET kickoff, but omits the year.
         local = kickoff.astimezone(_ET)
         date = local.strftime("%a %b %d %I:%M %p ET").lower()
-        key = (_team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"), date)
+        key = (board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league), date)
         keys[key] = game["id"] if key not in keys else None
     return keys
 
 
-def _key(cells):
-    if cells[0].text().split()[:1] != ["NFL"]:
+def _key(cells, league):
+    if cells[0].text().split()[:1] != [league.upper()]:
         return None
     abbrs = []
     for cls in ("covers-CoversConsensus-table--teamBlock", "covers-CoversConsensus-table--teamBlock2"):
         team = list(cells[0].walk(cls=cls))
         if len(team) != 1:
             return None
-        abbrs.append(_team_code(team[0].text(), "nfl"))
+        abbrs.append(board_team_code(team[0].text(), league))
     date = cells[1].text().replace(".", "").lower()
     match = re.fullmatch(r"([a-z]{3} [a-z]{3}) (\d{1,2}) (\d{1,2}):(\d{2}) (am|pm) et", date)
     if not match:
@@ -75,9 +75,9 @@ def _market(cells, market):
     return list(zip(("away", "home"), weights, counts, lines))
 
 
-def parse_page(html, market, game_index):
+def parse_page(html, market, game_index, league="nfl"):
     root = _Tree(html).root
-    url = URLS[market]
+    url = URLS[market].replace("/nfl/", f"/{league}/")
     if not any(n.attrs.get("rel") == "canonical" and n.attrs.get("href") == url for n in root.walk("link")):
         return []
     if not any(n.text() == "Overall" and "selected" in n.attrs for n in root.walk("option")):
@@ -91,7 +91,7 @@ def parse_page(html, market, game_index):
             cells = list(tr.walk("td"))
             if len(cells) != len(headers):
                 continue
-            game_id = game_index.get(_key(cells))
+            game_id = game_index.get(_key(cells, league))
             if game_id is None:
                 continue
             sides = _market(cells, market)
@@ -112,13 +112,16 @@ def _get(url):
     return response.text
 
 
-def fetch_splits(games, now, get_text=None):
-    keys = _game_index(games, now)
+def fetch_splits(games, now, get_text=None, *, league="nfl"):
+    if league not in {"nfl", "nba", "ncaaf"}:
+        return []
+    keys = _game_index(games, now, league)
     rows = []
     if keys:
-        for market, url in URLS.items():
+        for market, template in URLS.items():
+            url = template.replace("/nfl/", f"/{league}/")
             try:
-                rows.extend(parse_page((get_text or _get)(url), market, keys))
+                rows.extend(parse_page((get_text or _get)(url), market, keys, league))
             except (OSError, requests.RequestException) as exc:
                 _LOG.warning("Covers %s unavailable (%s)", market, type(exc).__name__)
     return rows

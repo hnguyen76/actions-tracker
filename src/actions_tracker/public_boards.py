@@ -1,13 +1,16 @@
-"""Collect independently labeled NFL sportsbook boards, published reports and contest picks."""
+"""Collect independently labeled sportsbook boards, published reports and contest picks."""
 
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from actions_tracker import (
     splits_covers, splits_espn_pickem, splits_fox, splits_sbd, splits_scoresandodds, splits_vsin,
     splits_wagertalk, splits_yahoo_pickem,
 )
+from actions_tracker.config import TZ
+from actions_tracker.daily_schedule import today_games
 from actions_tracker.public_split_store import store_public_splits
 
 _LOG = logging.getLogger(__name__)
@@ -24,39 +27,74 @@ BOARDS = {
 }
 
 
-def upcoming_nfl_games(conn, current):
+_LEAGUES = ("nfl", "nba", "ncaaf")
+_CORE_BOARDS = {"circa", "covers", "scoresandodds", "fox"}
+_SUPPORTED_BOARDS = {"nfl": set(BOARDS), "nba": _CORE_BOARDS | {"wagertalk"}, "ncaaf": _CORE_BOARDS}
+
+
+def upcoming_public_games(conn, current, league="nfl"):
+    """Use canonical ESPN/Action fixtures on the daily slate and upcoming Action games beyond it."""
+    if league not in _LEAGUES:
+        return []
+    start, end = current.isoformat(), (current + timedelta(days=8)).isoformat()
     has_live = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_scores'").fetchone()
     pregame = ("""AND NOT EXISTS (SELECT 1 FROM live_scores s WHERE s.game_id=g.id
                    AND s.state IN ('live','in','post','final'))""" if has_live else "")
-    start, end = current.isoformat(), (current + timedelta(days=8)).isoformat()
-    return [dict(r) for r in conn.execute(f"""SELECT g.* FROM games g WHERE league='nfl'
-            AND (status IS NULL OR status IN ('pre','scheduled'))
-            AND julianday(start_time)>julianday(?) AND julianday(start_time)<=julianday(?) {pregame}
-            ORDER BY start_time,id""", (start, end))]
+    rows = conn.execute(f"""SELECT g.* FROM games g WHERE g.league=?
+            AND (g.status IS NULL OR g.status IN ('pre','scheduled'))
+            AND julianday(g.start_time)>julianday(?) AND julianday(g.start_time)<=julianday(?) {pregame}""",
+                        (league, start, end))
+    existing = {row["id"]: dict(row) for row in rows}
+    games = existing.copy()
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_schedule_events'").fetchone():
+        eastern = current.astimezone(ZoneInfo(TZ))
+        tomorrow = eastern + timedelta(days=1)
+        # The device caches both ET dates. Use the canonical slate even when an old Action kickoff was moved.
+        games = {gid: g for gid, g in existing.items()
+                 if datetime.fromisoformat(g["start_time"]).astimezone(eastern.tzinfo).date() > tomorrow.date()}
+        for when in (eastern, tomorrow):
+            for item in today_games(conn, when, league):
+                gid = item["id"]
+                if item["status"] != "scheduled" or datetime.fromisoformat(item["start_time"]) <= current:
+                    continue
+                if gid not in existing and gid != item.get("schedule_id"):
+                    # An explicitly live/finished Action game is ineligible even if ESPN still says scheduled.
+                    continue
+                games[gid] = {**existing.get(gid, {}), **item}
+    return sorted(games.values(), key=lambda game: (game["start_time"], game["id"]))
 
 
-def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None):
+def upcoming_nfl_games(conn, current):
+    return upcoming_public_games(conn, current, "nfl")
+
+
+def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagues=_LEAGUES):
     """Read the public pages concurrently and write complete fixtures on the calling thread."""
-    games = upcoming_nfl_games(conn, datetime.fromisoformat(now))
+    candidates = {league: upcoming_public_games(conn, datetime.fromisoformat(now), league)
+                  for league in dict.fromkeys(leagues) if league in _LEAGUES}
     boards = BOARDS if boards is None else boards
-    if not games or not boards:
+    jobs = [(league, slug) for league, games in candidates.items() if games
+            for slug in boards if slug in _SUPPORTED_BOARDS[league]]
+    if not jobs:
         return 0
     clock = clock or (lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
 
-    def scan(slug):
+    def scan(league, slug):
         label, sample, source_type, fetch = boards[slug]
-        rows = fetch(games, now)
+        games = candidates[league]
+        rows = fetch(games, now) if league == "nfl" else fetch(games, now, league=league)
         captured = clock()
-        return [dict(row, source_label=label, sample_type=sample, source_type=source_type)
+        return [dict(row, source_label=label, sample_type=sample, source_type=source_type, league=league)
                 for row in rows if row.get("source") == slug], captured
 
     changed = 0
-    with ThreadPoolExecutor(max_workers=min(4, len(boards))) as workers:
-        tasks = {workers.submit(scan, slug): slug for slug in boards}
+    with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as workers:
+        tasks = {workers.submit(scan, league, slug): (league, slug) for league, slug in jobs}
         for future in as_completed(tasks):
+            league, slug = tasks[future]
             try:
                 rows, captured = future.result()
-                changed += store_public_splits(data_dir, games, rows, captured)
+                changed += store_public_splits(data_dir, candidates[league], rows, captured)
             except Exception as exc:  # An unavailable board must not interrupt the other sources or the regular update.
-                _LOG.warning("Nguồn NFL %s chưa cập nhật được (%s).", tasks[future], type(exc).__name__)
+                _LOG.warning("Nguồn %s %s chưa cập nhật được (%s).", league, slug, type(exc).__name__)
     return changed

@@ -1036,3 +1036,40 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
   .crowd-bar-value.crowd-side-b { grid-area: b; }
   .crowd-bar-track { grid-area: track; height: 7px; }
 }
+
+/* The daily schedule stays compact until the reader opens a game. */
+#today-fixtures { margin: 16px 0 22px; }
+#today-fixtures-title { margin: 0 0 10px; font-size: 18px; }
+#today-fixtures-list { display: grid; gap: 6px; }
+.fixture-game { min-width: 0; border: 1px solid var(--border-strong); border-radius: 12px; }
+.fixture-summary { display: grid; grid-template-columns: 16px auto minmax(0, 1fr) auto;
+  align-items: center; gap: 10px; padding: 12px; list-style: none; cursor: pointer; }
+.fixture-summary::-webkit-details-marker { display: none; }
+.fixture-summary::before { content: ""; width: 7px; height: 7px; margin-left: 2px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); }
+.fixture-game[open] > .fixture-summary::before { transform: rotate(45deg); }
+.fixture-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+.fixture-league { color: var(--accent); font-size: 12px; font-weight: 700; }
+.fixture-match { min-width: 0; overflow-wrap: anywhere; }
+.fixture-match strong, .fixture-match small, .fixture-line-source { display: block; }
+.fixture-match small, .fixture-line-source { color: var(--muted); font-size: 12px; }
+.fixture-status { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.fixture-info { display: grid; gap: 12px; padding: 12px; border-top: 1px solid var(--border); min-width: 0; }
+.fixture-info .crowd-details { min-width: 0; }
+.fixture-info .detail-grid { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.fixture-info p { margin: 4px 0; }
+.fixture-info .detail-block { min-width: 0; overflow-wrap: anywhere; }
+.fixture-technique summary { cursor: pointer; }
+.fixture-technique-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 12px; margin-top: 8px; }
+.fixture-technique dl { margin: 4px 0 0; }
+.fixture-technique dt { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.fixture-technique dd { margin: 0; overflow-wrap: anywhere; }
+.fixture-espn-link { justify-self: start; }
+@media (max-width: 600px) {
+  .fixture-summary { grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 8px; padding: 10px; }
+  .fixture-summary::before { grid-row: 1 / 3; }
+  .fixture-match { grid-column: 2 / 4; grid-row: 2; }
+  .fixture-status { grid-column: 3; grid-row: 1; }
+  .fixture-info { padding: 8px; }
+  .fixture-info .detail-grid { grid-template-columns: minmax(0, 1fr); }
+}

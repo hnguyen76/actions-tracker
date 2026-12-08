@@ -64,3 +64,48 @@ def test_explicit_neutral_venue_is_saved_without_assuming_missing_flags(tmp_path
     neutral["neutral_site"] = False
     weather.store_venues(c, {1: neutral}, "2026-11-15T12:10:00.000Z")
     assert weather.venue_table(c, NOW).set_index("game_id").loc[1, "neutral_site"] == 0
+
+
+def test_full_slate_batches_unique_outdoor_sites_and_retries_failed_locations(tmp_path):
+    import sqlite3
+    from collections import Counter
+    from threading import Barrier, Lock
+
+    path = tmp_path / "weather.db"
+    c = db.connect(path)
+    calls = Counter()
+    lock = Lock()
+    first_requests = Barrier(4, timeout=3)
+    # Eight cities, each hosting several fixtures at the same kickoff.
+    games = {i: {"start_time": KICK, "venue": {"venue": f"Field {i}", "city": str(i % 8),
+                                                "state": "OH", "temp_f": 55}} for i in range(115)}
+    def get(url, params, timeout):
+        assert 0 < timeout <= 8
+        if url == weather.GEO:
+            city = params["name"]
+            with lock:
+                calls["geo", city] += 1
+                initial = sum(calls.values()) <= 4
+            if initial:
+                first_requests.wait()
+            if city == "7" and calls["geo", city] == 1:
+                return _R({}, code=503)
+            return _R({"results": [{"latitude": 40 + int(city), "longitude": -82, "admin1": "Ohio"}]})
+        lat = params["latitude"]
+        with lock:
+            calls["forecast", lat] += 1
+        if lat == 42:
+            with sqlite3.connect(path, timeout=1) as other:
+                other.execute("BEGIN IMMEDIATE")  # The collector released its prior SQLite write lock.
+            return _R({"hourly": {"time": ["2026-11-15T18:00"], "wind_speed_10m": [{"bad": "value"}]}})
+        return _R({"hourly": {"time": ["2026-11-15T18:00"], "wind_speed_10m": [14]}})
+
+    assert weather.store_weather(c, games, NOW, get=get) == 115
+    assert [calls["geo", str(i)] for i in range(8)] == [1] * 8
+    assert sum(n for (kind, _), n in calls.items() if kind == "forecast") == 7
+    assert tuple(c.execute("SELECT temp_f,wind_mph FROM game_weather WHERE game_id=2").fetchone()) == (55, None)
+    assert weather.store_weather(c, games, NOW, get=get) == 0
+    assert weather.store_weather(c, games, "2026-11-15T13:00:00.000Z", get=get) == 115
+    assert calls["geo", "7"] == 2
+    assert calls["geo", "1"] == 1
+    assert c.execute("SELECT wind_mph FROM game_weather WHERE game_id=7").fetchone()[0] == 14

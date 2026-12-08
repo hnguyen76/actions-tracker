@@ -1,12 +1,12 @@
-"""Actual NFL wager splits on the public ScoresAndOdds consensus board."""
+"""Actual full-game wager splits on the public ScoresAndOdds consensus board."""
 
 import re
 from datetime import datetime
 
 import requests
 
-from actions_tracker.media_ats import _team_code
 from actions_tracker.media_picks import _Node, _Tree
+from actions_tracker.public_split_teams import board_team_code
 
 BOARD = "https://www.scoresandodds.com/nfl/consensus-picks"
 PROVIDER = "ScoresAndOdds"
@@ -40,7 +40,7 @@ def _bars(node):
     return None
 
 
-def _card_quotes(card, market, teams):
+def _card_quotes(card, market, teams, league):
     charts = list(card.walk(cls="trend-graph-chart"))
     if len(charts) != 1:
         return []
@@ -65,8 +65,8 @@ def _card_quotes(card, market, teams):
                 return []
             side, line = match[1].lower(), float(match[3])
         else:
-            match = re.fullmatch(r"([A-Z]{2,4})(?:\s*\(([+-]?\d+(?:\.\d+)?|PK)\))?", label, re.I)
-            if not match or _team_code(match[1], "nfl") != teams[i] or (match[2] is None) != (market == "ml"):
+            match = re.fullmatch(r"([A-Z0-9-]{2,8})(?:\s*\(([+-]?\d+(?:\.\d+)?|PK)\))?", label, re.I)
+            if not match or board_team_code(match[1], league) != teams[i] or (match[2] is None) != (market == "ml"):
                 return []
             side = ("away", "home")[i]
             if market == "spread":
@@ -79,22 +79,29 @@ def _card_quotes(card, market, teams):
     return quotes
 
 
-def fetch_splits(games, now, get_text=None):
+def fetch_splits(games, now, get_text=None, *, league="nfl"):
+    if league not in {"nfl", "nba", "ncaaf"}:
+        return []
+    url = f"https://www.scoresandodds.com/{league}/consensus-picks"
+    logo_url = re.compile(rf"/teamlogos/{league}/\d+/([a-z0-9-]{{2,8}})\.png$", re.I)
+    cutoff = _instant(now)
+    if cutoff is None:
+        return []
     tracked = {}
     for game in games:
         start = _instant(game["start_time"])
-        if start is not None and start > _instant(now):
-            key = (_team_code(game["away_abbr"], "nfl"), _team_code(game["home_abbr"], "nfl"), start)
+        if game.get("league", "nfl") == league and start is not None and start > cutoff:
+            key = (board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league), start)
             tracked[key] = None if key in tracked else game["id"]
     if not tracked:
         return []
     if get_text is None:
-        response = requests.get(BOARD, timeout=8, allow_redirects=False)
+        response = requests.get(url, timeout=8, allow_redirects=False)
         if response.status_code != 200:
             raise requests.HTTPError(f"ScoresAndOdds returned HTTP {response.status_code}")
         page = response.text
     else:
-        page = get_text(BOARD)
+        page = get_text(url)
     pairs = {}
     for card in _Tree(page).root.walk(cls="trend-card"):
         classes = card.attrs.get("class", "").split()
@@ -102,20 +109,20 @@ def fetch_splits(games, now, get_text=None):
         headers = list(card.walk(cls="event-header"))
         if len(markets) != 1 or len(headers) != 1:
             continue
-        logos = [re.search(r"/teamlogos/nfl/\d+/([a-z]{2,4})\.png$", img.attrs.get("src", ""), re.I)
+        logos = [logo_url.search(img.attrs.get("src", ""))
                  for img in headers[0].walk("img")]
         times = [n.attrs.get("data-value") for n in headers[0].walk() if n.attrs.get("data-role") == "localtime"]
         if len(logos) != 2 or not all(logos) or len(times) != 1:
             continue
-        teams = tuple(_team_code(logo[1], "nfl") for logo in logos)
+        teams = tuple(board_team_code(logo[1], league) for logo in logos)
         gid = tracked.get((*teams, _instant(times[0])))
         if gid is None:
             continue
         market = _MARKETS[markets[0]]
-        quotes = _card_quotes(card, market, teams)
+        quotes = _card_quotes(card, market, teams, league)
         if quotes:
             key = gid, market
             # Do not make an arbitrary choice if two different primary lines are published.
             pairs[key] = quotes if pairs.get(key, quotes) == quotes else []
-    return [dict(row, game_id=gid, source="scoresandodds", provider=PROVIDER, source_url=BOARD)
+    return [dict(row, game_id=gid, source="scoresandodds", provider=PROVIDER, source_url=url)
             for (gid, _), quotes in pairs.items() for row in quotes]

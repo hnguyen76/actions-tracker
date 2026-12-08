@@ -31,8 +31,10 @@ from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision
 from actions_tracker.analysis.draftkings import draftkings_history, latest_market_splits
 from actions_tracker.analysis.fliff import fliff_history, latest_fliff_splits
 from actions_tracker.analysis.featured import featured_markets
+from actions_tracker.daily_schedule import today_games as scheduled_games
+from actions_tracker.analysis.today_games import today_games
 from actions_tracker.yahoo_splits import yahoo_history
-from actions_tracker.public_split_store import public_split_history
+from actions_tracker.public_split_store import public_split_history, resolve_schedule_splits
 from actions_tracker.analysis.research import research_journal
 from actions_tracker.analysis.rule_report import rule_plays, rule_summary
 from actions_tracker.analysis.owner_bets import owner_bets, owner_tickets
@@ -50,7 +52,8 @@ from actions_tracker.playoffs import load_playoff_tables, pregame_playoff_table
 
 def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = None,
                  *, draftkings_as_of: str | None = None, yahoo_as_of: str | None = None,
-                 boards_as_of: str | None = None) -> dict[str, pd.DataFrame]:
+                 boards_as_of: str | None = None, media_as_of: str | None = None,
+                 rankings_as_of: str | None = None) -> dict[str, pd.DataFrame]:
     picks = load_graded_picks(conn)
     eligible = pregame_picks(picks)
     late = len(picks) - len(eligible)
@@ -92,6 +95,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     rs = rule_summary(rp)
     up = add_season(upcoming(cg, cs, now), hs)
     board = upcoming_board(picks, now)
+    fixtures = scheduled_games(conn, now)
     line_movement, spread_flips = line_movement_tables(conn, now)
     equity, equity_summary = method_equity(dm)
     flip_results, flip_summary = spread_flip_results(conn)
@@ -117,10 +121,10 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Method_Equity_Summary": equity_summary,
         "Spread_Flip_Results": flip_results,
         "Spread_Flip_Summary": flip_summary,
-        "Match_News": load_news(conn, board, now),
+        "Match_News": load_news(conn, board, now, fixtures=fixtures),
         "Sports_News": load_sports_news(conn),
-        "Media_Picks": load_media_picks(conn, board, now),
-        "Media_ATS": load_ats(conn, board, now),
+        "Media_Picks": load_media_picks(conn, board, now, fixtures=fixtures),
+        "Media_ATS": load_ats(conn, board, media_as_of or now, fixtures=fixtures),
         "Past_Plays": past_plays(cg),
         "Pregame_Snapshots": load_snapshots(conn),
         "Leaderboard": lb,
@@ -165,6 +169,9 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     current = pd.read_sql_query("SELECT game_id, market, side, line FROM closing_lines", conn)
     public = pd.read_sql_query("SELECT game_id, market, side, tickets_pct, money_pct FROM public_splits", conn)
     games = pd.read_sql_query("SELECT id, league, season, start_time, home_abbr, away_abbr, home_name, away_name FROM games", conn)
+    if fixtures:
+        schedule = pd.DataFrame(fixtures).reindex(columns=games.columns)
+        games = pd.concat([games, schedule], ignore_index=True).drop_duplicates("id", keep="first")
     from actions_tracker.analysis.team_rankings import team_rankings
     tables["Team_Rankings"] = team_rankings(games, tables, now)
     tables["Pregame_Playoff"] = pregame_playoff_table(games, tables)
@@ -172,13 +179,17 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     pick_units = pd.read_sql_query("SELECT id AS pick_id, units AS pick_units FROM picks", conn)
     from actions_tracker.player_rankings import ranking_signals
     signal_game_ids = set(pd.to_numeric(signal_inputs["game_id"], errors="coerce").dropna().astype(int)) if not signal_inputs.empty else set()
-    player_ranks = ranking_signals(conn, games[games["id"].isin(signal_game_ids)], now)
+    signal_game_ids.update(f["id"] for f in fixtures)
+    player_ranks = ranking_signals(conn, games[games["id"].isin(signal_game_ids)], rankings_as_of or now)
     dk_history = draftkings_history(history_dir.parent, draftkings_as_of or now) if history_dir is not None else []
     fliff_rows = fliff_history(history_dir.parent, now) if history_dir is not None else []
     yahoo_rows = yahoo_history(history_dir.parent, yahoo_as_of or now) if history_dir is not None else []
+    dk_history = resolve_schedule_splits(dk_history, fixtures)
+    yahoo_rows = resolve_schedule_splits(yahoo_rows, fixtures)
+    fliff_rows = resolve_schedule_splits(fliff_rows, fixtures)
     split_sources = {"draftkings": latest_market_splits(dk_history), "fliff": latest_fliff_splits(fliff_rows),
                      "yahoo": latest_market_splits(yahoo_rows)}
-    board_rows = public_split_history(history_dir.parent, boards_as_of or now) if history_dir is not None else []
+    board_rows = public_split_history(history_dir.parent, boards_as_of or now, fixtures=fixtures) if history_dir is not None else []
     grouped = {}
     for row in board_rows:
         grouped.setdefault(row["split_source"], []).append(row)
@@ -186,11 +197,18 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     featured = featured_markets(tables["Live_Games"], now, {**split_sources, **extra_boards})
     if not featured.empty:
         tables["Featured_Markets"] = featured
+    pick_totals = expert_pick_totals(eligible, pick_units, now)
     tables["Signals"] = signals(signal_inputs, games, current, opening, ctx, public,
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
-                                tables["Consensus"], tables["Trend_Radar"], expert_pick_totals(eligible, pick_units, now), player_ranks,
+                                tables["Consensus"], tables["Trend_Radar"], pick_totals, player_ranks,
                                 **split_sources, public_boards=extra_boards)
+    tables["Today_Games"] = today_games(conn, now, fixtures=fixtures, tables=tables,
+                                       sources={**split_sources, **extra_boards},
+                                       source_as_of={"draftkings": draftkings_as_of, "yahoo": yahoo_as_of,
+                                                     **dict.fromkeys(extra_boards, boards_as_of)},
+                                       pick_totals=pick_totals, player_rankings=player_ranks,
+                                       rankings_as_of=rankings_as_of)
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     split_history = dk_history + fliff_rows + yahoo_rows + board_rows
