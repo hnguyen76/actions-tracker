@@ -83,7 +83,7 @@ ensure_news_cron() {
   cron="$(crontab -l 2>/dev/null || true)"
   news_job="0-10,23 * * * bash $REPO/scripts/auto_update.sh news"
   old_slot="7-52/15 $news_job"
-  new_slot="6-51/15 $news_job"
+  new_slot="5-50/15 $news_job"
   if printf '%s\n' "$cron" | grep -Fq "$old_slot"; then
     printf '%s\n' "$cron" | awk -v old="$old_slot" -v new="$new_slot" '
       $0 == old || index($0, old " ") == 1 { print new substr($0, length(old) + 1); next }
