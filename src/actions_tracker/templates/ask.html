@@ -30,11 +30,16 @@ body { background: var(--page); color: var(--ink); font-family: var(--body); fon
 .wrap { max-width: 46rem; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; gap: 1rem; padding-block: 1.25rem 0; }
 header { display: flex; flex-direction: column; gap: .35rem; }
 .kicker { font-size: .74rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--accent); }
-.titlebar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.titlebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; }
+.titlebar h1 { white-space: nowrap; }
 h1 { font-family: var(--display); font-size: clamp(1.55rem, 5vw, 2rem); line-height: 1.15; margin: 0; text-wrap: balance; }
 .site-link { flex: none; color: var(--ink-2); font-size: .85rem; font-weight: 600; text-decoration: none; border: 1px solid var(--line);
   border-radius: 999px; padding: .35rem .8rem; }
 .site-link:hover { color: var(--accent); border-color: var(--accent); }
+.head-actions { display: flex; align-items: center; gap: .4rem; flex: none; }
+.secondary.refresh { min-height: 0; padding: .3rem .7rem; font-size: .85rem; font-weight: 600; border-radius: 999px; white-space: nowrap; }
+.secondary.refresh:disabled { opacity: .55; cursor: default; }
+.refresh-note { margin-top: .35rem; text-align: right; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
 .stat { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: .6rem .7rem; display: grid; gap: .1rem; }
 .stat span { color: var(--muted); font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -47,7 +52,7 @@ h1 { font-family: var(--display); font-size: clamp(1.55rem, 5vw, 2rem); line-hei
 .tonight-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .tonight-head h2 { font-family: var(--display); font-size: 1.1rem; margin: 0; }
 .tonight-head small { color: var(--muted); font-size: .78rem; }
-.rerun { flex: none; min-height: 0; padding: .3rem .75rem; font-size: .82rem; border-radius: 999px; white-space: nowrap; }
+.secondary.rerun { flex: none; min-height: 0; padding: .3rem .75rem; font-size: .82rem; border-radius: 999px; white-space: nowrap; }
 .picks { display: grid; gap: .45rem; }
 .pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .6rem; align-items: center; padding: .6rem .75rem;
   border-radius: 12px; background: var(--raised); border-left: 4px solid var(--warn); }
@@ -111,8 +116,12 @@ textarea::placeholder { color: var(--muted); }
     <div class="kicker" id="stamp">Actions Expert Tracker</div>
     <div class="titlebar">
       <h1>Hỏi Actions</h1>
-      <a class="site-link" href="https://trapradar.pages.dev/" target="_blank" rel="noopener noreferrer">Dashboard ↗</a>
+      <div class="head-actions">
+        <button class="secondary refresh" id="refresh" type="button" hidden>↻ Cập nhật</button>
+        <a class="site-link" href="https://trapradar.pages.dev/" target="_blank" rel="noopener noreferrer">Dashboard ↗</a>
+      </div>
     </div>
+    <p class="note refresh-note" id="refresh-note" aria-live="polite" hidden></p>
   </header>
 
   <div class="stats" id="stats" aria-label="Số liệu chính"></div>
@@ -373,6 +382,59 @@ box.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey
 box.addEventListener("input", () => { box.style.height = ""; box.style.height = Math.min(box.scrollHeight, 144) + "px"; });
 stopBtn.addEventListener("click", () => ctl && ctl.abort());
 for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => ask(c.textContent));
+
+/* --- Cập nhật: asks the owner's Claude on the cloud for a new page (newest data, technique, pick). The page
+   fires his scheduled task through his own "Claude Code Remote" connector; another account cannot run it. --- */
+const refreshBtn = document.getElementById("refresh"), refreshNote = document.getElementById("refresh-note");
+const REMOTE = "Claude Code Remote", REFRESH_TASK = "/*__REFRESH_TASK__*/", REFRESH_KEY = "hoi-actions-refresh", REFRESH_WAIT = 4 * 60000;
+const REFRESH_COPY = {
+  needs_reauth: "Kết nối lại Claude Code Remote: claude.ai → Settings → Connectors.",
+  server_not_connected: "Chưa có connector Claude Code Remote: claude.ai → Settings → Connectors.",
+  selection_required: "Chọn connector Claude Code Remote khi Claude hỏi, rồi bấm lại.",
+  server_not_found: "Chưa có connector Claude Code Remote: claude.ai → Settings → Connectors.",
+  not_in_manifest: "Bạn chưa cho phép trang dùng Claude Code Remote. Bấm lại rồi chọn Allow.",
+  consent_required: "Bạn chưa cho phép trang dùng Claude Code Remote. Bấm lại rồi chọn Allow.",
+  approval_required: "Cần bạn bấm Allow khi Claude hỏi. Bấm lại.",
+  blocked_by_policy: "Tài khoản này chưa gọi được lệnh cập nhật từ trang. Nhắn Claude Code để cập nhật.",
+  tool_error: "Tác vụ cập nhật không chạy được với tài khoản này.",
+  rate_limited: "Bấm quá nhanh. Thử lại sau ít phút.",
+  server_unavailable: "Chưa rõ lệnh đã tới chưa. Đợi 3 phút rồi tải lại trang.",
+  upstream_error: "Chưa rõ lệnh đã tới chưa. Đợi 3 phút rồi tải lại trang.",
+};
+const REFRESH_GONE = new Set(["not_granted", "capability_disabled", "capability_removed", "held_export", "blocked_by_policy", "user_changed"]);
+let mcp = null, refreshBusy = false;
+function refreshSay(text) { refreshNote.textContent = text || ""; refreshNote.hidden = !text; }
+function refreshHold(waiting) {                       // one run at a time: the button rests while a run is on its way
+  let sent = 0;
+  try { sent = Number(localStorage.getItem(REFRESH_KEY)) || 0; } catch (e) { sent = 0; }
+  const left = sent + REFRESH_WAIT - Date.now();
+  if (left <= 0) { refreshBtn.disabled = refreshBusy; return; }
+  refreshBtn.disabled = true;
+  refreshSay(waiting || "Claude đang cập nhật · tải lại trang sau ~3 phút");
+  setTimeout(() => { refreshSay("Tải lại trang để xem bản mới"); refreshHold(); }, left + 500);
+}
+refreshBtn.addEventListener("click", async () => {
+  if (!mcp || refreshBusy || refreshBtn.disabled) return;
+  refreshBusy = true; refreshBtn.disabled = true; refreshSay("Đang gửi lệnh…");
+  try {
+    await mcp.callTool(REMOTE, "fire_trigger", { trigger_id: REFRESH_TASK }, { cache: false });
+    try { localStorage.setItem(REFRESH_KEY, String(Date.now())); } catch (e) { /* optional */ }
+    refreshBusy = false; refreshSay("Claude đang cập nhật · tải lại trang sau ~3 phút"); refreshHold();
+  } catch (e) {
+    const code = e && e.code;
+    refreshBusy = false; refreshBtn.disabled = false;
+    if (REFRESH_GONE.has(code)) refreshBtn.hidden = true;
+    refreshSay(REFRESH_COPY[code] || (REFRESH_GONE.has(code) ? "Trang chưa gọi được Claude Code ở đây." : "Chưa gửi được lệnh. Thử lại sau."));
+    if (code === "server_unavailable" || code === "upstream_error") {   // the task may have started: no second run yet
+      try { localStorage.setItem(REFRESH_KEY, String(Date.now())); } catch (e2) { /* optional */ }
+      refreshHold(REFRESH_COPY[code]);
+    }
+  }
+});
+(async () => {
+  try { mcp = window.claude ? await window.claude.use("mcp") : null; } catch (e) { mcp = null; }
+  if (mcp) { refreshBtn.hidden = false; refreshHold(); }
+})();
 
 runPick(false);                 // a packaged or kept pick shows before Claude is reachable
 (async () => {
