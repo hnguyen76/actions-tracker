@@ -54,7 +54,7 @@ def test_termux_setup_installs_always_on_sync_and_overnight_news_crons():
     assert "pkg install -y python git cronie termux-services nodejs-lts" in setup
     assert "python scripts/publish_site.py --setup" in setup
     assert '2-59/5 * * * * $J sync $L' in setup
-    assert '7-52/15 0-10,23 * * * $J news $L' in setup
+    assert '5-50/15 0-10,23 * * * $J news $L' in setup
 
 
 def test_termux_setup_advertises_manual_read_only_wagerhub_setup_without_cron():
@@ -67,7 +67,7 @@ def test_termux_setup_advertises_manual_read_only_wagerhub_setup_without_cron():
 def test_existing_termux_install_self_heals_overnight_news_cron():
     script = (ROOT / "scripts" / "auto_update.sh").read_text("utf-8")
     assert 'auto_update.sh news' in script
-    assert '7-52/15 0-10,23 * * *' in script
+    assert '5-50/15 $news_job' in script
 
 
 def test_telegram_alert_schedule_runs_after_9pm_until_midnight():
@@ -130,6 +130,8 @@ exit 0
                 "PREFIX": "/data/data/com.termux/files/usr", "CRON_STATE": str(state)})
     subprocess.run(["bash", str(scripts / "auto_update.sh"), "sync"], cwd=repo, env=env, check=True)
     installed = state.read_text("utf-8")
+    assert f"5-50/15 0-10,23 * * * bash {scripts / 'auto_update.sh'} news >> {tmp_path}/actions-auto.log 2>&1" in installed
+    assert "7-52/15 0-10,23" not in installed
     assert "1-59/5 11-23 * * *" in installed
     assert "1-59/5 11-22 * * *" not in installed
     assert installed.count("auto_update.sh alert") == 2
