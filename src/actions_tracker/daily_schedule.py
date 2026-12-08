@@ -250,8 +250,10 @@ def collect_daily_schedule(conn, league, now, get=requests.get):
     seen = set()
     for target in (day, day + timedelta(days=1)):
         url = live.ESPN[league].format(d=target.strftime("%Y%m%d"))
-        # Division I FBS and FCS have separate scoreboard groups and overlap for interdivision games.
-        for board in ((url, url.replace("groups=80", "groups=81")) if league == "ncaaf" else (url,)):
+        # FBS, FCS and the combined Division II/III scoreboard. ESPN accepts limit=300;
+        # larger unsupported limits (e.g. 1000) silently return just its default first 25.
+        boards = [url.replace("groups=80", f"groups={group}") for group in (80, 81, 35)] if league == "ncaaf" else [url]
+        for board in boards:
             body = live._fetch_json(get, board, timeout=8)
             if not isinstance((body or {}).get("events"), list):
                 counts["feeds_failed"] += 1

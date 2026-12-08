@@ -84,17 +84,18 @@ def test_verified_reschedule_replaces_old_date_and_keeps_identity(tmp_path):
     assert new["game_id"] == 25 and new["start_time"] == "2026-12-10T03:00:00.000Z"
 
 
-def test_fbs_and_fcs_cache_independently_and_skip_other_local_dates(tmp_path):
+def test_all_ncaa_divisions_cache_independently_and_skip_other_local_dates(tmp_path):
     conn = db.connect(tmp_path / "actions.db")
     calls = []
     def get(url, **kwargs):
         calls.append(url)
-        fcs = "groups=81" in url
-        return board([event("2" if fcs else "1"), event("2"), event("3", start="2026-12-09T05:00:00Z")])(url, **kwargs)
+        own_id = "4" if "groups=35" in url else "2" if "groups=81" in url else "1"
+        return board([event(own_id), event("2"), event("3", start="2026-12-09T05:00:00Z")])(url, **kwargs)
     daily_schedule.collect_daily_schedule(conn, "ncaaf", NOW, get=get)
     assert any("groups=80" in url for url in calls)
     assert any("groups=81" in url for url in calls)
-    assert [g["espn_event_id"] for g in daily_schedule.today_games(conn, "2026-12-09T04:59:59Z")] == ["1", "2"]
+    assert any("groups=35&limit=300" in url for url in calls)
+    assert [g["espn_event_id"] for g in daily_schedule.today_games(conn, "2026-12-09T04:59:59Z")] == ["1", "2", "4"]
     assert [g["espn_event_id"] for g in daily_schedule.today_games(conn, "2026-12-09T05:00:00Z")] == ["3"]
 
 
@@ -165,3 +166,25 @@ def test_full_college_saturday_enriches_all_games_once_with_bounded_requests(tmp
     assert len(calls) == 115
     daily_schedule.collect_daily_schedule(conn, "ncaaf", "2026-12-08T19:16:00Z", get=get)
     assert len(calls) == 116 and calls[-1][0] == "115"
+
+
+def test_cold_slate_rotates_past_failed_sources_when_network_budget_runs_out(tmp_path, monkeypatch):
+    from actions_tracker import game_context
+
+    conn = db.connect(tmp_path / "budget.db")
+    games = {n: {"event_id": str(n), "start_time": START} for n in range(21)}
+    attempted = []
+    monkeypatch.setattr(game_context, "SUMMARY_BUDGET_S", 7)
+    monkeypatch.setattr(game_context, "monotonic", lambda: len(attempted))
+
+    class Unavailable:
+        status_code = 503
+
+    def get(url, **kwargs):
+        attempted.append(kwargs["params"]["event"])
+        return Unavailable()
+
+    for minute in ("00", "15", "30"):
+        game_context.store_context(conn, "ncaaf", games, f"2026-12-08T19:{minute}:00Z", get)
+    assert set(attempted) == {str(n) for n in games}
+    assert len(attempted) == 21

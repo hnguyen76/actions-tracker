@@ -7,8 +7,8 @@ rain, wind, gusts) comes from Open-Meteo, geocoded from the stadium's city/state
 
 import math
 import sqlite3
-from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 
 import pandas as pd
 import requests
@@ -16,6 +16,7 @@ import requests
 GEO = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 HTTP_TIMEOUT = 5
+SCAN_SECONDS = 40  # allow the last in-flight call to finish within its socket timeout
 REFRESH_H = 1.0  # a game's forecast is refreshed at most hourly
 WEATHER_COLS = ["game_id", "venue", "city", "state", "indoor", "condition", "temp_f", "precip_pct", "wind_mph",
                 "gust_mph", "updated_at"]
@@ -139,34 +140,48 @@ def store_weather(conn: sqlite3.Connection, games: dict, now: str, get=requests.
     _schema(conn)
     conn.commit()  # Earlier collection steps can have pending writes; release them before external I/O.
     fresh_after = (pd.Timestamp(now) - pd.Timedelta(hours=REFRESH_H)).isoformat()
-    fresh = {row[0] for row in conn.execute("SELECT game_id FROM game_weather WHERE julianday(updated_at)>julianday(?)",
-                                            (fresh_after,))}
-    due = {gid: g for gid, g in games.items() if gid not in fresh and (g.get("venue") or {}).get("venue")}
+    if not games:
+        return 0
+    placeholders = ",".join("?" for _ in games)
+    history = conn.execute(f"""SELECT game_id, julianday(updated_at), julianday(updated_at) > julianday(?)
+                               FROM game_weather WHERE game_id IN ({placeholders})""", (fresh_after, *games))
+    last = {gid: (updated or 0, bool(fresh)) for gid, updated, fresh in history}
+    candidates = [(gid, g) for gid, g in games.items() if not last.get(gid, (0, False))[1] and (g.get("venue") or {}).get("venue")]
+    # Cold games first, then the oldest attempt. Kickoff breaks ties within each group.
+    due = sorted(candidates, key=lambda item: (last.get(item[0], (0, False))[0], item[1]["start_time"], item[0]))
     if not due:
         return 0
     locations = {(city, state or ""): (lat, lon) for city, state, lat, lon in conn.execute(
         "SELECT city,state,lat,lon FROM geo_cache WHERE lat IS NOT NULL AND lon IS NOT NULL")}
-    outdoor = defaultdict(set)
-    for game in due.values():
+    outdoor = {}
+    for _, game in due:
         v = game["venue"]
         if not v.get("indoor") and v.get("city"):
-            outdoor[v["city"], v.get("state") or ""].add(game["start_time"])
+            outdoor.setdefault((v["city"], v.get("state") or ""), {})[game["start_time"]] = None
+
+    deadline = monotonic() + SCAN_SECONDS
 
     def fetch(place):
         bad_response = (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, OverflowError)
+        if monotonic() >= deadline:
+            return place, None, {}
         coords = locations.get(place)
         try:
             if coords is None:
                 coords = _geocode(*place, get)
         except bad_response:
             pass
+        if not coords:
+            # This city was attempted. Use ESPN for its fixtures and let the next poll try other cities first.
+            return place, None, {(place, kickoff): {} for kickoff in outdoor[place]}
         forecasts = {}
-        if coords:
-            for kickoff in outdoor[place]:
-                try:
-                    forecasts[place, kickoff] = _forecast(*coords, kickoff, get)
-                except bad_response:
-                    pass  # ESPN's basic conditions remain available.
+        for kickoff in outdoor[place]:
+            if monotonic() >= deadline:
+                break
+            try:
+                forecasts[place, kickoff] = _forecast(*coords, kickoff, get)
+            except bad_response:
+                forecasts[place, kickoff] = {}
         return place, coords, forecasts
 
     readings = {}
@@ -178,9 +193,11 @@ def store_weather(conn: sqlite3.Connection, games: dict, now: str, get=requests.
             if coords and place not in locations:
                 new_locations.append((*place, *coords))
     rows = []
-    for gid, g in due.items():
+    for gid, g in due:
         v = g["venue"]
         place = (v.get("city"), v.get("state") or "")
+        if not v.get("indoor") and v.get("city") and (place, g["start_time"]) not in readings:
+            continue  # Its request never started. Retain the cache and its place in the next scan.
         fc = {} if v.get("indoor") else readings.get((place, g["start_time"]), {})
         rows.append((gid, v["venue"], v.get("city"), v.get("state"), int(bool(v.get("indoor"))), v.get("condition"),
                      fc.get("temp_f", v.get("temp_f")), fc.get("precip_pct"), fc.get("wind_mph"), fc.get("gust_mph"), now))

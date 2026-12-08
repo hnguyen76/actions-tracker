@@ -9,6 +9,7 @@ import json
 import math
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 
 import pandas as pd
 import requests
@@ -20,6 +21,7 @@ DEPTH = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/{team}
 REFRESH_H = 1.0
 REQUEST_TIMEOUT = 6
 MAX_WORKERS = 4
+SUMMARY_BUDGET_S = 45
 DEPTH_REFRESH_H = 24.0  # NFL depth charts are read at most once a day per team
 INJURY_STATUSES = ("Out", "Doubtful", "Questionable", "Day-To-Day")  # current game-status report
 CONTEXT_COLS = ["game_id", "home_rest_days", "away_rest_days", "home_qb", "away_qb",
@@ -248,22 +250,31 @@ def store_context(conn: sqlite3.Connection, league: str, games: dict, now: str, 
     # Reserve only due events, briefly. The picked-game collector and the schedule can visit
     # the same event in one pass, including when ESPN temporarily has no usable summary.
     due = []
+    attempted_at = {}
     with conn:
         for gid, g in games.items():
             if pd.Timestamp(now) >= pd.Timestamp(g["start_time"]):
                 continue
-            last = conn.execute("SELECT updated_at FROM game_context WHERE game_id=?", (gid,)).fetchone()
-            if last and pd.Timestamp(now) - pd.Timestamp(last[0]) < pd.Timedelta(hours=REFRESH_H):
+            last, attempted = conn.execute("""SELECT (SELECT updated_at FROM game_context WHERE game_id=?),
+                        (SELECT attempted_at FROM game_context_attempts WHERE event_id=?)""", (gid, str(g["event_id"]))).fetchone()
+            if last and pd.Timestamp(now) - pd.Timestamp(last) < pd.Timedelta(hours=REFRESH_H):
                 continue
             claimed = conn.execute("""INSERT INTO game_context_attempts(event_id,attempted_at) VALUES (?,?)
                 ON CONFLICT(event_id) DO UPDATE SET attempted_at=excluded.attempted_at
                 WHERE julianday(excluded.attempted_at)-julianday(attempted_at) >= 10.0/1440""", (str(g["event_id"]), now))
             if claimed.rowcount:
+                attempted_at[gid] = attempted or ""
                 due.append((gid, g))
     if not due:
         return 0
 
+    due.sort(key=lambda item: (attempted_at[item[0]], item[1]["start_time"], item[0]))
+    deadline = monotonic() + SUMMARY_BUDGET_S
+    deferred = object()
+
     def fetch(item):
+        if monotonic() >= deadline:
+            return deferred
         gid, g = item
         try:
             r = get(SUMMARY[league], params={"event": g["event_id"]}, timeout=REQUEST_TIMEOUT,
@@ -286,8 +297,21 @@ def store_context(conn: sqlite3.Connection, league: str, games: dict, now: str, 
             technique = []
         return gid, context, technique
 
+    parsed, unrequested, previous_attempts = [], [], []
     with ThreadPoolExecutor(max_workers=min(len(due), MAX_WORKERS)) as pool:
-        parsed = [result for result in pool.map(fetch, due) if result]
+        for (gid, g), result in zip(due, pool.map(fetch, due)):
+            if result is deferred:
+                if attempted_at[gid]:
+                    previous_attempts.append((attempted_at[gid], str(g["event_id"]), now))
+                else:
+                    unrequested.append((str(g["event_id"]), now))
+            elif result:
+                parsed.append(result)
+    # Restore the original retry position for fixtures outside this pass's network budget.
+    with conn:
+        conn.executemany("UPDATE game_context_attempts SET attempted_at=? WHERE event_id=? AND attempted_at=?",
+                         previous_attempts)
+        conn.executemany("DELETE FROM game_context_attempts WHERE event_id=? AND attempted_at=?", unrequested)
     starters = {}
     if league == "nfl":
         team_ids = {c[f"{side}_team_id"] for _, c, _ in parsed for side in ("home", "away")}

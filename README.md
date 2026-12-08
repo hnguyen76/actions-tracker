@@ -90,7 +90,7 @@ Tạo lại shortcut: `powershell -ExecutionPolicy Bypass -File scripts/install_
 
 ### Lịch đấu và tỷ lệ công chúng trên S21
 
-**Kèo hôm nay** liệt kê NBA, NCAAF (FBS và FCS) và NFL theo ngày ở miền Đông Hoa Kỳ, kể cả khi chưa có expert pick. Mở một trận để xem biểu đồ bet split cho spread, total và moneyline, số pick và unit mỗi phía, cùng cầu thủ top 10 ESPN theo từng chỉ số. Chỉ những trận đáp ứng quy tắc phát kèo mới có mức cược.
+**Kèo hôm nay** liệt kê NBA, NCAAF (FBS, FCS và các trận Division II/III có lịch trên ESPN) và NFL theo ngày ở miền Đông Hoa Kỳ, kể cả khi chưa có expert pick. Mở một trận để xem biểu đồ bet split cho spread, total và moneyline, số pick và unit mỗi phía, cùng cầu thủ top 10 ESPN theo từng chỉ số. Chỉ những trận đáp ứng quy tắc phát kèo mới có mức cược.
 
 S21 đối chiếu lịch ESPN với trận trên Action. Lượt quét lấy DraftKings, Yahoo Sports, Covers, Circa, ScoresAndOdds và FOX Sports theo giải. WagerTalk có thêm total cho NBA và NFL. Nguồn và thị trường có thể thay đổi theo trận. Mỗi thanh cho biết đó là vé, tiền, picks hay Fliff Coins. Trong khung lịch quét tin qua đêm, lượt đầu tiên chạy được mỗi giờ ET sẽ quét cả lịch, picks, bet split và top 10. Các lượt còn lại tiếp tục cập nhật tin.
 

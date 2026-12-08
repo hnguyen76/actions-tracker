@@ -109,3 +109,43 @@ def test_full_slate_batches_unique_outdoor_sites_and_retries_failed_locations(tm
     assert calls["geo", "7"] == 2
     assert calls["geo", "1"] == 1
     assert c.execute("SELECT wind_mph FROM game_weather WHERE game_id=7").fetchone()[0] == 14
+
+
+def test_slow_weather_stops_at_deadline_and_rotates_to_unattempted_games(tmp_path, monkeypatch):
+    from collections import Counter
+    from threading import Lock
+
+    import requests
+
+    c = db.connect(tmp_path / "weather.db")
+    elapsed = 0
+    starts = []
+    guard = Lock()
+    monkeypatch.setattr(weather, "monotonic", lambda: elapsed)
+    pool = weather.ThreadPoolExecutor
+    monkeypatch.setattr(weather, "ThreadPoolExecutor", lambda **kwargs: pool(max_workers=1))
+
+    def timeout(url, params, timeout):
+        nonlocal elapsed
+        with guard:
+            starts.append(int(params["name"]))
+            elapsed += 13  # A simulated slow failure. No wall-clock waiting in this test.
+        raise requests.Timeout()
+
+    # Put the latest kickoffs first in input; the scheduler should cover the earliest first.
+    games = {i: {"start_time": (pd.Timestamp(KICK) + pd.Timedelta(minutes=i)).isoformat(),
+                 "venue": {"venue": "Field", "city": str(i), "temp_f": 52, "condition": "Cloudy"}}
+             for i in reversed(range(60))}
+    for hour in range(30):
+        before = len(starts)
+        now = (pd.Timestamp(NOW) + pd.Timedelta(hours=hour)).isoformat()
+        scanned = weather.store_weather(c, games, now, get=timeout)
+        assert scanned == len(starts) - before == 4  # No fifth request starts after the 40s deadline.
+        stored = c.execute("SELECT game_id,temp_f,condition FROM game_weather").fetchall()
+        assert {r[0] for r in stored} == set(starts)
+        assert all(tuple(r)[1:] == (52, "Cloudy") for r in stored)
+        if len(stored) == len(games):
+            break
+        assert max(Counter(starts).values()) == 1  # Even though old attempts have aged out each hour.
+    assert len(stored) == len(games)
+    assert set(starts[:4]) == set(range(4))
