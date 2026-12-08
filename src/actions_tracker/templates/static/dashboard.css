@@ -789,7 +789,7 @@ tr.playoff-bubble > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn, nav.tabs button, tbody tr { transition: none; }
+  .btn, nav.tabs button, tbody tr, .crowd-bar-a, .crowd-bar-b { transition: none; }
   tr.heat-three > td, tr.heat-white > td, tr.heat-yellow > td, tr.heat-green > td, tr.heat-purple > td,
   .crow.heat-three, .crow.heat-white, .crow.heat-yellow, .crow.heat-green, .crow.heat-purple { animation-duration: 5.6s; }
   .season-thanksgiving .brand-static { animation: none; opacity: 1; }
@@ -1011,7 +1011,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-bar { display: grid; grid-template-columns: 7ch minmax(0, 1fr) 7ch; align-items: center; gap: 5px; font-size: .8125rem; }
 .crowd-bar-value { font-weight: 650; white-space: nowrap; }
 .crowd-bar-track { display: flex; height: 10px; position: relative; overflow: hidden; background: var(--raised); border-radius: 4px; }
-.crowd-bar-a, .crowd-bar-b { flex: none; }
+.crowd-bar-a, .crowd-bar-b { flex: none; transition: width .15s ease-out; }
 .crowd-bar-a { background: var(--crowd-a); }
 .crowd-bar-b { margin-inline-start: auto; background: var(--crowd-b); }
 .crowd-midline { position: absolute; inset: 0 auto 0 50%; width: 0; border-inline-start: 2px dashed var(--surface); }
