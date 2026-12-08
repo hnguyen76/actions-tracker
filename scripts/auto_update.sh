@@ -77,10 +77,22 @@ ensure_news_cron() {
     *) return ;;
   esac
   command -v crontab >/dev/null 2>&1 || return
-  if crontab -l 2>/dev/null | grep -Fq "auto_update.sh news"; then
+  # The old :07/:22/:37/:52 entries collided with sync, which uses the same device lock.
+  # Migrate only this checkout's original cron command and keep any custom redirect intact.
+  local cron news_job old_slot new_slot
+  cron="$(crontab -l 2>/dev/null || true)"
+  news_job="0-10,23 * * * bash $REPO/scripts/auto_update.sh news"
+  old_slot="7-52/15 $news_job"
+  new_slot="6-51/15 $news_job"
+  if printf '%s\n' "$cron" | grep -Fq "$old_slot"; then
+    printf '%s\n' "$cron" | awk -v old="$old_slot" -v new="$new_slot" '
+      $0 == old || index($0, old " ") == 1 { print new substr($0, length(old) + 1); next }
+      { print }
+    ' | crontab -
     return
   fi
-  add_cron_line "7-52/15 0-10,23 * * * bash $REPO/scripts/auto_update.sh news >> $HOME/actions-auto.log 2>&1"
+  if printf '%s\n' "$cron" | grep -Fq "auto_update.sh news"; then return; fi
+  add_cron_line "$new_slot >> $HOME/actions-auto.log 2>&1"
   echo "Da them lich tin ESPN/Yahoo xuyen dem moi 15 phut."
 }
 
