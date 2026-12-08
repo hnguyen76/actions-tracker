@@ -2212,6 +2212,17 @@ const DATA = /*__DATA__*/null;
 
   let crowdScript;
   const crowdSelections = new Map();
+  const nflMarkets = ["spread", "total", "ml"];
+  const nflCrowdSources = [
+    { id: "draftkings", label: "DraftKings", markets: nflMarkets },
+    { id: "yahoo", label: "Yahoo Sports", markets: nflMarkets },
+    { id: "fliff", label: "Fliff", markets: nflMarkets },
+    { id: "covers", label: "Covers", markets: ["spread", "total"] },
+    { id: "circa", label: "Circa Sports (VSiN)", markets: nflMarkets },
+    { id: "scoresandodds", label: "ScoresAndOdds", markets: nflMarkets },
+    { id: "sbd", label: "Sports Betting Dime", markets: nflMarkets },
+    { id: "wagertalk", label: "WagerTalk", markets: ["total"] },
+  ];
   function loadCrowdChart() {
     if (!crowdScript) {
       crowdScript = new Promise((resolve, reject) => {
@@ -2230,26 +2241,28 @@ const DATA = /*__DATA__*/null;
     const selection = crowdSelections.get(key) || {};
     details.open = Boolean(selection.open);
     let drawn = false;
-    details.addEventListener("toggle", async () => {
+    async function update() {
       if (!details.isConnected) return;
       selection.open = details.open;
       crowdSelections.set(key, selection);
-      if (!details.open || drawn) return;
+      if (!details.open || drawn || panel.hasAttribute("aria-busy")) return;
       panel.setAttribute("aria-busy", "true");
       try {
         const chart = await loadCrowdChart();
         if (details.open && details.isConnected) {
-          chart.render(panel, markets, { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources, selection });
+          chart.render(panel, markets, { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources,
+            sourceCatalog: markets[0]?.league === "nfl" ? nflCrowdSources : [], selection });
           drawn = true;
         }
       } catch {
-        panel.replaceChildren(...markets.flatMap(row => Object.entries(row.splits).map(([source, quote]) =>
-          el("p", { class: "note", text: tr(MARKET_LABEL[row.market]) + " · " +
-            signalText({ signal_kind: splitSources.has(source) ? source + "_public" : "public_split", signal_args: quote }) }))));
+        const retry = el("button", { class: "crowd-tab", type: "button", text: "Thử lại" });
+        retry.addEventListener("click", update);
+        panel.replaceChildren(el("span", { class: "note", role: "status", text: "Không tải được dữ liệu." }), " ", retry);
       } finally {
         panel.removeAttribute("aria-busy");
       }
-    });
+    }
+    details.addEventListener("toggle", update);
     return details;
   }
 
