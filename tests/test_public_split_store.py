@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 
 import pytest
@@ -88,3 +89,29 @@ def test_community_pick_counts_not_real_tickets(tmp_path):
     result = public_split_history(tmp_path, FIRST)
     assert [(r["picks_pct"], r["pick_count"]) for r in result] == [(67, 100), (33, 50)]
     assert all(r["tickets_pct"] is r["money_pct"] is None and r["sample_type"] == "community" for r in result)
+
+
+def test_recorded_public_board_as_of_and_phone_precedence(tmp_path):
+    board = spread(source="circa", provider="Circa Sports", source_label="VSiN", source_type="board",
+                   sample_type="sportsbook", source_updated_at=None)
+    seed = dict(split_source="circa", game_id=GAME["id"], market="spread", captured_at=FIRST,
+                away_abbr="DAL", home_abbr="SEA", start_time=GAME["start_time"], source_label="VSiN",
+                provider="Circa Sports", source_url=board[0]["source_url"], source_type="board", sample_type="sportsbook",
+                quotes=[dict(side="away", line=6.5, tickets_pct=48, money_pct=55),
+                        dict(side="home", line=-6.5, tickets_pct=52, money_pct=45)])
+    path = tmp_path / "public_boards_recorded.json"
+    path.write_text(json.dumps([dict(seed, captured_at=GAME["start_time"]), {}, seed]), encoding="utf-8")
+    assert public_split_history(tmp_path, "2026-12-07T23:34:59Z") == []
+    rows = public_split_history(tmp_path, FIRST)
+    assert [(r["side"], r["money_pct"], r["published_at"], r["time_basis"]) for r in rows] == [
+        ("away", 55, None, "observed_utc"), ("home", 45, None, "observed_utc")]
+    assert not (tmp_path / "private").exists()
+    assert store_public_splits(tmp_path, [GAME], board, FIRST) == 1
+    board[0]["money_pct"], board[1]["money_pct"] = 54, 46
+    assert store_public_splits(tmp_path, [GAME], board, SECOND) == 1
+    records = public_split_history(tmp_path, GAME["start_time"])
+    assert [r["money_pct"] for r in records] == [64, 36, 54, 46]
+    latest = latest_market_splits(records)[(GAME["id"], "spread")]
+    assert [side["money_pct"] for side in latest["sides"]] == [54, 46]
+    path.write_text("{", encoding="utf-8")
+    assert public_split_history(tmp_path, THIRD) == records
