@@ -2245,6 +2245,20 @@ const DATA = /*__DATA__*/null;
     }
     return crowdScript;
   }
+  const splitTimelineLoads = new Map();
+  function loadSplitTimeline(file) {
+    if (!splitTimelineLoads.has(file)) {
+      if (splitTimelineLoads.size >= 20) splitTimelineLoads.delete(splitTimelineLoads.keys().next().value);
+      splitTimelineLoads.set(file, fetch(file).then(response => {
+        if (!response.ok) throw new Error("Split timeline unavailable");
+        return response.json();
+      }).catch(error => {
+        splitTimelineLoads.delete(file);
+        throw error;
+      }));
+    }
+    return splitTimelineLoads.get(file);
+  }
   function crowdDetails(markets, key, initiallyOpen = false) {
     const panel = el("div", {});
     const details = el("details", { class: "crowd-details" }, el("summary", { text: "Tỷ lệ công chúng" }), panel);
@@ -2260,9 +2274,19 @@ const DATA = /*__DATA__*/null;
       try {
         const chart = await loadCrowdChart();
         if (details.open && details.isConnected) {
-          chart.render(panel, markets, { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources,
-            sourceCatalog: sourceCatalogByLeague[markets[0]?.league] || [], selection });
+          const options = { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources,
+            sourceCatalog: sourceCatalogByLeague[markets[0]?.league] || [], selection };
+          chart.render(panel, markets, options);
           drawn = true;
+          const file = key.startsWith("fixture:") && D.table_files?.Split_Timeline?.[markets[0]?.game_id];
+          if (file) {
+            loadSplitTimeline(file).then(timeline => {
+              if (!details.isConnected) return;
+              chart.render(panel, markets.map(market => ({
+                ...market, timeline: timeline?.[market.market] || {},
+              })), options);
+            }).catch(() => {});
+          }
         }
       } catch {
         const retry = el("button", { class: "crowd-tab", type: "button", text: "Thử lại" });
@@ -3007,7 +3031,7 @@ const DATA = /*__DATA__*/null;
     const markets = game.markets || [];
     const content = el("div", { class: "fixture-info" });
     content.append(crowdDetails(markets.map((market) => ({ league: game.league, start_time: game.start_time,
-      away_abbr: game.away_abbr, home_abbr: game.home_abbr, ...market })), "fixture:" + key, true));
+      away_abbr: game.away_abbr, home_abbr: game.home_abbr, game_id: game.game_id, ...market })), "fixture:" + key, true));
 
     const expertRows = markets.flatMap((market) => {
       const text = fixtureExpertText(game, market);

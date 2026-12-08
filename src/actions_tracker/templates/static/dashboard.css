@@ -1089,3 +1089,13 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .fixture-history-note { display: block; margin-top: 6px; color: var(--muted); }
 .fixture-info > .fixture-technique { min-width: 0; }
 .fixture-history-scroll { max-width: 100%; }
+
+.crowd-timeline { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.crowd-timeline-label { display: grid; gap: 6px; color: var(--ink-2); font-size: 13px; }
+.crowd-timeline input[type="range"] { width: 100%; accent-color: var(--accent); }
+.crowd-forecast { margin-top: 6px; }
+.crowd-forecast-source { border-top: 1px dashed var(--border-strong); padding: 6px 0; overflow-wrap: anywhere; }
+.crowd-forecast-track { height: 14px; position: relative; margin-block: 4px; border-radius: 6px; background: var(--surface-2); }
+.crowd-forecast-band { position: absolute; inset-block: 2px; border: 1px dashed var(--accent); border-radius: 4px; background: var(--accent-wash); }
+.crowd-forecast-actual, .crowd-forecast-estimate { position: absolute; inset-block: 0; border-left: 2px solid var(--ink-2); }
+.crowd-forecast-estimate { border-left: 2px dashed var(--accent); }
