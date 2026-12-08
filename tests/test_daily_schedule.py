@@ -175,6 +175,7 @@ def test_cold_slate_rotates_past_failed_sources_when_network_budget_runs_out(tmp
     games = {n: {"event_id": str(n), "start_time": START} for n in range(21)}
     attempted = []
     monkeypatch.setattr(game_context, "SUMMARY_BUDGET_S", 7)
+    monkeypatch.setattr(game_context, "MAX_WORKERS", 1)      # the fake clock counts requests: one at a time
     monkeypatch.setattr(game_context, "monotonic", lambda: len(attempted))
 
     class Unavailable:

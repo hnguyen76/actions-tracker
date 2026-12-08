@@ -107,7 +107,7 @@
     return details;
   }
 
-  function metricRow(metric, sides, opts) {
+  function metricRow(metric, sides, opts, bars, id) {
     const values = sides.map(side => side?.[metric]);
     const row = node("div", "crowd-metric-row");
     row.setAttribute("data-metric", metric);
@@ -122,6 +122,7 @@
       fill.style.width = (valid(value) ? value : 0) + "%";
       if (index === 1) fill.style.marginInlineStart = "auto";
       track.append(fill);
+      bars.set(id + " " + metric + " " + suffix, fill);
       const derived = (metric === "tickets_pct" && side?.tickets_derived) || (metric === "money_pct" && side?.money_derived);
       const text = valid(value) ? opts.splitPct(value) + (derived ? "*" : "") : "–";
       const label = node("span", "crowd-bar-value crowd-side-" + suffix, text);
@@ -134,7 +135,7 @@
     return row;
   }
 
-  function sourceGroup(source, market, opts) {
+  function sourceGroup(source, market, opts, bars) {
     const group = node("section", "crowd-source-group" + (source.metrics.length ? "" : " crowd-pending"));
     group.setAttribute("data-source", source.id);
     if (!source.metrics.length) {
@@ -147,11 +148,11 @@
       return group;
     }
     group.append(sourceHeader(source, market, opts));
-    for (const metric of source.metrics) group.append(metricRow(metric, source.sides, opts));
+    for (const metric of source.metrics) group.append(metricRow(metric, source.sides, opts, bars, source.id));
     return group;
   }
 
-  function historyControls(host, markets, market, opts) {
+  function historyControls(host, markets, market, opts, redraw) {
     if (!market.timeline) return null;
     const { history = {}, forecasts = {} } = market.timeline;
     const times = [...new Set(Object.values(history).flatMap(series => series.map(point => point[0])))].sort();
@@ -159,21 +160,33 @@
     const wrap = node("div", "crowd-timeline");
     if (times.length) {
       const caption = node("label", "crowd-timeline-label");
-      const words = node("span", "", opts.tr("Lịch sử split theo giờ") + " · " +
-        (selected < 0 ? opts.tr("Mới nhất") : opts.splitTime(times[selected])));
+      const title = hour => opts.tr("Lịch sử split theo giờ") + " · " + (hour ? opts.splitTime(hour) : opts.tr("Mới nhất"));
+      const words = node("span", "", title(times[selected]));
       const range = node("input");
       range.type = "range";
       range.min = "0";
       range.max = String(times.length);
+      range.step = "1";
       range.value = String(selected < 0 ? times.length : selected);
       range.setAttribute("aria-label", opts.tr("Lịch sử split theo giờ"));
       range.setAttribute("aria-valuetext", words.textContent);
-      range.addEventListener("change", () => {
-        opts.selection.hour = times[Number(range.value)] || null;
-        const focused = document.activeElement === range;
-        render(host, markets, opts);
-        if (focused) host.querySelector(".crowd-timeline input")?.focus({ preventScroll: true });
+      const nearest = () => Math.round(Number(range.value));
+      // A held thumb follows the finger between hours; the chart shows the nearest hour while it moves.
+      range.addEventListener("pointerdown", () => { range.step = "any"; });
+      range.addEventListener("input", () => {
+        const hour = times[nearest()] || null;
+        if (hour === opts.selection.hour) return;
+        opts.selection.hour = hour;
+        words.textContent = title(hour);
+        range.setAttribute("aria-valuetext", words.textContent);
+        redraw();
       });
+      // Released: the thumb rests on that hour, and keys move a whole hour again.
+      const rest = () => {
+        range.step = "1";
+        range.value = String(nearest());
+      };
+      for (const name of ["change", "pointerup", "pointercancel"]) range.addEventListener(name, rest);
       caption.append(words, range);
       wrap.append(caption);
     }
@@ -238,7 +251,8 @@
     return wrap;
   }
 
-  function render(host, markets, opts) {
+  // The market tabs and the chart at the chosen hour; null when no market has a reading.
+  function chart(host, markets, opts) {
     const available = new Map();
     for (const market of markets || []) {
       if (!Object.hasOwn(MARKETS, market.market)) continue;
@@ -256,14 +270,10 @@
       const parsed = orderedSources(shown, opts);
       if (parsed.sources.length) available.set(market.market, { market: shown, ...parsed });
     }
-    if (!available.size) {
-      host.replaceChildren(node("p", "crowd-empty", opts.tr("Chưa có dữ liệu")));
-      return;
-    }
+    if (!available.size) return null;
     const selection = opts.selection;
     const { market, labels, sources } = available.get(selection.market) || available.get("spread") || available.values().next().value;
     selection.market = market.market;
-    const root = node("div", "crowd-splits");
     const switches = node("div", "crowd-market-switch");
     switches.setAttribute("role", "group");
     switches.setAttribute("aria-label", opts.tr("Loại kèo"));
@@ -292,13 +302,46 @@
       caption.append(node("span", "crowd-side-a", opts.tr(labels[0])), mid, node("span", "crowd-side-b", opts.tr(labels[1])));
       figure.append(caption);
     }
-    const rows = node("div", "crowd-chart-rows");
-    for (const source of sources) rows.append(sourceGroup(source, market, opts));
+    const rows = node("div", "crowd-chart-rows"), bars = new Map();
+    for (const source of sources) rows.append(sourceGroup(source, market, opts, bars));
     figure.append(rows);
-    root.append(switches);
-    const controls = historyControls(host, markets, market, opts);
+    return { market, switches, figure, bars };
+  }
+
+  // Each new bar is first drawn as wide as the old one is right now, then slides to its own share (CSS transition).
+  function slide(before, after) {
+    const moves = [];
+    for (const [key, bar] of after.bars) {
+      const old = before.bars.get(key), room = old?.parentNode.getBoundingClientRect().width;
+      if (!room) continue;
+      const share = bar.style.width;
+      bar.style.width = old.getBoundingClientRect().width / room * 100 + "%";
+      moves.push(() => { bar.style.width = share; });
+    }
+    before.switches.replaceWith(after.switches);
+    before.figure.replaceWith(after.figure);
+    after.figure.getBoundingClientRect();           // the starting widths are laid out before they change
+    for (const move of moves) move();
+  }
+
+  function render(host, markets, opts) {
+    let shown = chart(host, markets, opts);
+    if (!shown) {
+      host.replaceChildren(node("p", "crowd-empty", opts.tr("Chưa có dữ liệu")));
+      return;
+    }
+    // While the slider is held only the tabs and the chart are replaced, so the slider stays under the finger.
+    const redraw = () => {
+      const next = chart(host, markets, opts);
+      if (!next || next.market.market !== shown.market.market) return render(host, markets, opts);
+      slide(shown, next);
+      shown = next;
+    };
+    const root = node("div", "crowd-splits");
+    root.append(shown.switches);
+    const controls = historyControls(host, markets, shown.market, opts, redraw);
     if (controls) root.append(controls);
-    root.append(figure);
+    root.append(shown.figure);
     host.replaceChildren(root);
   }
 

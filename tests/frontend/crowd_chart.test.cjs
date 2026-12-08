@@ -13,8 +13,18 @@ class Element {
   }
   set textContent(value) { this.text = String(value); this.children = []; }
   get textContent() { return this.text + this.children.map(c => typeof c === 'string' ? c : c.textContent).join(''); }
-  append(...items) { this.children.push(...items); }
-  replaceChildren(...items) { this.text = ''; this.children = [...items]; }
+  append(...items) {
+    for (const item of items) if (typeof item !== 'string') item.parentNode = this;
+    this.children.push(...items);
+  }
+  replaceChildren(...items) { this.text = ''; this.children = []; this.append(...items); }
+  replaceWith(item) {
+    const list = this.parentNode.children;
+    list[list.indexOf(this)] = item;
+    item.parentNode = this.parentNode;
+  }
+  // A test sets `box` to say how wide an element is drawn right now.
+  getBoundingClientRect() { Element.measured?.(this); return {width: this.box ?? 0}; }
   setAttribute(name, value) {
     this.attributes[name] = String(value);
     if (name.startsWith('data-')) this.dataset[name.slice(5)] = String(value);
@@ -93,7 +103,17 @@ function board(initial = example()) {
   const metrics = id => byClass(source(id), 'crowd-metric-row');
   const row = (id,key) => metrics(id).find(el=>el.dataset.metric===key);
   const values = (id,key) => byClass(row(id,key), 'crowd-bar-value').map(el=>el.textContent);
-  return {host, render, buttons, button, groups, source, metrics, row, values};
+  const range = () => walk(host).find(e=>e.tagName==='INPUT');
+  const hour = () => byClass(host, 'crowd-timeline-label')[0].textContent;
+  return {host, render, buttons, button, groups, source, metrics, row, values, range, hour};
+}
+
+const hours = ['2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', '2026-12-07T22:00:00Z'];
+function withHistory() {
+  const input = example();
+  input[0].timeline = {history:{draftkings: hours.map((time, i) =>
+    [time, quote([side('DAL', 6, 30 + 10 * i, 20 + 10 * i), side('SEA', -6, 70 - 10 * i, 80 - 10 * i)])])}};
+  return input;
 }
 
 function allSources(b) {
@@ -185,4 +205,48 @@ test('a missing opposite share stays unknown even when the reported side is zero
   b.render([{...game,market:'total',splits:{}}]);
   allSources(b);
   for (const source of catalog) assert.equal(b.metrics(source.id).length,0);
+});
+
+test('the hour slider redraws the chart while it is held, glides between hours and rests on the nearest', () => {
+  const b = board(withHistory());
+  const range = b.range();
+  assert.equal(range.value, '3', 'starts on the latest reading');
+  range.events.pointerdown();
+  assert.equal(range.step, 'any', 'a held thumb follows the finger between hours');
+  range.value = '0.2';
+  range.events.input();
+  assert.deepEqual(b.values('draftkings','tickets_pct'), ['30%','70%']);
+  assert.ok(b.hour().includes(hours[0]));
+  assert.equal(range.getAttribute('aria-valuetext'), b.hour());
+  range.value = '1.4';
+  range.events.input();
+  assert.deepEqual(b.values('draftkings','tickets_pct'), ['40%','60%']);
+  assert.deepEqual(b.values('draftkings','money_pct'), ['30%','70%']);
+  assert.ok(b.hour().includes(hours[1]));
+  assert.equal(b.range(), range, 'the slider must not be rebuilt under the finger');
+  range.events.change();
+  assert.equal(range.step, '1', 'released: keys move a whole hour again');
+  assert.equal(range.value, '1');
+  range.value = '3';
+  range.events.input();
+  assert.deepEqual(b.values('draftkings','tickets_pct'), ['47%','53%']);
+  assert.ok(b.hour().includes('Mới nhất'));
+  assert.equal(b.button('spread').getAttribute('aria-pressed'), 'true');
+});
+
+test('bars slide from the width they show now to the share of the new hour', () => {
+  const b = board(withHistory());
+  const range = b.range();
+  const bar = () => byClass(b.row('draftkings','tickets_pct'), 'crowd-bar-a')[0];
+  range.value = '0';
+  range.events.input();
+  bar().box = 45;                       // caught mid-slide: 45 of a 300 wide track
+  bar().parentNode.box = 300;
+  let start;
+  Element.measured = element => { if (element.className === 'crowd-chart') start = bar().style.width; };
+  range.value = '1';
+  range.events.input();
+  Element.measured = null;
+  assert.equal(start, '15%', 'the new bar is first drawn where the old one was');
+  assert.equal(bar().style.width, '40%');
 });
