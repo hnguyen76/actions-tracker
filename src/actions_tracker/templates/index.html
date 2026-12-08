@@ -2848,6 +2848,131 @@ const DATA = /*__DATA__*/null;
     return signalText({ signal_kind: "expert_pick_units", signal_args: args });
   }
 
+  const historySports = { nba: "basketball/nba", nfl: "football/nfl", ncaaf: "football/college-football" };
+  const historyRequests = new Map();
+
+  function historySummary(league, id) {
+    if (!historySports[league] || !/^\d+$/.test(String(id || ""))) return Promise.resolve(null);
+    const key = league + "/" + id;
+    if (historyRequests.has(key)) return historyRequests.get(key);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const url = "https://site.api.espn.com/apis/site/v2/sports/" + historySports[league] + "/summary?event=" + id;
+    const pending = fetch(url, { credentials: "omit", signal: controller.signal })
+      .then((response) => { if (!response.ok) throw new Error("ESPN"); return response.json(); })
+      .then(({ header, lastFiveGames, pickcenter }) => ({ header, lastFiveGames, pickcenter }))
+      .catch(() => { historyRequests.delete(key); return null; })
+      .finally(() => clearTimeout(timer));
+    historyRequests.set(key, pending);
+    return pending;
+  }
+
+  function historicalMarkets(summary, event, side) {
+    const competition = summary?.header?.competitions?.[0];
+    const status = competition?.status?.type;
+    if (String(competition?.id) !== String(event.id) || status?.completed !== true) return {};
+    const book = (summary.pickcenter || []).find((item) => item.provider?.name &&
+      (item.pointSpread || item.moneyline || item.total));
+    if (!book) return {};
+    const asNumber = (value) => {
+      const str = String(value ?? "").trim();
+      return /^(?:[+-]?\d+(?:\.\d+)?|PK)$/i.test(str) ? (str.toUpperCase() === "PK" ? 0 : Number(str)) : null;
+    };
+    const withSign = (value) => (value > 0 ? "+" : "") + numberFormat(2, 0).format(value);
+    const spread = asNumber(book.pointSpread?.[side]?.close?.line);
+    const total = asNumber(String(book.total?.over?.close?.line ?? book.total?.under?.close?.line ?? "").replace(/^[ou]/i, ""));
+    const margin = Number(event.homeTeamScore) - Number(event.awayTeamScore);
+    const cover = (side === "home" ? margin : -margin) + spread;
+    const points = Number(event.homeTeamScore) + Number(event.awayTeamScore);
+    const winner = margin > 0 ? "home" : "away";
+    const price = asNumber(book.moneyline?.[winner]?.close?.odds);
+    const team = competition.competitors?.find((item) => item.homeAway === winner)?.team?.abbreviation;
+    return {
+      spread: spread == null ? null : withSign(spread) + " " + (cover > 0 ? "W" : cover < 0 ? "L" : "P"),
+      total: total == null ? null : (points > total ? "O " : points < total ? "U " : "P ") + numberFormat(2, 0).format(total),
+      moneyline: margin && price && team ? team + " " + withSign(price) : null,
+      source: book.provider.name,
+    };
+  }
+
+  function fixtureHistory(game) {
+    const tabs = el("div", { class: "fixture-history-teams", role: "group", "aria-label": "5 trận gần nhất" });
+    const region = el("div", { class: "fixture-history-scroll", tabindex: "0", role: "region", "aria-label": "5 trận gần nhất" });
+    const note = el("small", { class: "fixture-history-note", text: "W = thắng · L = thua · P = hòa kèo" });
+    const panel = el("section", { class: "fixture-history" }, el("h4", { text: "5 trận gần nhất" }), tabs, region, note);
+    let selection = 0, revision = 0;
+    const sides = ["home", "away"];
+    const buttons = sides.map((side, i) => {
+      const button = el("button", { type: "button", text: game[side + "_name"] || game[side + "_abbr"], "aria-pressed": String(i === selection) });
+      button.addEventListener("click", () => { selection = i; void draw(); });
+      return button;
+    });
+    tabs.append(...buttons);
+
+    function render(rows) {
+      if (!rows.length) {
+        region.replaceChildren(el("p", { text: "Chưa có dữ liệu" }));
+        return;
+      }
+      const head = el("tr", {}, ...["Ngày", "Đối thủ", "Tỷ số", "Spread", "Over/Under", "Moneyline"]
+        .map((label) => el("th", { scope: "col", text: label })));
+      const body = rows.map((r) => el("tr", {},
+        el("td", { text: r.date }), el("td", { text: r.opponent }),
+        el("td", { text: r.score, class: r.result === "W" ? "history-win" : r.result === "L" ? "history-loss" : "" }),
+        ...["spread", "total", "moneyline"].map((key) => el("td", { text: r[key] || "—", title: r[key] && r.source ? r.source : "" }))));
+      region.replaceChildren(el("table", {}, el("thead", {}, head), el("tbody", {}, ...body)));
+      const sources = [...new Set(rows.map((r) => r.source).filter(Boolean))];
+      note.textContent = [tr("W = thắng · L = thua · P = hòa kèo"), ...sources].join(" · ");
+    }
+
+    async function draw() {
+      const current = ++revision, side = sides[selection];
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === selection)));
+      region.replaceChildren(el("p", { text: "Đang tải dữ liệu…" }));
+      const summary = await historySummary(game.league, game.espn_event_id);
+      if (current !== revision) return;
+      const team = summary?.header?.competitions?.[0]?.competitors?.find((item) => item.homeAway === side)?.team;
+      const history = (summary?.lastFiveGames || []).find((item) => String(item.team?.id) === String(team?.id));
+      const cutoff = Math.min(Date.now(), Date.parse(game.start_time));
+      const events = (history?.events || []).filter((event) =>
+        Date.parse(event.gameDate) < cutoff && ["W", "L", "T", "D"].includes(event.gameResult) &&
+        /^\d+-\d+$/.test(event.score || "") && event.opponent?.abbreviation)
+        .sort((a, b) => Date.parse(b.gameDate) - Date.parse(a.gameDate)).slice(0, 5);
+      if (!events.length) {
+        const cached = (game.technique || []).find((item) => item.side === side)?.last_five || [];
+        render(cached.slice().reverse().flatMap((item) => {
+          const match = /^(\d\d-\d\d) (vs|@) (\S+) ([WLT]) (\d+-\d+)$/.exec(item || "");
+          if (!match) return [];
+          const [, , venue, opponent, result, score] = match;
+          const [first, second] = score.split("-").map(Number);
+          const teamFirst = result === "T" || (result === "W" ? first > second : first < second);
+          return [{ date: "—", opponent: (venue === "@" ? "@" : "") + opponent, score: result + " " + (teamFirst ? score : second + "-" + first), result }];
+        }));
+        return;
+      }
+      const date = new Intl.DateTimeFormat(localeTag(), { month: "short", day: "numeric", timeZone: "America/New_York" });
+      const rows = events.map((event) => {
+        const teamHome = String(event.homeTeamId) === String(team.id);
+        const teamAway = String(event.awayTeamId) === String(team.id);
+        const result = event.gameResult;
+        const score = teamHome ? [event.homeTeamScore, event.awayTeamScore] : [event.awayTeamScore, event.homeTeamScore];
+        return {
+          date: date.format(new Date(event.gameDate)), opponent: (event.atVs === "@" ? "@" : "") + event.opponent.abbreviation,
+          score: result + " " + ((teamHome || teamAway) && score.every((n) => /^\d+$/.test(String(n))) ? score.join("-") : event.score),
+          result, historicalSide: teamHome ? "home" : teamAway ? "away" : null,
+        };
+      });
+      render(rows);
+      await Promise.all(events.map(async (event, i) => {
+        if (!rows[i].historicalSide || ![event.homeTeamScore, event.awayTeamScore].every((n) => /^\d+$/.test(String(n)))) return;
+        Object.assign(rows[i], historicalMarkets(await historySummary(game.league, event.id), event, rows[i].historicalSide));
+      }));
+      if (current === revision) render(rows);
+    }
+
+    return { panel, draw };
+  }
+
   function fixtureTechnique(game) {
     const teams = (game.technique || []).map((team) => {
       const rows = [];
@@ -2858,7 +2983,6 @@ const DATA = /*__DATA__*/null;
       field("Thành tích", team.record);
       field(team.side === "away" ? "Thành tích sân khách" : "Thành tích sân nhà", team.record_here);
       if (team.espn_win_pct != null) field("Xác suất thắng ESPN", splitPct(team.espn_win_pct));
-      field("5 trận gần nhất", (team.last_five || []).join(" · "));
       field("Cầu thủ dẫn đầu", (team.leaders || []).join(" · "));
       field("Chấn thương", (team.injuries || []).join(" · "));
       const stats = Object.entries(team.per_game || {}).filter(([, value]) => value != null).map(([key, value]) => {
@@ -2868,8 +2992,15 @@ const DATA = /*__DATA__*/null;
       field("Thống kê mỗi trận", stats.join(" · "));
       return rows.length ? el("section", {}, el("b", { text: team.team }), el("dl", {}, ...rows)) : null;
     }).filter(Boolean);
-    return teams.length ? el("details", { class: "fixture-technique" },
-      el("summary", { text: "Thống kê đội · ESPN" }), el("div", { class: "fixture-technique-teams" }, ...teams)) : null;
+    if (!teams.length && !game.espn_event_id) return null;
+    const stats = el("details", { class: "fixture-technique" }, el("summary", { text: "Thống kê đội · ESPN" }));
+    stats.addEventListener("toggle", () => {
+      if (!stats.open || stats.querySelector(".fixture-history")) return;
+      const history = fixtureHistory(game);
+      stats.append(history.panel, el("div", { class: "fixture-technique-teams" }, ...teams));
+      void history.draw();
+    });
+    return stats;
   }
 
   function fixtureInfo(game, key) {
