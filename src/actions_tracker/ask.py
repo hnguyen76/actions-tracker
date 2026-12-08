@@ -8,6 +8,10 @@ packaged when it was built, so it is rebuilt and republished to refresh it:
     python -m actions_tracker ask --db data/actions.db --out <file>      # then publish <file> to ASK_URL
     ... --espn          also reads both teams' technique of tonight's games from ESPN's free game summary
     ... --pick <file>   packages a "Pick tối nay" answer (the page shows it at once, without asking Claude)
+    ... --tonight       prints tonight's research, for whoever writes that answer
+
+The page's "Cập nhật" button fires the scheduled task REFRESH_TASK in the viewer's own Claude account (the Artifact
+`mcp` capability, connector "Claude Code Remote"): a cloud session then follows docs/ask-refresh.md.
 
 The digest is small on purpose (it is sent with every question): totals and summaries in full, the most recent
 plays row by row. Tables are {cols, rows} grids to save space.
@@ -30,6 +34,8 @@ DASHBOARD = "https://trapradar.pages.dev/"
 MAX_BYTES = 120_000        # the page sends the digest with every question (the platform's cap is 256 KiB)
 RECENT = {"method": 120, "second_half": 120, "rules": 80, "soccer_second_half": 60}   # newest rows kept per list
 PLACEHOLDER = "/*__KNOWLEDGE__*/null"
+REFRESH_TASK = "trig_01R4NyV2xoMrpCHmu6Mta16f"     # the owner's scheduled task "Hỏi Actions: cập nhật" (no schedule)
+TASK_PLACEHOLDER = "/*__REFRESH_TASK__*/"
 RESEARCH_MODEL = (
     "How the owner reads a game (research, hypotheses only): 1) public splits per source: a side whose money share "
     "is well above its ticket share is getting the bigger bets; DraftKings and Yahoo are real money, Fliff is play "
@@ -361,6 +367,23 @@ def tonight(tables: dict, now: str, teams: list[dict] | None = None, pick: str |
     return out
 
 
+def tonight_text(data: dict) -> str:
+    """Tonight's research as plain lines, for whoever writes the packaged pick (docs/ask-refresh.md)."""
+    t = data["tonight"]
+    lines = [f"data {data['about']['data_as_of_et']} | games still to start today: "
+             + (", ".join(f"{r[0]} {r[2]}" for r in t["games"]["rows"]) or "none")]
+    for name in ("decisions", "expert_board", "signals", "line_movement", "public_splits", "news"):
+        if t[name]["rows"]:
+            lines.append(f"## {name}: " + " | ".join(t[name]["cols"]))
+            lines += [" | ".join("" if v is None else str(v) for v in row) for row in t[name]["rows"]]
+    if t["teams"]:
+        lines.append("## teams (ESPN)")
+        lines += [json.dumps(team, ensure_ascii=False) for team in t["teams"]]
+    if t.get("packaged_pick"):
+        lines += ["## packaged_pick", t["packaged_pick"]]
+    return "\n".join(lines)
+
+
 def _size(data: dict) -> int:
     return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
@@ -387,8 +410,9 @@ def fit(data: dict, max_bytes: int = MAX_BYTES) -> dict:
 def render(data: dict) -> str:
     """The page to publish: the template with the digest packaged in its <script type="application/json">."""
     template = resources.files("actions_tracker").joinpath("templates/ask.html").read_text("utf-8")
-    if template.count(PLACEHOLDER) != 1:
-        raise RuntimeError("templates/ask.html must contain the knowledge placeholder exactly once")
+    if template.count(PLACEHOLDER) != 1 or template.count(TASK_PLACEHOLDER) != 1:
+        raise RuntimeError("templates/ask.html must contain the knowledge and task placeholders exactly once")
+    template = template.replace(TASK_PLACEHOLDER, REFRESH_TASK)
     # inside a <script> the JSON stays JSON; every "<" is written as < so no tag can end the block
     packed = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     return template.replace(PLACEHOLDER, packed)
@@ -402,4 +426,5 @@ def build(tables: dict, now: str, out: Path, get=None, pick: str | None = None) 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(data), encoding="utf-8")
     return {"bytes": _size(data), "as_of": data["about"]["data_as_of_et"], "path": str(out),
-            "teams": len(data["tonight"]["teams"]), "pick": "packaged_pick" in data["tonight"]}
+            "teams": len(data["tonight"]["teams"]), "pick": "packaged_pick" in data["tonight"],
+            "tonight": tonight_text(data)}

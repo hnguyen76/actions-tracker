@@ -651,6 +651,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--out", default="ask/hoi-actions.html")
     q.add_argument("--espn", action="store_true", help="also read both teams' technique of tonight's games from ESPN")
     q.add_argument("--pick", help="a text file with a ready 'Pick tối nay' answer to package in the page")
+    q.add_argument("--tonight", action="store_true", help="print tonight's research (for writing that answer)")
     n = sub.add_parser("news", help="refresh news and expert winners for upcoming/live games, then rebuild")
     n.add_argument("--db", default="data/actions.db")
     n.add_argument("--site", default="site")
@@ -723,6 +724,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Da build trang Hoi Actions: {made['path']} ({made['bytes'] // 1024} KB du lieu, den {made['as_of']}; "
               f"technique {made['teams']} doi; pick dong goi: {'co' if made['pick'] else 'khong'}). "
               f"Publish len {ask_page.ASK_URL}")
+        if args.tonight:
+            print(made["tonight"])
         return 0
     if args.cmd == "live":
         from actions_tracker.alerts import load_telegram

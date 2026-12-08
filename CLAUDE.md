@@ -30,7 +30,9 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   an answer written in the session (same `PICK | … ` shape as `PICK_TASK` in `ask.html`; `{as_of}` becomes the data
   time): the page shows it at once, with no Claude call. Without one the page asks Claude by itself, once per data
   refresh. A play that comes only from that reading is labelled THEO DÕI (tracked, no money); only the method's own
-  decisions carry a stake.
+  decisions carry a stake. The page's "↻ Cập nhật" button fires the owner's scheduled task "Hỏi Actions: cập nhật"
+  (`ask.REFRESH_TASK`, no schedule) through his "Claude Code Remote" connector (`mcp` capability); the cloud session
+  it starts follows `docs/ask-refresh.md` (rebuild, pick, publish).
 
 ## Hard rules
 - Never fetch actionnetwork.com from a cloud machine and never work around its bot block (no internal/app

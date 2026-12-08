@@ -3,6 +3,7 @@ page (a claude.ai Artifact asks Claude from it with the viewer's account: no API
 
 import json
 import re
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -211,3 +212,19 @@ def test_a_packaged_pick_shows_at_once_and_a_live_run_does_not_read_it(tmp_path)
     assert "tonight.teams" in page and 'starting "Technique:"' in page
     plain = ask.build(_tables(), NOW, tmp_path / "q.html", pick=PICK)       # no game tonight: nothing to package
     assert plain["pick"] is False and plain["teams"] == 0
+
+
+def test_the_update_button_fires_the_owners_refresh_task_and_the_routine_is_documented(tmp_path):
+    made = ask.build(_tonight_tables(), NOW, tmp_path / "p.html", get=lambda *_, **__: _Reply(), pick=PICK)
+    page = (tmp_path / "p.html").read_text("utf-8")
+    assert 'id="refresh"' in page and "Cập nhật" in page
+    assert f'REFRESH_TASK = "{ask.REFRESH_TASK}"' in page and ask.TASK_PLACEHOLDER not in page
+    assert 'window.claude.use("mcp")' in page and '"Claude Code Remote"' in page
+    assert 'mcp.callTool(REMOTE, "fire_trigger", { trigger_id: REFRESH_TASK }' in page   # one fixed task, no free text
+    assert re.fullmatch(r"trig_[A-Za-z0-9]+", ask.REFRESH_TASK)
+    text = made["tonight"]                                                  # what `ask --tonight` prints
+    assert text.splitlines()[0] == "data 2026-12-07 18:30 ET | games still to start today: 20:15 DAL@SEA"
+    assert "## teams (ESPN)" in text and '"team": "DAL"' in text and "## packaged_pick" in text
+    routine = (Path(__file__).parents[1] / "docs" / "ask-refresh.md").read_text("utf-8")
+    assert ask.ASK_URL in routine and "--espn --tonight" in routine and "--pick" in routine
+    assert "THEO DÕI" in routine and "{as_of}" in routine and "`capabilities`\n   omitted" in routine
