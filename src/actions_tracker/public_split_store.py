@@ -14,6 +14,7 @@ from actions_tracker.config import TZ
 
 _SIDES = {"ml": ("away", "home"), "spread": ("away", "home"), "total": ("over", "under")}
 _METRICS = ("tickets_pct", "money_pct")
+_COMMUNITY_MARKETS = {"covers": ("spread", "total"), "espn_pickem": ("ml", "spread"), "yahoo_pickem": ("ml", "spread")}
 _SCHEMA = """CREATE TABLE IF NOT EXISTS snapshots (
     split_source TEXT NOT NULL, game_id INTEGER NOT NULL, market TEXT NOT NULL,
     captured_at TEXT NOT NULL, last_captured_at TEXT NOT NULL, published_at TEXT, last_published_at TEXT,
@@ -75,6 +76,12 @@ def market_pair(market, rows, *, allow_partial=False, community=False):
     return quotes
 
 
+def _valid_sample_market(source, sample, market):
+    if source in _COMMUNITY_MARKETS:
+        return sample == "community" and market in _COMMUNITY_MARKETS[source]
+    return sample != "community"
+
+
 def _path(data_dir):
     return data_dir / "private" / "public_splits.sqlite3"
 
@@ -95,7 +102,7 @@ def _observations(games, rows, captured):
         if len(meta) != 1:
             continue
         label, provider, url, published, sample, source_type = meta.pop()
-        if (sample == 'community') != (source == 'covers') or (source_type == 'article' and not published):
+        if not _valid_sample_market(source, sample, market) or (source_type == 'article' and not published):
             continue
         if not provider or not isinstance(url, str) or not url.startswith('https://'):
             continue
@@ -178,7 +185,7 @@ def _recorded_snapshots(path, cutoff):
             if (type(row['game_id']) is not int or not all(isinstance(row[k], str) and row[k].strip()
                     for k in fields if k != 'game_id') or not row['source_url'].startswith('https://')
                     or not re.fullmatch(r'[a-z][a-z0-9_]*', row['split_source'])
-                    or community != (row['split_source'] == 'covers')):
+                    or not _valid_sample_market(row['split_source'], row['sample_type'], row['market'])):
                 continue
             quotes = market_pair(row['market'], item['quotes'], allow_partial=True, community=community)
             if quotes:
