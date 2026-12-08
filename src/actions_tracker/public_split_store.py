@@ -150,18 +150,62 @@ def store_public_splits(data_dir, games, rows, captured_at: str) -> int:
     return changed
 
 
-def public_split_history(data_dir, as_of: str) -> list[dict]:
-    path = _path(data_dir)
+def _recorded_snapshots(path, cutoff):
+    """Read vetted public observations without inserting them into the phone's archive."""
     if not path.is_file():
-        return []
+        return
+    with path.open(encoding='utf-8') as stream:
+        snapshots = json.load(stream)
+    if not isinstance(snapshots, list):
+        raise ValueError('expected a list of public board observations')
+    for item in snapshots:
+        try:
+            captured = timestamp(item['captured_at'])
+            last = timestamp(item.get('last_captured_at') or captured)
+            start = timestamp(item['start_time'])
+            if captured > cutoff or not captured <= last < start:
+                continue
+            published = timestamp(item['published_at']) if item.get('published_at') else None
+            last_published = timestamp(item['last_published_at']) if item.get('last_published_at') else published
+            if published and not (published <= captured and published <= last_published <= last):
+                continue
+            if not published and (last_published or item['source_type'] == 'article'):
+                continue
+            fields = ('split_source', 'game_id', 'market', 'away_abbr', 'home_abbr',
+                      'source_label', 'provider', 'source_url', 'sample_type', 'source_type')
+            row = {key: item[key] for key in fields}
+            community = row['sample_type'] == 'community'
+            if (type(row['game_id']) is not int or not all(isinstance(row[k], str) and row[k].strip()
+                    for k in fields if k != 'game_id') or not row['source_url'].startswith('https://')
+                    or not re.fullmatch(r'[a-z][a-z0-9_]*', row['split_source'])
+                    or community != (row['split_source'] == 'covers')):
+                continue
+            quotes = market_pair(row['market'], item['quotes'], allow_partial=True, community=community)
+            if quotes:
+                yield dict(row, quotes=quotes, start_time=start, captured_at=captured, last_captured_at=last,
+                           published_at=published, last_published_at=last_published)
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            continue
+
+
+def _stored_snapshots(path, cutoff):
+    if not path.is_file():
+        return
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+        db.row_factory = sqlite3.Row
+        for record in db.execute('SELECT * FROM snapshots WHERE captured_at<=? ORDER BY captured_at', (cutoff,)):
+            yield {**record, 'quotes': json.loads(record['quotes'])}
+
+
+def public_split_history(data_dir, as_of: str) -> list[dict]:
     cutoff = timestamp(as_of)
-    records = []
-    try:
-        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
-            db.row_factory = sqlite3.Row
-            for record in db.execute('SELECT * FROM snapshots WHERE captured_at<=? ORDER BY captured_at', (cutoff,)):
-                r = dict(record)
-                quotes = json.loads(r.pop('quotes'))
+    records = {}
+    # The phone's own observation wins when both inputs contain the same snapshot.
+    for reader, path in ((_recorded_snapshots, data_dir / 'public_boards_recorded.json'),
+                         (_stored_snapshots, _path(data_dir))):
+        try:
+            for r in reader(path, cutoff):
+                quotes = r.pop('quotes')
                 if r['last_captured_at'] > cutoff:
                     r['last_captured_at'], r['last_published_at'] = r['captured_at'], r['published_at']
                 r.update(kind='public_split', league='nfl', match=f"{r['away_abbr']}@{r['home_abbr']}",
@@ -171,7 +215,7 @@ def public_split_history(data_dir, as_of: str) -> list[dict]:
                          last_source_updated_at=r['last_published_at'] or r['last_captured_at'])
                 for quote in quotes:
                     entry = f"{r['split_source']}-{r['game_id']}-{r['market']}-{quote['side']}-{r['captured_at']}"
-                    records.append(dict(r, **quote, entry_id=entry))
-    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
-        logging.getLogger(__name__).warning('Chưa đọc được lịch sử tỷ lệ công chúng NFL (%s).', type(exc).__name__)
-    return records
+                    records[entry] = dict(r, **quote, entry_id=entry)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+            logging.getLogger(__name__).warning('Chưa đọc được lịch sử tỷ lệ công chúng NFL (%s).', type(exc).__name__)
+    return sorted(records.values(), key=lambda row: row['captured_at'])

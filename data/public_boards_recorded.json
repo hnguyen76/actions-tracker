@@ -1,0 +1,101 @@
+[
+  {
+    "split_source": "circa",
+    "game_id": 291021,
+    "market": "spread",
+    "captured_at": "2026-12-08T00:03:56.126Z",
+    "last_captured_at": "2026-12-08T00:03:56.126Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "VSiN",
+    "provider": "Circa Sports",
+    "source_url": "https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card",
+    "sample_type": "sportsbook",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 6.0,
+        "odds": null,
+        "tickets_pct": 43,
+        "money_pct": 61
+      },
+      {
+        "side": "home",
+        "line": -6.0,
+        "odds": null,
+        "tickets_pct": 57,
+        "money_pct": 39
+      }
+    ]
+  },
+  {
+    "split_source": "circa",
+    "game_id": 291021,
+    "market": "total",
+    "captured_at": "2026-12-08T00:03:56.126Z",
+    "last_captured_at": "2026-12-08T00:03:56.126Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "VSiN",
+    "provider": "Circa Sports",
+    "source_url": "https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card",
+    "sample_type": "sportsbook",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "over",
+        "line": 51.0,
+        "odds": null,
+        "tickets_pct": 69,
+        "money_pct": 89
+      },
+      {
+        "side": "under",
+        "line": 51.0,
+        "odds": null,
+        "tickets_pct": 31,
+        "money_pct": 11
+      }
+    ]
+  },
+  {
+    "split_source": "circa",
+    "game_id": 291021,
+    "market": "ml",
+    "captured_at": "2026-12-08T00:03:56.126Z",
+    "last_captured_at": "2026-12-08T00:03:56.126Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "DAL",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-08T01:15:00.000Z",
+    "source_label": "VSiN",
+    "provider": "Circa Sports",
+    "source_url": "https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card",
+    "sample_type": "sportsbook",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": null,
+        "odds": 225,
+        "tickets_pct": 71,
+        "money_pct": 88
+      },
+      {
+        "side": "home",
+        "line": null,
+        "odds": -265,
+        "tickets_pct": 29,
+        "money_pct": 12
+      }
+    ]
+  }
+]
