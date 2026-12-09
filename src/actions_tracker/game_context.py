@@ -2,7 +2,9 @@
 
 - opening lines: ESPN lists the opening and the current DraftKings line; the opening one is kept here;
 - rest: days since each team's previous game (ESPN game summary "lastFiveGames");
-- key injuries: NFL/NCAAF passing, rushing and receiving leaders plus NBA points, assists and rebound leaders.
+- key injuries: NFL/NCAAF passing, rushing and receiving leaders plus NBA points, assists and rebound leaders;
+- backup QB: the NFL depth chart's QB2 when QB1 is out or doubtful, or a QB1 who is not the season's passing leader;
+- last meeting this season: NBA from the game summary's season series, NFL/NCAAF from the away team's schedule.
 """
 
 import json
@@ -18,6 +20,8 @@ SUMMARY = {"nfl": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/su
            "ncaaf": "https://site.api.espn.com/apis/site/v2/sports/football/college-football/summary",
            "nba": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary"}
 DEPTH = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/{team}/depthcharts"
+SCHEDULE = {"nfl": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/{team}/schedule",
+            "ncaaf": "https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams/{team}/schedule"}
 REFRESH_H = 1.0
 REQUEST_TIMEOUT = 6
 MAX_WORKERS = 4
@@ -25,7 +29,8 @@ SUMMARY_BUDGET_S = 45
 DEPTH_REFRESH_H = 24.0  # NFL depth charts are read at most once a day per team
 INJURY_STATUSES = ("Out", "Doubtful", "Questionable", "Day-To-Day")  # current game-status report
 CONTEXT_COLS = ["game_id", "home_rest_days", "away_rest_days", "home_qb", "away_qb",
-                "home_key_injuries", "away_key_injuries", "updated_at"]
+                "home_key_injuries", "away_key_injuries", "updated_at",
+                "home_qb_backup", "away_qb_backup", "last_meeting"]
 OPEN_COLS = ["game_id", "market", "side", "line", "odds"]
 _KEY_LEADER_ROLES = {
     "rushingYards": "dẫn đầu rushing", "receivingYards": "dẫn đầu receiving",
@@ -42,13 +47,18 @@ def schema(conn: sqlite3.Connection) -> None:
         away_rest_days REAL, home_qb TEXT, away_qb TEXT, home_key_injuries TEXT,
         away_key_injuries TEXT, updated_at TEXT)""")
     cols = {r[1] for r in conn.execute("PRAGMA table_info(game_context)")}
-    for name in ("home_key_injuries", "away_key_injuries", "technique_json"):
+    for name in ("home_key_injuries", "away_key_injuries", "technique_json",
+                 "home_qb_backup", "away_qb_backup", "last_meeting"):
         if name not in cols:
             conn.execute(f"ALTER TABLE game_context ADD COLUMN {name} TEXT")
     conn.execute("""CREATE TABLE IF NOT EXISTS game_context_attempts(
         event_id TEXT PRIMARY KEY, attempted_at TEXT NOT NULL)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS depth_qb(league TEXT, team_id TEXT, qb TEXT, updated_at TEXT,
         PRIMARY KEY(league, team_id))""")
+    if "qb2" not in {r[1] for r in conn.execute("PRAGMA table_info(depth_qb)")}:
+        conn.execute("ALTER TABLE depth_qb ADD COLUMN qb2 TEXT")
+    conn.execute("""CREATE TABLE IF NOT EXISTS team_schedules(league TEXT, team_id TEXT, games_json TEXT,
+        updated_at TEXT, PRIMARY KEY(league, team_id))""")
 
 
 def _num(v):
@@ -90,7 +100,7 @@ def parse_summary(data: dict, kickoff: str) -> dict:
     out = {"home_rest_days": None, "away_rest_days": None, "home_qb": None, "away_qb": None,
            "home_team_id": None, "away_team_id": None, "home_passer": None, "away_passer": None,
            "home_qb_injuries": [], "away_qb_injuries": [], "home_injuries": [], "away_injuries": [],
-           "home_key_players": [], "away_key_players": []}
+           "home_key_players": [], "away_key_players": [], "last_meeting": None}
     for tid, side in side_of.items():
         if side in ("home", "away"):
             out[f"{side}_team_id"] = tid
@@ -111,6 +121,15 @@ def parse_summary(data: dict, kickoff: str) -> dict:
         dates = [d for d in dates if d < start - pd.Timedelta(hours=6)]
         if side in ("home", "away") and dates:
             out[f"{side}_rest_days"] = round((start - max(dates)).total_seconds() / 86400, 1)
+    for series in data.get("seasonseries") or []:
+        for ev in series.get("events") or []:
+            if not (ev.get("statusType") or {}).get("completed") or not ev.get("date"):
+                continue
+            teams = {side_of.get(str(c.get("team") if not isinstance(c.get("team"), dict) else c["team"].get("id"))):
+                     c for c in ev.get("competitors") or []}
+            meeting = _meeting(ev["date"], teams, start)
+            if meeting and (out["last_meeting"] is None or meeting["date"] > out["last_meeting"]["date"]):
+                out["last_meeting"] = meeting
     for team in data.get("injuries") or []:
         side = side_of.get(str((team.get("team") or {}).get("id")))
         injuries = [((i.get("athlete") or {}).get("displayName"),
@@ -121,6 +140,35 @@ def parse_summary(data: dict, kickoff: str) -> dict:
             out[f"{side}_qb_injuries"] = qbs
             out[f"{side}_injuries"] = injuries
     return out
+
+
+def _meeting(date, teams: dict, start) -> dict | None:
+    """A finished game between the two teams before this one: date, the winning side tonight and its score."""
+    try:
+        when = pd.Timestamp(date)
+        scores = {side: int(float((teams[side].get("score") or {}).get("value")
+                                  if isinstance(teams[side].get("score"), dict) else teams[side].get("score")))
+                  for side in ("home", "away")}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if when >= start - pd.Timedelta(hours=6) or scores["home"] == scores["away"]:
+        return None
+    winner = max(scores, key=scores.get)
+    loser = "home" if winner == "away" else "away"
+    return {"date": when.tz_convert("America/New_York").date().isoformat(), "winner": winner,
+            "score": f"{scores[winner]}-{scores[loser]}"}
+
+
+def backup_qb(injuries, qb1, qb2, passer) -> str | None:
+    """Who plays QB instead of the usual starter: QB2 when QB1 is out or doubtful,
+    or a depth-chart QB1 who is not the season's passing leader."""
+    starter = qb1 or passer
+    hurt = [status for name, status in injuries if starter and _key(name) == _key(starter)]
+    if hurt and hurt[0] in ("Out", "Doubtful"):
+        return f"{qb2 or 'QB dự bị'} thay {starter} ({hurt[0]})"
+    if qb1 and passer and _key(qb1) != _key(passer):
+        return f"{qb1} thay {passer}"
+    return None
 
 
 def _key(name) -> str:
@@ -151,12 +199,13 @@ def key_player_injuries(injuries, leaders) -> list[str]:
 
 
 def _nfl_starters(conn, team_ids, now, get):
-    """Read cached QB1s, fetch due depth charts in parallel, then write from the SQLite thread."""
+    """Read cached (QB1, QB2) pairs, fetch due depth charts in parallel, then write from the SQLite thread."""
     team_ids = {str(t) for t in team_ids if t}
     starters, due = {}, []
     for team_id in sorted(team_ids):
-        row = conn.execute("SELECT qb, updated_at FROM depth_qb WHERE league='nfl' AND team_id=?", (team_id,)).fetchone()
-        starters[team_id] = row[0] if row else None
+        row = conn.execute("SELECT qb, updated_at, qb2 FROM depth_qb WHERE league='nfl' AND team_id=?",
+                           (team_id,)).fetchone()
+        starters[team_id] = (row[0], row[2]) if row else (None, None)
         if not row or pd.Timestamp(now) - pd.Timestamp(row[1]) >= pd.Timedelta(hours=DEPTH_REFRESH_H):
             due.append(team_id)
 
@@ -164,9 +213,11 @@ def _nfl_starters(conn, team_ids, now, get):
         try:
             r = get(DEPTH.format(team=team_id), timeout=REQUEST_TIMEOUT, headers={"User-Agent": "actions-tracker/1.0"})
             if r.status_code == 200:
-                qb = next((athlete.get("displayName") for chart in r.json().get("depthchart") or []
-                           for athlete in (((chart.get("positions") or {}).get("qb") or {}).get("athletes") or [])[:1]), None)
-                return team_id, qb, now
+                names = next(([athlete.get("displayName") for athlete in athletes[:2]]
+                              for chart in r.json().get("depthchart") or []
+                              if (athletes := ((chart.get("positions") or {}).get("qb") or {}).get("athletes"))), [])
+                names += [None, None]
+                return team_id, names[0], now, names[1]
         except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
             pass
         return None
@@ -174,13 +225,63 @@ def _nfl_starters(conn, team_ids, now, get):
     if due:
         with ThreadPoolExecutor(max_workers=min(len(due), MAX_WORKERS)) as pool:
             records = [result for result in pool.map(fetch, due) if result]
-        conn.executemany("INSERT OR REPLACE INTO depth_qb VALUES ('nfl',?,?,?)", records)
-        starters.update({tid: qb for tid, qb, _ in records})
+        conn.executemany("INSERT OR REPLACE INTO depth_qb(league, team_id, qb, updated_at, qb2) VALUES ('nfl',?,?,?,?)",
+                         records)
+        starters.update({tid: (qb, qb2) for tid, qb, _, qb2 in records})
     return starters
 
 
 def nfl_starter(conn, team_id, now, get):
-    return _nfl_starters(conn, [team_id], now, get).get(str(team_id))
+    return _nfl_starters(conn, [team_id], now, get).get(str(team_id), (None, None))[0]
+
+
+def _schedule_meetings(conn, league, games, now, get):
+    """{game_id: last meeting} from each away team's season schedule, read at most daily per team."""
+    if league not in SCHEDULE or not games:
+        return {}
+    cached, due = {}, []
+    for team_id in sorted({away for _, away, _, _ in games}):
+        row = conn.execute("SELECT games_json, updated_at FROM team_schedules WHERE league=? AND team_id=?",
+                           (league, team_id)).fetchone()
+        cached[team_id] = json.loads(row[0]) if row else []
+        if not row or pd.Timestamp(now) - pd.Timestamp(row[1]) >= pd.Timedelta(hours=DEPTH_REFRESH_H):
+            due.append(team_id)
+
+    def fetch(team_id):
+        try:
+            r = get(SCHEDULE[league].format(team=team_id), timeout=REQUEST_TIMEOUT,
+                    headers={"User-Agent": "actions-tracker/1.0"})
+            if r.status_code != 200:
+                return None
+            played = []
+            for ev in r.json().get("events") or []:
+                comp = (ev.get("competitions") or [{}])[0]
+                if not ((comp.get("status") or {}).get("type") or {}).get("completed"):
+                    continue
+                by_id = {str((c.get("team") or {}).get("id")): c for c in comp.get("competitors") or []}
+                if team_id in by_id and len(by_id) == 2:
+                    (opponent,) = set(by_id) - {team_id}
+                    score = lambda c: (c.get("score") or {}).get("value") if isinstance(c.get("score"), dict) else c.get("score")
+                    played.append([ev.get("date"), opponent, score(by_id[team_id]), score(by_id[opponent])])
+            return team_id, played
+        except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    if due:
+        with ThreadPoolExecutor(max_workers=min(len(due), MAX_WORKERS)) as pool:
+            records = [result for result in pool.map(fetch, due) if result]
+        conn.executemany("INSERT OR REPLACE INTO team_schedules VALUES (?,?,?,?)",
+                         [(league, tid, json.dumps(played), now) for tid, played in records])
+        cached.update(dict(records))
+    out = {}
+    for gid, away, home, start in games:
+        for date, opponent, mine, theirs in cached.get(away, []):
+            if opponent != home:
+                continue
+            meeting = _meeting(date, {"away": {"score": mine}, "home": {"score": theirs}}, start)
+            if meeting and (gid not in out or meeting["date"] > out[gid]["date"]):
+                out[gid] = meeting
+    return out
 
 
 def _text(value, size: int = 90) -> str | None:
@@ -316,18 +417,27 @@ def store_context(conn: sqlite3.Connection, league: str, games: dict, now: str, 
     if league == "nfl":
         team_ids = {c[f"{side}_team_id"] for _, c, _ in parsed for side in ("home", "away")}
         starters = _nfl_starters(conn, team_ids, now, get)
+    kickoff = {gid: pd.Timestamp(g["start_time"]) for gid, g in due}
+    meetings = _schedule_meetings(conn, league, [(gid, c["away_team_id"], c["home_team_id"], kickoff[gid])
+                                                 for gid, c, _ in parsed
+                                                 if c["away_team_id"] and c["home_team_id"]], now, get)
     for gid, c, technique in parsed:
         for side in ("home", "away"):
-            starter = starters.get(c[f"{side}_team_id"])
-            starter = starter or c[f"{side}_passer"]  # college: the season passing leader stands in for QB1
+            qb1, qb2 = starters.get(c[f"{side}_team_id"], (None, None))
+            starter = qb1 or c[f"{side}_passer"]  # college: the season passing leader stands in for QB1
             c[f"{side}_qb"] = starter_injury(c[f"{side}_qb_injuries"], starter)
+            c[f"{side}_qb_backup"] = backup_qb(c[f"{side}_qb_injuries"], qb1, qb2, c[f"{side}_passer"])
             c[f"{side}_key_injuries"] = json.dumps(
                 key_player_injuries(c[f"{side}_injuries"], c[f"{side}_key_players"]), ensure_ascii=False)
+        meeting = c["last_meeting"] or meetings.get(gid)
         conn.execute("""INSERT OR REPLACE INTO game_context(
             game_id, home_rest_days, away_rest_days, home_qb, away_qb,
-            home_key_injuries, away_key_injuries, updated_at, technique_json) VALUES (?,?,?,?,?,?,?,?,?)""",
+            home_key_injuries, away_key_injuries, updated_at, technique_json,
+            home_qb_backup, away_qb_backup, last_meeting) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (gid, c["home_rest_days"], c["away_rest_days"], c["home_qb"], c["away_qb"],
-                      c["home_key_injuries"], c["away_key_injuries"], now, json.dumps(technique, ensure_ascii=False)))
+                      c["home_key_injuries"], c["away_key_injuries"], now, json.dumps(technique, ensure_ascii=False),
+                      c["home_qb_backup"], c["away_qb_backup"],
+                      json.dumps(meeting, ensure_ascii=False) if meeting else None))
     conn.commit()
     return len(parsed)
 

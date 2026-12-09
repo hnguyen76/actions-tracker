@@ -22,6 +22,7 @@ from actions_tracker.draftkings import fetch_draftkings_splits
 from actions_tracker.draftkings_store import store_draftkings_splits
 from actions_tracker.yahoo_web import collect_yahoo_splits
 from actions_tracker.public_boards import collect_public_boards
+from actions_tracker.prediction_markets import collect_prediction_markets
 from actions_tracker.export_excel import write_report
 from actions_tracker.fetch import FetchError, Fetcher, fetch_bygame, fetch_picks, fetch_public
 from actions_tracker.matching import match_events
@@ -306,7 +307,7 @@ def _refresh_game_news(conn, now, fetcher, force=False):
 def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fetcher, now: str,
         odds_api=None, budget: bool = False, telegram: tuple | None = None, news_fetcher=None,
         live_get=None, samples: bool = False, soccer: bool = False, draftkings_fetch=None, yahoo_collect=None,
-        boards_collect=None, schedule_collect=None) -> int:
+        boards_collect=None, schedule_collect=None, markets_collect=None) -> int:
     """Exit codes: 0 ok, 1 every league failed, 2 page structure changed, 3 unexpected error,
     4 Excel file open, 5 no The Odds API key."""
     conn = db.connect(db_path)
@@ -413,6 +414,13 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
             print(f"[Public splits] Đã lưu {added} thay đổi từ các bảng tỷ lệ công chúng.")
         except Exception as exc:
             print(f"[Public splits] Chưa cập nhật được các bảng tỷ lệ công chúng ({type(exc).__name__}).")
+
+    if tracked_leagues and markets_collect is not None:
+        try:
+            added = markets_collect(conn, Path(db_path).parent, utc_now())
+            print(f"[Kalshi/Polymarket] Đã lưu {added} thay đổi giá và tiền giao dịch.")
+        except Exception as exc:
+            print(f"[Kalshi/Polymarket] Chưa cập nhật được ({type(exc).__name__}).")
 
     _prepare_second_half_decisions(conn, db_path, now)
     if news_fetcher is not None:
@@ -660,7 +668,8 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("ask", help="build the Hỏi Actions page (data packaged inside) to publish as a claude.ai Artifact")
     q.add_argument("--db", default="data/actions.db")
     q.add_argument("--out", default="ask/hoi-actions.html")
-    q.add_argument("--espn", action="store_true", help="also read both teams' technique of tonight's games from ESPN")
+    q.add_argument("--espn", action="store_true",
+                   help="also read both teams' technique of tonight's games from ESPN and the Kalshi/Polymarket prices")
     q.add_argument("--pick", help="a text file with a ready 'Pick tối nay' answer to package in the page")
     q.add_argument("--tonight", action="store_true", help="print tonight's research (for writing that answer)")
     n = sub.add_parser("news", help="refresh news and expert winners for upcoming/live games, then rebuild")
@@ -728,6 +737,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             now = utc_now()
             pick = Path(args.pick).read_text("utf-8") if args.pick else None
+            if args.espn:
+                # A cloud refresh has no phone store: read Kalshi/Polymarket now (kept in data/private, never committed).
+                added = collect_prediction_markets(conn, Path(args.db).parent, now)
+                print(f"[Kalshi/Polymarket] Đã lưu {added} thay đổi giá và tiền giao dịch.")
             made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out),
                                   get=requests.get if args.espn else None, pick=pick)
         finally:
@@ -779,6 +792,8 @@ def main(argv: list[str] | None = None) -> int:
                draftkings_fetch=None if getattr(args, "offline", None) else partial(fetch_draftkings_splits, leagues=leagues),
                yahoo_collect=None if getattr(args, "offline", None) else partial(collect_yahoo_splits, leagues=leagues),
                boards_collect=None if getattr(args, "offline", None) else partial(collect_public_boards, leagues=leagues),
+               markets_collect=None if getattr(args, "offline", None) else partial(collect_prediction_markets,
+                                                                                  leagues=leagues),
                schedule_collect=None if getattr(args, "offline", None) else collect_daily_schedule)
 
 

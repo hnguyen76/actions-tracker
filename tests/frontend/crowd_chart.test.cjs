@@ -300,3 +300,21 @@ test('the all-sources row follows the history slider', () => {
   assert.deepEqual(b.values('all','tickets_pct'),['48%','52%']);
   assert.equal(trend(b,'tickets_pct').textContent,'DAL ▲3');
 });
+
+test('Kalshi and Polymarket show each team\'s price and the dollars traded, outside the sportsbook average', () => {
+  const input=example();
+  input[2].splits.kalshi=quote([{label:'DAL',price_pct:31.5},{label:'SEA',price_pct:68.5}], {volume_usd:787000, provider:'Kalshi'});
+  input[2].splits.polymarket=quote([{label:'SEA',price_pct:66},{label:'DAL',price_pct:34}], {volume_usd:1250000});
+  input[2].splits.draftkings=quote([side('DAL',null,40,30),side('SEA',null,60,70)]);
+  const b=board(input);
+  b.button('ml').click();
+  assert.deepEqual(b.values('kalshi','price_pct'),['31.5%','68.5%']);
+  assert.deepEqual(b.values('polymarket','price_pct'),['34%','66%']);
+  assert.equal(byClass(b.source('kalshi'),'crowd-volume')[0].textContent,'$787K');
+  assert.equal(byClass(b.source('polymarket'),'crowd-volume')[0].textContent,'$1.25M');
+  assert.match(b.source('kalshi').textContent,/xác suất thắng/);
+  assert.equal(b.row('kalshi','tickets_pct'),undefined);
+  // DraftKings 30 and Yahoo 18 tickets for Dallas; the market prices are not tickets or money.
+  assert.deepEqual(b.values('all','tickets_pct'),['29%','71%']);
+  assert.match(b.source('all').textContent,/2 nguồn/);
+});

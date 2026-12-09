@@ -2,8 +2,13 @@
 (function () {
   "use strict";
   const MARKETS = { spread: "Spread", total: "Total", ml: "Moneyline" };
-  const METRICS = { tickets_pct: "Vé", money_pct: "Tiền", picks_pct: "Lượt chọn", coins_pct: "Fliff Coins" };
-  const FIELDS = { book: ["tickets_pct", "money_pct"], community: ["picks_pct"], fliff: ["picks_pct", "coins_pct"] };
+  const METRICS = { tickets_pct: "Vé", money_pct: "Tiền", picks_pct: "Lượt chọn", coins_pct: "Fliff Coins",
+    price_pct: "Xác suất" };
+  const FIELDS = { book: ["tickets_pct", "money_pct"], community: ["picks_pct"], fliff: ["picks_pct", "coins_pct"],
+    exchange: ["price_pct"] };
+  const EXCHANGES = new Set(["kalshi", "polymarket"]);
+  const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact",
+    maximumSignificantDigits: 3 });
   const eastern = new Intl.DateTimeFormat("en-GB", {
     timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -35,7 +40,8 @@
       if (labels.length !== 2) continue;
       const sides = labels.map(label => quote.sides.find(side => side.label.toLowerCase() === label.toLowerCase()));
       if (sides.filter(Boolean).length !== quote.sides.length) continue;
-      const family = id === "fliff" ? "fliff" : id === "covers" || quote.sample_type === "community" ? "community" : "book";
+      const family = id === "fliff" ? "fliff" : EXCHANGES.has(id) ? "exchange"
+        : id === "covers" || quote.sample_type === "community" ? "community" : "book";
       const metrics = FIELDS[family].filter(metric => {
         const left = sides[0]?.[metric], right = sides[1]?.[metric];
         if (valid(left) && valid(right)) return Math.abs(left + right - 100) < 0.02;
@@ -79,11 +85,15 @@
       const text = lines[0] === lines[1] ? lines[0] : lines.map(line => line || "–").join(" / ");
       header.append(node("small", "crowd-line", text));
     }
+    if (source.family === "exchange" && Number.isFinite(q.volume_usd) && q.volume_usd > 0) {
+      header.append(node("small", "crowd-volume", dollars.format(q.volume_usd)));
+    }
     const time = sourceTime(source, market.start_time, opts);
     if (time) header.append(time);
     const observed = opts.splitObservedAt(opts.sourceNames.has(source.id) ? source.id : "public_split", q);
     const meta = node("div", "crowd-source-meta");
     const parts = [q.provider && q.provider !== source.label ? q.provider : "", observed];
+    if (source.family === "exchange") parts.push(opts.tr("Giá thị trường = xác suất thắng; số $ là tổng tiền giao dịch kèo thắng"));
     if (source.family === "community") {
       parts.push(opts.tr("% lượt chọn của thành viên"));
       for (const side of source.sides) {

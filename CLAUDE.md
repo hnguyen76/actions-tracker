@@ -19,6 +19,13 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   Soccer 2H (tracked only): the `live` run locks each game's first halftime lines (`soccer_second_half`: 1H lines
   captured pregame, "Moneyline - Rest of Game", live total less 1H goals) and grades them on 90' at those prices.
 
+- Kalshi / Polymarket (`prediction_markets.py`, public APIs, no key): the update run stores each tracked game's
+  winner-market price (win chance) and total $ traded in `data/private/prediction_markets.sqlite3` (phone only);
+  shown as sources in the splits chart (ML) and as a ⚪ signal. `ask --espn` reads them too, so a cloud refresh has
+  them; the cloud environment allows `api.elections.kalshi.com` and `gamma-api.polymarket.com`.
+- Game context signals from ESPN: QB DỰ BỊ (depth chart QB2 when QB1 is Out/Doubtful, or QB1 ≠ season passer),
+  PHỤC THÙ (last meeting this season: NBA season series, NFL/NCAAF away team's schedule), ĐỘNG LỰC (NFL only, from
+  playoff chances: one side alive 5–95%, the other out or clinched).
 - Ask page ("?" in the header): https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE — a claude.ai Artifact with a
   digest of the tables packaged inside (`ask.py`, `templates/ask.html`); it asks Claude with the viewer's own Claude
   account (`sample` capability). No API key, no server, and no data in the link (only a plain `#name` survives).

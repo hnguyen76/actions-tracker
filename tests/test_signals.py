@@ -519,3 +519,96 @@ def test_draftkings_split_only_for_issued_pick_and_its_own_market(tmp_path):
     # A newer incomplete snapshot cannot silently combine sides from different observations.
     later = dict(rows[-1], source_updated_at="2026-12-07T23:07:00.000Z")
     assert (later["game_id"], later["market"]) not in latest_market_splits([*rows, later])
+
+
+def test_revenge_motivation_backup_qb_and_prediction_markets_are_signals():
+    decisions = _df([dict(game_id=5, market="spread", bet_side="home", action="mine", stake_u=1.0)],
+                    ["game_id", "market", "bet_side", "action", "stake_u"])
+    games = _df([dict(id=5, league="nfl", away_abbr="NO", home_abbr="CAR")], ["id", "league", "away_abbr", "home_abbr"])
+    context = _df([dict(game_id=5, home_rest_days=7.0, away_rest_days=7.0, home_qb=None, away_qb="Tyler Shough (Out)",
+                        away_qb_backup="Spencer Rattler thay Tyler Shough (Out)", home_qb_backup=None,
+                        last_meeting=json.dumps({"date": "2026-11-15", "winner": "away", "score": "20-17"}))],
+                  ["game_id", "home_rest_days", "away_rest_days", "home_qb", "away_qb", "away_qb_backup",
+                   "home_qb_backup", "last_meeting"])
+    playoff = pd.DataFrame([dict(game_id=5, side="away", abbr="NO", record="3-10", seed=None, rank=None,
+                                 playoff_prob=.0, picture="out"),
+                            dict(game_id=5, side="home", abbr="CAR", record="7-6", seed=7, rank=None,
+                                 playoff_prob=.41, picture="field")])
+    prediction = {"kalshi": {(5, "ml"): {"volume_usd": 787000, "sides": [{"label": "NO", "price_pct": 31.5},
+                                                                          {"label": "CAR", "price_pct": 68.5}]}}}
+    args = {**_NO, "games": games, "context": context}
+    got = signals(decisions, **args, forecast=pd.DataFrame(), playoff=playoff, prediction=prediction)
+    rows = {row.signal_kind: row for row in got.itertuples()}
+    assert (rows["revenge_mine"].tone, rows["revenge_mine"].text) == ("⚪", "PHỤC THÙ · Đội bạn thua 17-20 ngày 15/11")
+    assert (rows["motivation_mine"].tone, rows["motivation_mine"].text) == (
+        "🟢", "ĐỘNG LỰC · Đội bạn còn đua playoff (41%), đối thủ hết cơ hội")
+    assert (rows["backup_qb"].tone, rows["backup_qb"].text) == (
+        "🟢", "QB DỰ BỊ · đối thủ: Spencer Rattler thay Tyler Shough (Out)")
+    assert _signal_args(rows["backup_qb"]) == {"label": "đối thủ", "replacement": "Spencer Rattler",
+                                                "starter": "Tyler Shough", "status": " (Out)"}
+    assert "key_player" not in rows, "the backup line already names the injured starter"
+    assert rows["prediction_market"].text == "Kalshi · NO 31.5% | CAR 68.5% · $787K giao dịch"
+    assert all(rows[k].highlight for k in ("revenge_mine", "motivation_mine", "backup_qb"))
+    # Betting the away side turns each one around; a college game has no motivation line.
+    away = signals(decisions.assign(bet_side="away"), **args, forecast=pd.DataFrame(), playoff=playoff)
+    kinds = dict(zip(away.signal_kind, away.tone))
+    assert kinds["revenge_opponent"] == "⚪" and kinds["motivation_opponent"] == "🔴" and kinds["backup_qb"] == "🔴"
+    college = signals(decisions, **{**args, "games": games.assign(league="ncaaf")}, forecast=pd.DataFrame(),
+                      playoff=playoff)
+    assert not college.signal_kind.str.startswith("motivation").any()
+
+
+def test_backup_qb_and_last_meeting_from_espn():
+    from actions_tracker.game_context import backup_qb
+    assert backup_qb([("Tyler Shough", "Out")], "Tyler Shough", "Spencer Rattler", "Tyler Shough") == \
+        "Spencer Rattler thay Tyler Shough (Out)"
+    assert backup_qb([("Tyler Shough", "Questionable")], "Tyler Shough", "Spencer Rattler", "Tyler Shough") is None
+    assert backup_qb([], "Joe Flacco", "Jake Browning", "Joe Burrow") == "Joe Flacco thay Joe Burrow"
+    assert backup_qb([("Star Passer", "Doubtful")], None, None, "Star Passer") == "QB dự bị thay Star Passer (Doubtful)"
+    summary = {"header": {"competitions": [{"competitors": [{"homeAway": "home", "team": {"id": "1"}},
+                                                            {"homeAway": "away", "team": {"id": "2"}}]}]},
+               "seasonseries": [{"events": [
+                   {"date": "2026-11-28T00:30Z", "statusType": {"completed": True},
+                    "competitors": [{"team": {"id": "1"}, "score": "87"}, {"team": {"id": "2"}, "score": "86"}]},
+                   {"date": "2026-12-10T00:30Z", "statusType": {"completed": False},
+                    "competitors": [{"team": {"id": "1"}, "score": "0"}, {"team": {"id": "2"}, "score": "0"}]}]}]}
+    c = parse_summary(summary, "2026-12-10T00:30:00Z")
+    assert c["last_meeting"] == {"date": "2026-11-27", "winner": "home", "score": "87-86"}
+
+
+def test_store_context_keeps_qb2_backup_and_the_schedule_meeting(tmp_path):
+    from actions_tracker import db
+    from actions_tracker.game_context import store_context
+
+    class R:
+        def __init__(self, d):
+            self._d, self.status_code = d, 200
+
+        def json(self):
+            return self._d
+    summary = {"header": {"competitions": [{"competitors": [{"homeAway": "home", "team": {"id": "29"}},
+                                                            {"homeAway": "away", "team": {"id": "18"}}]}]},
+               "injuries": [{"team": {"id": "18"}, "injuries": [
+                   {"athlete": {"displayName": "Tyler Shough", "position": {"abbreviation": "QB"}}, "status": "Out"}]}]}
+    depth = {"29": ["Bryce Young", "Andy Dalton"], "18": ["Tyler Shough", "Spencer Rattler"]}
+    schedule = {"events": [{"date": "2026-11-15T18:00Z", "competitions": [{"status": {"type": {"completed": True}},
+                "competitors": [{"team": {"id": "18"}, "score": {"value": 17.0}},
+                                {"team": {"id": "29"}, "score": {"value": 20.0}}]}]}]}
+    calls = []
+
+    def get(url, params=None, **k):
+        calls.append(url)
+        if "depthcharts" in url:
+            team = url.split("/teams/")[1].split("/")[0]
+            return R({"depthchart": [{"positions": {"wr": {"athletes": [{"displayName": "WR"}]}}},
+                                     {"positions": {"qb": {"athletes": [{"displayName": n} for n in depth[team]]}}}]})
+        if url.endswith("/schedule"):
+            return R(schedule)
+        return R(summary)
+    c = db.connect(tmp_path / "a.db")
+    games = {1: {"event_id": "9", "start_time": "2026-12-14T18:00:00Z"}}
+    assert store_context(c, "nfl", games, "2026-12-14T12:00:00Z", get) == 1
+    row = dict(c.execute("SELECT away_qb_backup, home_qb_backup, last_meeting FROM game_context WHERE game_id=1").fetchone())
+    assert row["away_qb_backup"] == "Spencer Rattler thay Tyler Shough (Out)" and row["home_qb_backup"] is None
+    assert json.loads(row["last_meeting"]) == {"date": "2026-11-15", "winner": "home", "score": "20-17"}
+    assert sum(u.endswith("/teams/18/schedule") for u in calls) == 1

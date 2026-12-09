@@ -1002,6 +1002,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
   color: var(--ink-2); font-size: .75rem; font-weight: 450; line-height: 1.35; overflow-wrap: anywhere;
 }
 .crowd-source-meta { margin: 4px 0 2px; }
+.crowd-volume { color: var(--ink); font-size: .75rem; font-weight: 650; }
 .crowd-source-meta > * { display: block; margin-block: 2px; }
 .crowd-metric-row {
   grid-column: 2; display: grid; grid-template-columns: var(--crowd-metric-width) minmax(0, 1fr);

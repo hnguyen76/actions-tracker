@@ -65,7 +65,7 @@ def _research_worker(records: list[dict]) -> str:
     The four-digit owner PIN is intentionally a lightweight shared gate, not an account system. A small
     per-isolate failure limit slows casual guessing; Cloudflare Access would be the upgrade for strong auth.
     """
-    split_kinds = {"draftkings", "fliff", "yahoo", "public_split"}
+    split_kinds = {"draftkings", "fliff", "yahoo", "public_split", "prediction"}
     has_splits = any(row.get("kind") in split_kinds for row in records)
     if has_splits:
         # The union with ordinary journal entries adds unrelated fields to each snapshot.

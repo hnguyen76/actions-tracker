@@ -299,6 +299,74 @@ def _playoff_signal(game_id: int, market: str, side: str, rows: dict) -> tuple[s
                    opponent_place=opponent_parts["place"], opponent_chance=opponent_parts["chance"])
 
 
+def _chance_state(probability) -> str | None:
+    if pd.isna(probability):
+        return None
+    if probability >= .99:
+        return "clinched"
+    if probability <= .01:
+        return "out"
+    return "alive" if .05 <= probability <= .95 else None
+
+
+def _motivation_signal(game_id: int, side: str, rows: dict, league: str | None):
+    """NFL only: one team still fighting for the playoffs while the other is out or already in.
+    (A college team out of the CFP still plays for a bowl, so its chance says little about motivation.)"""
+    mine, opponent = rows.get((game_id, side)), rows.get((game_id, _OTHER[side]))
+    if league != "nfl" or mine is None or opponent is None:
+        return None
+    chances = [pd.to_numeric(getattr(row, "playoff_prob", None), errors="coerce") for row in (mine, opponent)]
+    states = [_chance_state(p) for p in chances]
+    shown = {"mine_chance": f"{chances[0] * 100:.0f}%" if pd.notna(chances[0]) else "–",
+             "opponent_chance": f"{chances[1] * 100:.0f}%" if pd.notna(chances[1]) else "–"}
+    cases = {("alive", "out"): ("🟢", "motivation_mine", "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ hết cơ hội"),
+             ("out", "alive"): ("🔴", "motivation_opponent", "ĐỘNG LỰC · Đội bạn hết cơ hội playoff, đối thủ còn đua ({opponent_chance})"),
+             ("clinched", "alive"): ("⚪", "motivation_mine_clinched", "ĐỘNG LỰC · Đội bạn đã chắc suất playoff, đối thủ còn đua ({opponent_chance})"),
+             ("alive", "clinched"): ("⚪", "motivation_opponent_clinched", "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ đã chắc suất")}
+    case = cases.get(tuple(states))
+    if not case:
+        return None
+    tone, kind, template = case
+    return _signal(tone, template.format(**shown), kind, **shown)
+
+
+def _revenge_signal(context, side: str):
+    """The team that lost this season's last meeting between the two (both scores, that team's first)."""
+    try:
+        meeting = json.loads(getattr(context, "last_meeting", None) or "null")
+        winner, date, score = meeting["winner"], meeting["date"], meeting["score"]
+        high, low = (int(n) for n in str(score).split("-"))
+        day = pd.Timestamp(date).strftime("%d/%m")
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return None
+    if winner not in _OTHER:
+        return None
+    args = {"date": day, "score": f"{low}-{high}"}
+    if winner == side:
+        return _signal("⚪", f"PHỤC THÙ · Đối thủ thua {low}-{high} ngày {day}", "revenge_opponent", **args)
+    return _signal("⚪", f"PHỤC THÙ · Đội bạn thua {low}-{high} ngày {day}", "revenge_mine", **args)
+
+
+def _prediction_signal(source: str, quote: dict):
+    """Kalshi / Polymarket: each team's price (win chance) and the dollars traded on the winner market."""
+    try:
+        (away, home), volume = quote["sides"], float(quote.get("volume_usd") or 0)
+        values = [f"{side['label']} {side['price_pct']:g}%" for side in (away, home)]
+    except (TypeError, ValueError, KeyError):
+        return None
+    amount = f"${volume / 1e6:.2f}M" if volume >= 1e6 else f"${volume / 1e3:.0f}K" if volume >= 1e3 else f"${volume:.0f}"
+    label = {"kalshi": "Kalshi", "polymarket": "Polymarket"}.get(source, source)
+    text = f"{label} · {values[0]} | {values[1]} · {amount} giao dịch"
+    return _signal("⚪", text, "prediction_market", source=label, away=values[0], home=values[1], volume=amount)
+
+
+def _backup_args(backup: str) -> dict:
+    """"Spencer Rattler thay Tyler Shough (Out)" -> replacement, starter and " (Out)" for the translated template."""
+    replacement, _, rest = backup.partition(" thay ")
+    starter, _, status = rest.partition(" (")
+    return {"replacement": replacement, "starter": starter, "status": f" ({status}" if status else ""}
+
+
 def _day_group(game, play) -> str | None:
     group = getattr(play, "day_group", None) if play is not None else None
     if group in ("T2-6", "T7-CN"):
@@ -455,7 +523,7 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             trend_radar_history: pd.DataFrame | None = None,
             pick_totals: dict | None = None, player_rankings: dict | None = None,
             draftkings: dict | None = None, fliff: dict | None = None, yahoo: dict | None = None,
-            public_boards: dict | None = None) -> pd.DataFrame:
+            public_boards: dict | None = None, prediction: dict | None = None) -> pd.DataFrame:
     if decisions is None or decisions.empty:
         return pd.DataFrame(columns=SIGNAL_COLS)
     g_by = {int(r.id): r for r in games.itertuples()} if len(games) else {}
@@ -497,6 +565,12 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
                 quote = source_quotes.get((gid, market))
                 if quote:
                     out.append(_signal("⚪", _public_board_text(quote), "public_split", **quote))
+        if issued and market in ("spread", "ml"):
+            for source, quotes in (prediction or {}).items():
+                quote = quotes.get((gid, "ml"))
+                market_signal = _prediction_signal(source, quote) if quote else None
+                if market_signal:
+                    out.append(market_signal)
         coins = (fliff or {}).get((gid, market))
         if issued and coins:
             details = " | ".join(f"{s['label']} · lượt chọn {s['picks_pct']}% · Fliff Coins {s['coins_pct']}%"
@@ -525,6 +599,10 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
         playoff_signal = _playoff_signal(gid, market, side, playoff_rows)
         if playoff_signal:
             out.append(playoff_signal)
+        if market in ("spread", "ml"):
+            motivation = _motivation_signal(gid, side, playoff_rows, getattr(game, "league", None))
+            if motivation:
+                out.append(motivation)
         # 1. line movement
         o, c = opn.get((gid, market, side)), cur.get((gid, market, side))
         if o is not None and c is not None and not pd.isna(o) and not pd.isna(c) and abs(c - o) >= 0.5:
@@ -558,8 +636,17 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
                 elif theirs - mine >= 3:
                     text = f"Đội bạn nghỉ ít hơn: {mine:.0f} so với {theirs:.0f} ngày"
                     out.append(_signal("🔴", text, "rest_less", own=f"{mine:.0f}", opponent=f"{theirs:.0f}"))
+            revenge = _revenge_signal(x, side)
+            if revenge:
+                out.append(revenge)
             for who, tone_out in ((side, "🔴"), (_OTHER[side], "🟢")):
                 qb = getattr(x, f"{who}_qb")
+                backup = getattr(x, f"{who}_qb_backup", None)
+                if isinstance(backup, str) and backup:
+                    label = "đội bạn" if who == side else "đối thủ"
+                    out.append(_signal(tone_out, f"QB DỰ BỊ · {label}: {backup}", "backup_qb",
+                                       label=label, **_backup_args(backup)))
+                    qb = None                                   # the backup line already names the injured starter
                 if qb and not pd.isna(qb):
                     sure = any(s in qb for s in ("(Out)", "(Doubtful)"))
                     label = "QB chính đội bạn" if who == side else "QB chính đối thủ"
@@ -576,6 +663,11 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             for who in ("away", "home"):
                 team = getattr(game, f"{who}_abbr", who.upper()) if game is not None else who.upper()
                 qb = getattr(x, f"{who}_qb")
+                backup = getattr(x, f"{who}_qb_backup", None)
+                if isinstance(backup, str) and backup:
+                    out.append(_signal("⚪", f"QB DỰ BỊ · {team}: {backup}", "backup_qb", label=str(team),
+                                       **_backup_args(backup)))
+                    qb = None
                 if qb and not pd.isna(qb):
                     text = f"CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}"
                     out.append(_signal("⚪", text, "key_player_team_qb", team=str(team), qb=str(qb)))
@@ -604,7 +696,9 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             out.append(_signal(tone, text, "public_money", label=label,
                                tickets=f"{p.tickets_pct:g}%", money=f"{p.money_pct:g}%"))
         highlighted = {"key_player", "key_player_team_qb", "playoff_hot", "expert_day_cold",
-                       "expert_day_hot", "green_consensus", "trend_radar"}
+                       "expert_day_hot", "green_consensus", "trend_radar", "backup_qb", "revenge_mine",
+                       "revenge_opponent", "motivation_mine", "motivation_opponent", "motivation_mine_clinched",
+                       "motivation_opponent_clinched"}
         rows += [{"game_id": gid, "market": market, "side": side, "order": i, "tone": t, "text": s,
                   "signal_kind": kind,
                   "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
