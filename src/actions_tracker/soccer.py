@@ -26,6 +26,8 @@ COMPS = {"eng.1": "Premier League", "esp.1": "La Liga", "usa.1": "MLS"}
 _IN_COMPS = f"comp IN ({', '.join(repr(c) for c in COMPS)})"
 SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/soccer/{comp}/scoreboard?dates={d}"
 AFTER_90 = {"STATUS_FINAL_AET", "STATUS_FINAL_PEN"}     # decided in extra time or on penalties
+# Never played to a result: ESPN marks these "post" with a 0-0 score, but no bet is graded on them.
+VOID = {"STATUS_CANCELED", "STATUS_POSTPONED", "STATUS_SUSPENDED", "STATUS_ABANDONED", "STATUS_FORFEIT"}
 WEEKDAY_VOTES = 2                                       # Mon-Fri: experts on the majority side
 WEEKEND_PICKS = 5                                       # Sat-Sun: experts on the spread in all
 _OTHER = {"home": "away", "away": "home"}
@@ -102,6 +104,8 @@ def parse_events(data: dict, comp: str) -> list[dict]:
         status = (e.get("status") or {}).get("type") or {}
         state = {"pre": "scheduled", "in": "live", "post": "final"}.get(status.get("state"), "scheduled")
         name = status.get("name") or ""
+        if name in VOID:
+            state = "canceled"
         out.append({
             "event_id": str(e.get("id")), "comp": comp, "short": e.get("shortName"), "start_time": e.get("date"),
             "state": state, "status": name, "detail": status.get("shortDetail"),
@@ -280,6 +284,16 @@ def _store_market_results(conn, e: dict, opened: dict, current: dict, now: str) 
                  _profit(result, close_odds), now))
 
 
+def _void_results(conn) -> int:
+    """Drop grades stored for games that were canceled, postponed, suspended or abandoned (stored as 0-0 before)."""
+    marks = ",".join("?" for _ in VOID)
+    with conn:
+        conn.execute(f"UPDATE soccer_games SET state='canceled', home_90=NULL, away_90=NULL WHERE status IN ({marks})",
+                     tuple(VOID))
+        return conn.execute(f"""DELETE FROM soccer_market_results WHERE event_id IN
+                                (SELECT event_id FROM soccer_games WHERE status IN ({marks}))""", tuple(VOID)).rowcount
+
+
 def _backfill_market_results(conn, now: str) -> int:
     """Archive final games already stored before this table existed, without needing ESPN to return them again."""
     games = [dict(r) for r in conn.execute(
@@ -301,6 +315,7 @@ def collect(conn, now: str, get=None) -> dict:
     conn.execute(GAMES_SCHEMA)
     conn.execute(LINES_SCHEMA)
     conn.execute(RESULTS_SCHEMA)
+    voided = _void_results(conn)
     backfilled = _backfill_market_results(conn, now)
     last_far = db.get_meta(conn, "soccer_far_at")
     far = last_far is None or pd.Timestamp(now) - pd.Timestamp(last_far) >= pd.Timedelta(hours=FAR_EVERY_H)
@@ -318,6 +333,7 @@ def collect(conn, now: str, get=None) -> dict:
                 errors += 1
     for e in games.values():
         _store(conn, e, now)
+    voided += _void_results(conn)
     half = _capture_half(conn, [e for e in games.values() if e["state"] == "scheduled"], now, get)
     second = sum(_capture_second_half(conn, e, now, get) for e in games.values() if e["status"] == HALFTIME)
     if far:
@@ -325,7 +341,7 @@ def collect(conn, now: str, get=None) -> dict:
     conn.commit()
     results = conn.execute("SELECT COUNT(*) FROM soccer_market_results").fetchone()[0]
     return {"games": len(games), "errors": errors, "far": far, "half_lines": half, "second_half": second,
-            "market_results": results, "backfilled_results": backfilled}
+            "market_results": results, "backfilled_results": backfilled, "voided_results": voided}
 
 
 # --- the board: upcoming games, their lines and line history, ranked by how far the market moved ----------------
@@ -728,7 +744,7 @@ def live_poll(conn, now: str, get) -> dict:
     t = pd.Timestamp(now)
     lo, hi = _iso(t - pd.Timedelta(hours=LIVE_WINDOW_H)), _iso(t + pd.Timedelta(minutes=5))
     rows = conn.execute("SELECT DISTINCT comp, start_time FROM soccer_games WHERE start_time >= ? AND start_time <= ? "
-                        f"AND state != 'final' AND {_IN_COMPS}", (lo, hi)).fetchall()
+                        f"AND state NOT IN ('final', 'canceled') AND {_IN_COMPS}", (lo, hi)).fetchall()
     boards = sorted({(comp, pd.Timestamp(start).tz_convert(TZ).strftime("%Y%m%d")) for comp, start in rows})
     out = {"polled": 0, "live": 0, "final": 0, "halftime": 0, "changed": 0, "errors": 0}
     for comp, d in boards:
@@ -752,6 +768,9 @@ def live_poll(conn, now: str, get) -> dict:
             if e["status"] == HALFTIME and _capture_second_half(conn, e, now, get):
                 out["halftime"] += 1
                 out["changed"] += 1
+            if e["state"] == "canceled" and (before is None or before[0] != "canceled"):
+                out["changed"] += 1
+    _void_results(conn)
     conn.commit()
     return out
 

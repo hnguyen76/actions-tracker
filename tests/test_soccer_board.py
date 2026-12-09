@@ -229,3 +229,26 @@ def test_no_1h_capture_for_games_more_than_twelve_hours_away(tmp_path):
     conn, get = db.connect(tmp_path / "a.db"), CoreGet()
     soccer.collect(conn, "2026-11-27T20:00:00.000Z", get=get)          # 19 h before kickoff
     assert not [u for u in get.urls if "sports.core" in u]
+
+
+def test_canceled_postponed_or_suspended_games_are_never_graded(tmp_path):
+    conn = db.connect(tmp_path / "a.db")
+    soccer.collect(conn, NOW, get=Get())
+    # A game ESPN marks "post" with a 0-0 score but suspended: not a final, no 90-minute score.
+    stopped = copy.deepcopy(EPL)
+    event = stopped["events"][0]
+    event["status"]["type"].update(state="post", name="STATUS_SUSPENDED", shortDetail="Susp", completed=True)
+    for team in event["competitions"][0]["competitors"]:
+        team["score"] = "0"
+    parsed = soccer.parse_events(stopped, "eng.1")[0]
+    assert (parsed["state"], parsed["score_90"]) == ("canceled", None)
+    # Grades stored the old way (as a 0-0 final) are removed on the next poll.
+    conn.execute("UPDATE soccer_games SET state='final', status='STATUS_CANCELED', home_score=0, away_score=0, "
+                 "home_90=0, away_90=0 WHERE event_id='401879227'")
+    assert soccer._backfill_market_results(conn, "2026-11-28T17:00:00.000Z") == 1
+    assert conn.execute("SELECT COUNT(*) FROM soccer_market_results").fetchone()[0] == 7
+    c = soccer.collect(conn, "2026-11-28T18:00:00.000Z", get=Get({"events": []}))
+    assert c["voided_results"] == 7 and c["market_results"] == 0
+    game = dict(conn.execute("SELECT state, home_90 FROM soccer_games WHERE event_id='401879227'").fetchone())
+    assert game == {"state": "canceled", "home_90": None}
+    assert soccer.results_table(conn).empty
