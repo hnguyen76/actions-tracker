@@ -8,6 +8,8 @@ from collections import defaultdict
 import pandas as pd
 
 from actions_tracker.analysis.decisions import _line
+from actions_tracker.analysis.signals import game_signals
+from actions_tracker.prediction_markets import SOURCES as PREDICTION
 from actions_tracker.player_rankings import valid_ranking_value
 
 MARKET_SIDES = {"spread": ("away", "home"), "total": ("over", "under"), "ml": ("away", "home")}
@@ -182,6 +184,11 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
     saved_ranks = grouped(f"SELECT * FROM game_player_rankings WHERE game_id IN ({placeholders})")
     forecasts = grouped(f"SELECT * FROM game_weather WHERE game_id IN ({placeholders})")
     decisions = _decisions(conn, tables, ids, placeholders, now)
+    playoff = defaultdict(list)
+    frame = tables.get("Pregame_Playoff")
+    if frame is not None and len(frame):
+        for row in frame.to_dict("records"):
+            playoff[int(row["game_id"])].append(row)
     scores = {r["game_id"]: r for r in _game_rows(tables.get("Scores"), ids)}
     clock = _time(now)
     rank_clock = _time(rankings_as_of or now)
@@ -238,7 +245,11 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
                                               and (state != "live" or _time(score.get("updated_at")) > _time(row.get("updated_at")))):
             state = score["state"]
             row.update({k: score.get(k) for k in ("away_score", "home_score", "detail")})
-        row.update(state=state, context=context, weather=weather, technique=technical, markets=markets,
+        markets_quotes = {source: board[(i, "ml")] for source, board in sources.items() if source in PREDICTION
+                          for i in game_ids if (i, "ml") in board}
+        signals = game_signals(game, context, prices, playoff.get(gid) or [p for i in game_ids for p in playoff.get(i, [])],
+                               markets_quotes)
+        row.update(state=state, context=context, signals=signals, weather=weather, technique=technical, markets=markets,
                    player_rankings=latest_ranks, player_rankings_checked_at=checked_at)
         output.append(_json_safe(row))
     return pd.DataFrame(output)

@@ -1929,6 +1929,11 @@ const DATA = /*__DATA__*/null;
     motivation_mine_clinched: "ĐỘNG LỰC · Đội bạn đã chắc suất playoff, đối thủ còn đua ({opponent_chance})",
     motivation_opponent_clinched: "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ đã chắc suất",
     prediction_market: "{source} · {away} | {home} · {volume} giao dịch",
+    game_line_move: "{market}: {team}{opened} → {now}",
+    game_revenge: "PHỤC THÙ · {team} thua {score} ngày {date}",
+    game_motivation_out: "ĐỘNG LỰC · {team} còn đua playoff ({chance}), {other} hết cơ hội",
+    game_motivation_clinched: "ĐỘNG LỰC · {team} còn đua playoff ({chance}), {other} đã chắc suất",
+    game_rest: "Nghỉ: {away} {away_days} · {home} {home_days} ngày",
   });
   const signalArgs = (value) => {
     if (value && typeof value === "object" && !Array.isArray(value)) return value;
@@ -2106,6 +2111,7 @@ const DATA = /*__DATA__*/null;
       values.label = tr(args.label); values.detail = tr(args.detail);
     } else if (kind === "public_money") values.label = tr(args.label);
     else if (kind === "backup_qb") { values.label = tr(args.label); values.replacement = tr(args.replacement); }
+    else if (kind === "game_line_move") { values.market = tr(args.market); values.team = args.team ? args.team + " " : ""; }
     return tr(template, values);
   }
   function teamRankingSignalText(rows) {
@@ -3043,9 +3049,17 @@ const DATA = /*__DATA__*/null;
     return stats;
   }
 
+  // Neutral signals of one scheduled game (no bet side), named by team.
+  function fixtureSignals(game) {
+    const rows = (game.signals || []).map((x) => el("li", { class: "sig info" + (x.highlight ? " key-player" : "") },
+      el("span", { class: "sig-dot", text: x.tone }), el("span", { text: signalText(x) })));
+    return detailBlock("Tín hiệu", rows.length ? el("ul", { class: "signals" }, ...rows) : tr("Chưa có tín hiệu"));
+  }
+
   function fixtureInfo(game, key) {
     const markets = game.markets || [];
     const content = el("div", { class: "fixture-info" });
+    content.append(fixtureSignals(game));
     content.append(crowdDetails(markets.map((market) => ({ league: game.league, start_time: game.start_time,
       away_abbr: game.away_abbr, home_abbr: game.home_abbr, game_id: game.game_id, ...market })), "fixture:" + key, true));
 
@@ -3173,12 +3187,14 @@ const DATA = /*__DATA__*/null;
       const score = el("span", { class: "fixture-status", text: fixtureScore(game) });
       fixtureScoreNodes.set(score, game);
       const count = fixtureExpertCount(game.markets || []);
+      const signalCount = (game.signals || []).length;
       const match = [game.away_name || game.away_abbr, game.home_name || game.home_abbr].join(" @ ");
       const summary = el("summary", { class: "fixture-summary" },
         el("span", { class: "fixture-league", text: leagueName(game.league) }),
         el("span", { class: "fixture-match" }, el("strong", { text: match }),
           el("small", {}, el("time", { datetime: game.start_time, text: splitTime(game.start_time) }), " · ",
-            count ? tr("{count} lượt pick expert", { count: num(count) }) : tr("Chưa có picks xác minh"))),
+            count ? tr("{count} lượt pick expert", { count: num(count) }) : tr("Chưa có picks xác minh"),
+            signalCount ? " · ⚡" + num(signalCount) : "")),
         score);
       const details = el("details", { class: "fixture-game" }, summary);
       let drawn = false;

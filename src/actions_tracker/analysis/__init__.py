@@ -32,7 +32,7 @@ from actions_tracker.analysis.draftkings import draftkings_history, latest_marke
 from actions_tracker.analysis.fliff import fliff_history, latest_fliff_splits
 from actions_tracker.prediction_markets import latest_prediction_splits, prediction_history
 from actions_tracker.analysis.featured import featured_markets
-from actions_tracker.daily_schedule import today_games as scheduled_games
+from actions_tracker.daily_schedule import schedule_games, today_games as scheduled_games
 from actions_tracker.analysis.today_games import today_games
 from actions_tracker.yahoo_splits import yahoo_history
 from actions_tracker.public_split_store import public_split_history, resolve_schedule_splits
@@ -210,7 +210,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
                                 tables["Consensus"], tables["Trend_Radar"], pick_totals, player_ranks,
                                 **split_sources, public_boards=extra_boards, prediction=prediction_sources)
-    tables["Today_Games"] = today_games(conn, now, fixtures=fixtures, tables=tables,
+    tables["Today_Games"] = today_games(conn, now, fixtures=schedule_games(conn, now), tables=tables,
                                        sources={**split_sources, **extra_boards, **prediction_sources},
                                        source_as_of={"draftkings": draftkings_as_of, "yahoo": yahoo_as_of,
                                                      **dict.fromkeys(extra_boards, boards_as_of)},

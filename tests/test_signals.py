@@ -612,3 +612,28 @@ def test_store_context_keeps_qb2_backup_and_the_schedule_meeting(tmp_path):
     assert row["away_qb_backup"] == "Spencer Rattler thay Tyler Shough (Out)" and row["home_qb_backup"] is None
     assert json.loads(row["last_meeting"]) == {"date": "2026-11-15", "winner": "home", "score": "20-17"}
     assert sum(u.endswith("/teams/18/schedule") for u in calls) == 1
+
+
+def test_game_signals_name_teams_without_a_bet_side():
+    from actions_tracker.analysis.signals import game_signals
+    game = {"league": "nfl", "away_abbr": "MIN", "home_abbr": "NE"}
+    context = {"away_qb_backup": None, "home_qb_backup": "Tommy DeVito thay Drake Maye (Out)",
+               "last_meeting": json.dumps({"date": "2026-10-05", "winner": "away", "score": "27-20"}),
+               "away_rest_days": 10.0, "home_rest_days": 4.0}
+    prices = {"spread": [{"side": "away", "line": -4.5, "open_line": 4.5}, {"side": "home", "line": 4.5, "open_line": -4.5}],
+              "total": [{"side": "over", "line": 39.5, "open_line": 43.5}], "ml": []}
+    playoff = [{"side": "away", "playoff_prob": 1.0}, {"side": "home", "playoff_prob": .53}]
+    prediction = {"kalshi": {"volume_usd": 790000, "sides": [{"label": "MIN", "price_pct": 68.5},
+                                                             {"label": "NE", "price_pct": 31.5}]}}
+    got = game_signals(game, context, prices, playoff, prediction)
+    assert [s["text"] for s in got] == [
+        "Spread: MIN +4,5 → -4,5", "Total: 43,5 → 39,5", "Kalshi · MIN 68.5% | NE 31.5% · $790K giao dịch",
+        "QB DỰ BỊ · NE: Tommy DeVito thay Drake Maye (Out)", "PHỤC THÙ · NE thua 20-27 ngày 05/10",
+        "ĐỘNG LỰC · NE còn đua playoff (53%), MIN đã chắc suất", "Nghỉ: MIN 10 · NE 4 ngày"]
+    assert all(s["tone"] == "⚪" for s in got)
+    assert [s["signal_kind"] for s in got if s["highlight"]] == ["backup_qb", "game_revenge", "game_motivation_clinched"]
+    assert json.loads(got[0]["signal_args"]) == {"market": "Spread", "now": "-4,5", "opened": "+4,5", "team": "MIN"}
+    # A small move, an NBA game and missing context give nothing.
+    calm = game_signals({**game, "league": "nba"}, {}, {"spread": [{"side": "away", "line": 2.0, "open_line": 2.0}]},
+                        playoff, {})
+    assert calm == []
