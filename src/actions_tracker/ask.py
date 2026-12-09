@@ -44,7 +44,10 @@ RESEARCH_MODEL = (
     "bettor finds safest (famous team, prime-time game, a line that looks too easy) is a trap candidate, never a "
     "proven trap. 5) News, rest days and playoff stakes from the signals. 6) The two teams' technique (teams): one "
     "offense against the other defense, the last five results, injuries to leaders; it confirms or weakens a "
-    "reading, it is not a signal alone. Sources that disagree lower confidence. "
+    "reading, it is not a signal alone. 7) Kalshi and Polymarket (prediction_markets): each team's price is the "
+    "market's win chance and volume_usd the dollars traded on the whole winner market (not per team); a price far "
+    "from the sportsbook moneyline, or one that moved, is worth noting. Revenge, motivation and a backup QB come "
+    "as signals. Sources that disagree lower confidence. "
     "A pick from this reading alone is tracked only (no money) until a forward sample of 100 plays beats 52.38%.")
 _TRIM_ORDER = ("method.plays", "second_half.plays", "rules.plays", "soccer.second_half_plays", "pick_ratio",
                "today.board", "trend_radar", "experts", "nfl_playoff")
@@ -287,6 +290,14 @@ def tonight(tables: dict, now: str, teams: list[dict] | None = None, pick: str |
                            "tickets_pct": r.get("tickets_pct") if r.get("tickets_pct") is not None else r.get("picks_pct"),
                            "money_pct": r.get("money_pct") if r.get("money_pct") is not None else r.get("coins_pct")})
     splits.sort(key=lambda r: (str(r.get("match")), str(r.get("market")), str(r.get("source")), str(r.get("seen_et"))))
+    markets: dict[tuple, dict] = {}
+    for r in mine(_rows(tables, "Research_Journal")):                 # newest Kalshi / Polymarket reading per side
+        if r.get("kind") == "prediction":
+            key = (r["game_id"], r.get("split_source"), r.get("side"))
+            if key not in markets or str(r.get("captured_at")) > str(markets[key].get("captured_at")):
+                markets[key] = r | {"source": r.get("split_source"), "seen_et": _et(r.get("captured_at"), "%H:%M"),
+                                    "team": r.get(f"{r.get('side')}_abbr")}
+    prediction = sorted(markets.values(), key=lambda r: (str(r.get("match")), str(r.get("source")), str(r.get("side"))))
     news = mine(_rows(tables, "Match_News"))
     notes = [r for r in _rows(tables, "Research_Journal") if r.get("kind") == "note"][:10]
     matches = {g["match"] for g in games.values()}
@@ -299,6 +310,8 @@ def tonight(tables: dict, now: str, teams: list[dict] | None = None, pick: str |
                                                            "delta_from_open"]),
         "public_splits": _grid(splits, ["match", "source", "market", "side", "line", "odds", "tickets_pct", "money_pct",
                                         "seen_et"]),
+        "prediction_markets": _grid(prediction, ["match", "source", "side", "team", "price_pct", "volume_usd",
+                                                 "seen_et"]),
         "news": _grid(news[:12], ["match", "team_abbr", "sentiment", "summary"]),
         "teams": [t for t in teams or [] if t.get("match") in matches],
         "research_model": RESEARCH_MODEL,
@@ -314,7 +327,8 @@ def tonight_text(data: dict) -> str:
     t = data["tonight"]
     lines = [f"data {data['about']['data_as_of_et']} | games still to start today: "
              + (", ".join(f"{r[0]} {r[2]}" for r in t["games"]["rows"]) or "none")]
-    for name in ("decisions", "expert_board", "signals", "line_movement", "public_splits", "news"):
+    for name in ("decisions", "expert_board", "signals", "line_movement", "public_splits", "prediction_markets",
+                 "news"):
         if t[name]["rows"]:
             lines.append(f"## {name}: " + " | ".join(t[name]["cols"]))
             lines += [" | ".join("" if v is None else str(v) for v in row) for row in t[name]["rows"]]

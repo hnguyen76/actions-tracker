@@ -30,6 +30,7 @@ from actions_tracker.analysis.my_method import (WEEKDAY_DECISION_VOTES, decision
                                                 season_sensitivity, season_summary)
 from actions_tracker.analysis.draftkings import draftkings_history, latest_market_splits
 from actions_tracker.analysis.fliff import fliff_history, latest_fliff_splits
+from actions_tracker.prediction_markets import latest_prediction_splits, prediction_history
 from actions_tracker.analysis.featured import featured_markets
 from actions_tracker.daily_schedule import today_games as scheduled_games
 from actions_tracker.analysis.today_games import today_games
@@ -187,6 +188,12 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     dk_history = resolve_schedule_splits(dk_history, fixtures)
     yahoo_rows = resolve_schedule_splits(yahoo_rows, fixtures)
     fliff_rows = resolve_schedule_splits(fliff_rows, fixtures)
+    prediction_rows = resolve_schedule_splits(
+        prediction_history(history_dir.parent, now) if history_dir is not None else [], fixtures)
+    predictions = {}
+    for row in prediction_rows:
+        predictions.setdefault(row["split_source"], []).append(row)
+    prediction_sources = {source: latest_prediction_splits(rows) for source, rows in predictions.items()}
     split_sources = {"draftkings": latest_market_splits(dk_history), "fliff": latest_fliff_splits(fliff_rows),
                      "yahoo": latest_market_splits(yahoo_rows)}
     board_rows = public_split_history(history_dir.parent, boards_as_of or now, fixtures=fixtures) if history_dir is not None else []
@@ -194,7 +201,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     for row in board_rows:
         grouped.setdefault(row["split_source"], []).append(row)
     extra_boards = {source: latest_market_splits(rows) for source, rows in grouped.items()}
-    featured = featured_markets(tables["Live_Games"], now, {**split_sources, **extra_boards})
+    featured = featured_markets(tables["Live_Games"], now, {**split_sources, **extra_boards, **prediction_sources})
     if not featured.empty:
         tables["Featured_Markets"] = featured
     pick_totals = expert_pick_totals(eligible, pick_units, now)
@@ -202,9 +209,9 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
                                 expert_sides(eligible, forms), tables["Forecast"], tables["Decision_Method"],
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
                                 tables["Consensus"], tables["Trend_Radar"], pick_totals, player_ranks,
-                                **split_sources, public_boards=extra_boards)
+                                **split_sources, public_boards=extra_boards, prediction=prediction_sources)
     tables["Today_Games"] = today_games(conn, now, fixtures=fixtures, tables=tables,
-                                       sources={**split_sources, **extra_boards},
+                                       sources={**split_sources, **extra_boards, **prediction_sources},
                                        source_as_of={"draftkings": draftkings_as_of, "yahoo": yahoo_as_of,
                                                      **dict.fromkeys(extra_boards, boards_as_of)},
                                        pick_totals=pick_totals, player_rankings=player_ranks,
@@ -214,11 +221,11 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         timeline_as_of = max((v for v in (now, draftkings_as_of, yahoo_as_of, boards_as_of) if v),
                              key=pd.Timestamp)
         tables["Split_Timeline"] = split_timeline(fixtures, {
-            "draftkings": dk_history, "yahoo": yahoo_rows, "fliff": fliff_rows, **grouped,
+            "draftkings": dk_history, "yahoo": yahoo_rows, "fliff": fliff_rows, **grouped, **predictions,
         }, timeline_as_of)
     notes_path = history_dir.parent / "research_notes.json" if history_dir is not None else None
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
-    split_history = dk_history + fliff_rows + yahoo_rows + board_rows
+    split_history = dk_history + fliff_rows + yahoo_rows + board_rows + prediction_rows
     if split_history:
         tables["Research_Journal"] = pd.concat([tables["Research_Journal"], pd.DataFrame(split_history)],
                                                ignore_index=True, sort=False)

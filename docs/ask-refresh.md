@@ -17,7 +17,8 @@ work by hand in any session. `<scratch>` below is the session's scratchpad direc
 3. **Draft and research:**
    `python -m actions_tracker ask --db data/actions.db --out <scratch>/hoi-actions.html --espn --tonight`
    prints the games still to start today (US/Eastern) and their research: `decisions`, `expert_board`, `signals`,
-   `line_movement`, `public_splits`, `news`, `teams` (ESPN technique).
+   `line_movement`, `public_splits`, `prediction_markets` (Kalshi / Polymarket win chance and dollars traded), `news`,
+   `teams` (ESPN technique).
 4. **Pick**, only when a game is still to start today (otherwise go to step 6 with the draft). Write
    `<scratch>/pick.txt` in the shape the page parses (`PICK_TASK` in `src/actions_tracker/templates/ask.html`):
 

@@ -1921,6 +1921,14 @@ const DATA = /*__DATA__*/null;
     key_player_team_qb: "CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}",
     expert_same_side_form: "Expert cùng bên bạn: {count} người · {hot} đang lời, {cold} đang lỗ (30 ngày)",
     public_money: "{label}: vé {tickets} · tiền {money}",
+    backup_qb: "QB DỰ BỊ · {label}: {replacement} thay {starter}{status}",
+    revenge_mine: "PHỤC THÙ · Đội bạn thua {score} ngày {date}",
+    revenge_opponent: "PHỤC THÙ · Đối thủ thua {score} ngày {date}",
+    motivation_mine: "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ hết cơ hội",
+    motivation_opponent: "ĐỘNG LỰC · Đội bạn hết cơ hội playoff, đối thủ còn đua ({opponent_chance})",
+    motivation_mine_clinched: "ĐỘNG LỰC · Đội bạn đã chắc suất playoff, đối thủ còn đua ({opponent_chance})",
+    motivation_opponent_clinched: "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ đã chắc suất",
+    prediction_market: "{source} · {away} | {home} · {volume} giao dịch",
   });
   const signalArgs = (value) => {
     if (value && typeof value === "object" && !Array.isArray(value)) return value;
@@ -1937,7 +1945,8 @@ const DATA = /*__DATA__*/null;
     reboundsPerGame: "Rebounds mỗi trận", stealsPerGame: "Steals mỗi trận",
     blocksPerGame: "Blocks mỗi trận", "3PointsMadePerGame": "3 điểm thành công mỗi trận",
   });
-  const splitSources = new Map([["draftkings", "DraftKings"], ["fliff", "Fliff"], ["yahoo", "Yahoo Sports"]]);
+  const splitSources = new Map([["draftkings", "DraftKings"], ["fliff", "Fliff"], ["yahoo", "Yahoo Sports"],
+    ["kalshi", "Kalshi"], ["polymarket", "Polymarket"]]);
   const splitDates = new Map();
   function splitTime(iso) {
     const date = new Date(iso);
@@ -2096,6 +2105,7 @@ const DATA = /*__DATA__*/null;
     } else if (kind === "key_player") {
       values.label = tr(args.label); values.detail = tr(args.detail);
     } else if (kind === "public_money") values.label = tr(args.label);
+    else if (kind === "backup_qb") { values.label = tr(args.label); values.replacement = tr(args.replacement); }
     return tr(template, values);
   }
   function teamRankingSignalText(rows) {
@@ -2229,9 +2239,15 @@ const DATA = /*__DATA__*/null;
   ];
   const sharedCrowdSources = nflCrowdSources.filter(({ id }) =>
     ["draftkings", "yahoo", "covers", "circa", "scoresandodds", "fox"].includes(id));
+  // Kalshi and Polymarket: the winner market's price (win chance) and the dollars traded on it.
+  const predictionSources = [
+    { id: "kalshi", label: "Kalshi", markets: ["ml"] },
+    { id: "polymarket", label: "Polymarket", markets: ["ml"] },
+  ];
   const sourceCatalogByLeague = {
-    nfl: nflCrowdSources, ncaaf: sharedCrowdSources,
-    nba: nflCrowdSources.filter((source) => sharedCrowdSources.includes(source) || source.id === "wagertalk"),
+    nfl: [...nflCrowdSources, ...predictionSources], ncaaf: [...sharedCrowdSources, ...predictionSources],
+    nba: [...nflCrowdSources.filter((source) => sharedCrowdSources.includes(source) || source.id === "wagertalk"),
+      ...predictionSources],
   };
   function loadCrowdChart() {
     if (!crowdScript) {
@@ -3102,13 +3118,19 @@ const DATA = /*__DATA__*/null;
     if (place || venue.neutral_site) blocks.push(detailBlock(venue.neutral_site ? "Sân trung lập" : "Sân thi đấu", place || tr("Sân trung lập")));
     const context = game.context || {};
     const health = ["away", "home"].flatMap((side) => {
-      const team = game[side + "_abbr"], rest = context[side + "_rest_days"], qb = context[side + "_qb"];
-      const injuries = [qb && "QB " + qb, ...(context[side + "_key_injuries"] || [])].filter(Boolean);
+      const team = game[side + "_abbr"], rest = context[side + "_rest_days"], backup = context[side + "_qb_backup"];
+      const qb = backup ? null : context[side + "_qb"];
+      const injuries = [backup && "QB " + String(backup).replace(" thay ", " ← "), qb && "QB " + qb,
+        ...(context[side + "_key_injuries"] || [])].filter(Boolean);
       const text = [rest != null ? tr("{team} · nghỉ {days} ngày", { team, days: numberFormat(1, 0).format(rest) })
         : (injuries.length ? team : ""), ...injuries].filter(Boolean).join(" · ");
       return text ? [el("p", { text })] : [];
     });
     if (health.length) blocks.push(detailBlock("Thể lực và chấn thương", el("div", {}, ...health)));
+    const meeting = lastMeeting(context.last_meeting);
+    if (meeting && game[meeting.winner + "_abbr"]) {
+      blocks.push(detailBlock("Lần gặp trước", meeting.date + " · " + game[meeting.winner + "_abbr"] + " " + meeting.score));
+    }
     contextBlock("Match_News", "Tin tức", matchNewsCell);
     contextBlock("Media_ATS", "Chuyên gia chọn spread", atsPicksCell);
     contextBlock("Media_Picks", "Chuyên gia chọn winner", mediaPicksCell);
@@ -3124,6 +3146,16 @@ const DATA = /*__DATA__*/null;
         target: "_blank", rel: "noopener noreferrer", text: "Tỷ số trên ESPN" }));
     }
     return content;
+  }
+
+  // {"date": "2026-11-27", "winner": "home", "score": "87-86"} -> date dd/mm and the winner's side tonight.
+  function lastMeeting(value) {
+    let meeting = value;
+    if (typeof value === "string") { try { meeting = JSON.parse(value); } catch (_) { return null; } }
+    if (!meeting || !["away", "home"].includes(meeting.winner) || !/^\d{4}-\d{2}-\d{2}$/.test(meeting.date || "")
+        || !/^\d+-\d+$/.test(meeting.score || "")) return null;
+    const [, month, day] = meeting.date.split("-");
+    return { date: day + "/" + month, winner: meeting.winner, score: meeting.score };
   }
 
   function renderTodayFixtures(games, today) {

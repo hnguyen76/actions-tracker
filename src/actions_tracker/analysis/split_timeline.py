@@ -10,6 +10,7 @@ import pandas as pd
 
 from actions_tracker.analysis.draftkings import latest_market_splits
 from actions_tracker.analysis.fliff import latest_fliff_splits
+from actions_tracker.prediction_markets import SOURCES as PREDICTION_SOURCES, latest_prediction_splits
 
 HORIZONS = (60, 30, 15)
 MIN_TRAIN = 12
@@ -55,13 +56,14 @@ def _observations(archives, now):
         instant = stamp.isoformat()
         normalized = [dict(r, captured_at=instant, source_updated_at=instant, last_captured_at=None,
                            last_source_updated_at=None, last_published_at=None) for r in rows]
-        reducer = latest_fliff_splits if source == "fliff" else latest_market_splits
+        reducer = (latest_fliff_splits if source == "fliff" else
+                   latest_prediction_splits if source in PREDICTION_SOURCES else latest_market_splits)
         quote = reducer(normalized).get((gid, market))
         if not quote:
             continue
         order = ("over", "under") if market == "total" else ("away", "home")
         keys = ("label", "line", "tickets_pct", "money_pct", "tickets_derived", "money_derived",
-                "picks_pct", "coins_pct", "pick_count")
+                "picks_pct", "coins_pct", "pick_count", "price_pct")
         quote["sides"] = [{k: s[k] for k in keys if k in s and s[k] is not None} for s in quote["sides"]]
         for role, side in zip(order, quote["sides"]):
             odds = next((r.get("odds") for r in reversed(rows) if r["side"] == role), None)
@@ -69,7 +71,7 @@ def _observations(archives, now):
                 side["odds"] = odds
         # Export only public market values and their attribution.
         series[key][stamp] = {k: quote[k] for k in ("sides", "source_label", "source_url", "provider",
-                                                    "sample_type", "time_basis") if k in quote}
+                                                    "sample_type", "time_basis", "volume_usd") if k in quote}
     return {key: (sorted(rows), rows) for key, rows in series.items()}
 
 
