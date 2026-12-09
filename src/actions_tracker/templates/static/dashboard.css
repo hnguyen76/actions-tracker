@@ -948,11 +948,6 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .second-half-strategy-result { padding: 7px 9px; }
 .second-half-strategy-result b { font-size: 14px; }
 .second-half-strategy-result small, .second-half-strategy-result span { font-size: 11px; }
-/* "?" in the header: opens the Hỏi Actions page (a claude.ai Artifact with the data packaged inside) */
-.ask-link { display: inline-flex; align-items: center; flex: none; text-decoration: none; color: var(--accent);
-  font-size: 20px; font-weight: 800; line-height: 1; border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
-.ask-link:hover { background: var(--accent-wash); }
-@media (max-width: 600px) { .ask-link { width: 40px; height: 40px; } }
 
 /* Pregame crowd comparison. Side colors stay consistent across every source and metric. */
 .signals .sig-crowd { display: block; min-width: 0; }

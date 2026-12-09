@@ -50,7 +50,6 @@
     "Không tải được dữ liệu.": ["Could not load data.", "无法加载数据。", "No se pudieron cargar los datos.", "डेटा लोड नहीं हो सका।", "데이터를 불러오지 못했습니다."],
     "Thử lại": ["Try again", "重试", "Reintentar", "फिर से कोशिश करें", "다시 시도"],
     "Mở graphic": ["Show graphics", "展开图表", "Mostrar gráficos", "ग्राफ़िक दिखाएँ", "그래픽 보기"],
-    "Hỏi dữ liệu": ["Ask the data", "询问数据", "Preguntar a los datos", "डेटा से पूछें", "데이터에 질문"],
     "Đá banh": ["Soccer", "足球", "Fútbol", "फ़ुटबॉल", "축구"],
     "Phân tích": ["Analysis", "分析", "Análisis", "विश्लेषण", "분석"],
     "Mục chính": ["Main sections", "主要栏目", "Secciones principales", "मुख्य भाग", "주요 메뉴"],

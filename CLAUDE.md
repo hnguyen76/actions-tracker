@@ -21,8 +21,7 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 
 - Kalshi / Polymarket (`prediction_markets.py`, public APIs, no key): the update run stores each tracked game's
   winner-market price (win chance) and total $ traded in `data/private/prediction_markets.sqlite3` (phone only);
-  shown as sources in the splits chart (ML) and as a ⚪ signal. `ask --espn` reads them too, so a cloud refresh has
-  them; the cloud environment allows `api.elections.kalshi.com` and `gamma-api.polymarket.com`.
+  shown as sources in the splits chart (ML) and as a ⚪ signal.
 - Game context signals from ESPN: QB DỰ BỊ (depth chart QB2 when QB1 is Out/Doubtful, or QB1 ≠ season passer),
   PHỤC THÙ (last meeting this season: NBA season series, NFL/NCAAF away team's schedule), ĐỘNG LỰC (NFL only, from
   playoff chances: one side alive 5–95%, the other out or clinched).
@@ -30,20 +29,6 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   Each game card opens with neutral "Tín hiệu" named by team (`signals.game_signals`: line moves, Kalshi/Polymarket,
   QB dự bị, phục thù, NFL động lực, rest gap); the summary row shows ⚡ and their count. The schedule collector
   reads game context, weather and rankings for both days (tomorrow at most every 4 h, `NEXT_DAY_REFRESH_H`).
-- Ask page ("?" in the header): https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE — a claude.ai Artifact with a
-  digest of the tables packaged inside (`ask.py`, `templates/ask.html`); it asks Claude with the viewer's own Claude
-  account (`sample` capability). No API key, no server, and no data in the link (only a plain `#name` survives).
-  It knows what was packaged when it was built. To refresh: `python -m actions_tracker ask --db data/actions.db
-  --out <scratchpad>/hoi-actions.html --espn [--pick <file>]`, then publish that file with the Artifact tool and
-  `url` (omit `capabilities`). `--espn` adds both teams' technique of tonight's games (ESPN game summary: record,
-  per-game numbers, last five, leaders, injuries). "Pick tối nay" reads the `tonight` section: expert board, signals,
-  line movement, DraftKings / Yahoo / Fliff splits, that technique and the owner's research notes. `--pick` packages
-  an answer written in the session (same `PICK | … ` shape as `PICK_TASK` in `ask.html`; `{as_of}` becomes the data
-  time): the page shows it at once, with no Claude call. Without one the page asks Claude by itself, once per data
-  refresh. A play that comes only from that reading is labelled THEO DÕI (tracked, no money); only the method's own
-  decisions carry a stake. The page's "↻ Cập nhật" button fires the owner's scheduled task "Hỏi Actions: cập nhật"
-  (`ask.REFRESH_TASK`, no schedule) through his "Claude Code Remote" connector (`mcp` capability); the cloud session
-  it starts follows `docs/ask-refresh.md` (rebuild, pick, publish).
 
 ## Hard rules
 - Never fetch actionnetwork.com from a cloud machine and never work around its bot block (no internal/app
