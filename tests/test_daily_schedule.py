@@ -191,8 +191,11 @@ def test_cold_slate_rotates_past_failed_sources_when_network_budget_runs_out(tmp
     assert len(attempted) == 21
 
 
-def test_dashboard_schedule_adds_the_next_days_cached_slate(tmp_path):
+def test_dashboard_schedule_adds_the_next_days_cached_slate(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "actions.db")
+    asked = {}
+    monkeypatch.setattr(daily_schedule.game_context, "store_context",
+                        lambda conn, league, games, now, get=None: asked.update(games))
     tomorrow = event("402", start="2026-12-10T00:30:00Z")
 
     def both(url, **kwargs):
@@ -208,3 +211,6 @@ def test_dashboard_schedule_adds_the_next_days_cached_slate(tmp_path):
     daily_schedule.collect_daily_schedule(conn, "nba", NOW, get=both)
     assert [g["et_date"] for g in daily_schedule.today_games(conn, NOW)] == ["2026-12-08"]
     assert [g["et_date"] for g in daily_schedule.schedule_games(conn, NOW)] == ["2026-12-08", "2026-12-09"]
+    # Both days get game context; tomorrow's is read less often.
+    assert sorted(g["refresh_h"] for g in asked.values()) == [daily_schedule.game_context.REFRESH_H,
+                                                             daily_schedule.NEXT_DAY_REFRESH_H]

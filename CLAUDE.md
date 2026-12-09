@@ -28,7 +28,8 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   playoff chances: one side alive 5–95%, the other out or clinched).
 - Schedule ("Lịch thi đấu" on the Decision card): today's ET slate plus the next day's (`daily_schedule.schedule_games`).
   Each game card opens with neutral "Tín hiệu" named by team (`signals.game_signals`: line moves, Kalshi/Polymarket,
-  QB dự bị, phục thù, NFL động lực, rest gap); the summary row shows ⚡ and their count.
+  QB dự bị, phục thù, NFL động lực, rest gap); the summary row shows ⚡ and their count. The schedule collector
+  reads game context, weather and rankings for both days (tomorrow at most every 4 h, `NEXT_DAY_REFRESH_H`).
 - Ask page ("?" in the header): https://claude.ai/artifact/3pMbgv9aTTrbptD5dDhwTE — a claude.ai Artifact with a
   digest of the tables packaged inside (`ask.py`, `templates/ask.html`); it asks Claude with the viewer's own Claude
   account (`sample` capability). No API key, no server, and no data in the link (only a plain `#name` survives).
