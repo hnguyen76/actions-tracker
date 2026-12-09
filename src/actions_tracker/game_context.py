@@ -344,7 +344,8 @@ def parse_technique(data: dict, match: str) -> list[dict]:
 
 
 def store_context(conn: sqlite3.Connection, league: str, games: dict, now: str, get=requests.get) -> int:
-    """games: {game_id: {"event_id", "start_time"}}; one ESPN summary request per game, at most hourly."""
+    """games: {game_id: {"event_id", "start_time", optional "refresh_h"}}; one ESPN summary request per game,
+    at most hourly (or every refresh_h hours)."""
     schema(conn)
     if league not in SUMMARY:
         return 0
@@ -358,7 +359,7 @@ def store_context(conn: sqlite3.Connection, league: str, games: dict, now: str, 
                 continue
             last, attempted = conn.execute("""SELECT (SELECT updated_at FROM game_context WHERE game_id=?),
                         (SELECT attempted_at FROM game_context_attempts WHERE event_id=?)""", (gid, str(g["event_id"]))).fetchone()
-            if last and pd.Timestamp(now) - pd.Timestamp(last) < pd.Timedelta(hours=REFRESH_H):
+            if last and pd.Timestamp(now) - pd.Timestamp(last) < pd.Timedelta(hours=g.get("refresh_h", REFRESH_H)):
                 continue
             claimed = conn.execute("""INSERT INTO game_context_attempts(event_id,attempted_at) VALUES (?,?)
                 ON CONFLICT(event_id) DO UPDATE SET attempted_at=excluded.attempted_at

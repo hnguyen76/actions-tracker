@@ -20,6 +20,8 @@ _EASTERN = ZoneInfo(TZ)
 _LEAGUES = ("nba", "ncaaf", "nfl")
 # Keep an ESPN-only fixture addressable by numeric clients, outside both providers' ID ranges.
 _SCHEDULE_BASE = 10_000_000_000
+# Tomorrow's game summaries change slowly: read them at most every few hours.
+NEXT_DAY_REFRESH_H = 4.0
 # Exact alternate full names used by Action and ESPN on the college board.
 _COLLEGE_NAMES = {
     "sam houston state bearkats": "sam houston bearkats",
@@ -293,16 +295,19 @@ def collect_daily_schedule(conn, league, now, get=requests.get):
                          [(g["id"], g["espn_event_id"]) for g in verified if g["id"] != g["schedule_id"]])
         weather.store_venues(conn, {g["id"]: g["venue"] for g in verified}, now)
         game_context.store_open(conn, {g["id"]: g.get("opening_lines") or [] for g in verified}, now)
+    # Today's and tomorrow's games are both on the dashboard's schedule; tomorrow's refresh less often.
     pregame = [g for g in verified if g["status"] == "scheduled" and _instant(g["start_time"]) > _instant(now)
-               and g["et_date"] == str(day)]
+               and g["et_date"] in (str(day), str(day + timedelta(days=1)))]
     if pregame:
         contexts = {g["id"]: {"event_id": g["espn_event_id"], "start_time": g["start_time"],
-                              "match": f'{g["away_abbr"]} @ {g["home_abbr"]}'} for g in pregame}
+                              "match": f'{g["away_abbr"]} @ {g["home_abbr"]}',
+                              "refresh_h": game_context.REFRESH_H if g["et_date"] == str(day) else NEXT_DAY_REFRESH_H}
+                    for g in pregame}
         game_context.store_context(conn, league, contexts, now, get=get)
         if league in ("nfl", "ncaaf"):
             weather.store_weather(conn, {g["id"]: {"venue": g["venue"], "start_time": g["start_time"]}
                                          for g in pregame}, now, get=get)
-    if any(g["et_date"] == str(day) for g in verified):
+    if any(g["et_date"] in (str(day), str(day + timedelta(days=1))) for g in verified):
         player_rankings.collect_player_rankings(conn, league, now, get=get)
         player_rankings.capture_game_rankings(conn, pregame, player_rankings.observation_time(now, get))
     return counts
