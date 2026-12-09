@@ -346,16 +346,3 @@ def test_alert_big_totals_lists_only_totals_with_five_experts(capsys):
     assert len(lines) == 1 and "A@B (over 4 / under 1)" in lines[0]
     assert "TOTAL >= 5" in capsys.readouterr().out
 
-
-def test_ask_with_espn_reads_markets_first_and_builds_after_them(tmp_path, monkeypatch):
-    from actions_tracker import ask, cli
-    clock = iter(["2026-12-08T23:00:00Z", "2026-12-08T23:00:05Z"])
-    seen = {}
-    monkeypatch.setattr(cli, "utc_now", lambda: next(clock))
-    monkeypatch.setattr(cli, "collect_prediction_markets", lambda conn, data_dir, now: seen.update(collect=now) or 2)
-    monkeypatch.setattr(cli, "build_tables", lambda conn, now, history: seen.update(tables=now) or {})
-    monkeypatch.setattr(ask, "build", lambda tables, now, out, get=None, pick=None: seen.update(page=now) or {
-        "path": out, "bytes": 0, "as_of": now, "teams": 0, "pick": False, "tonight": ""})
-    assert cli.main(["ask", "--db", str(tmp_path / "a.db"), "--out", str(tmp_path / "p.html"), "--espn"]) == 0
-    # Prices captured during the run are newer than the first clock reading, so the build uses the later one.
-    assert seen == {"collect": "2026-12-08T23:00:00Z", "tables": "2026-12-08T23:00:05Z", "page": "2026-12-08T23:00:05Z"}

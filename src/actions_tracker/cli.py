@@ -665,13 +665,6 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("build", help="rebuild the dashboard from the current database without network access")
     b.add_argument("--db", default="data/actions.db")
     b.add_argument("--site", default="site")
-    q = sub.add_parser("ask", help="build the Hỏi Actions page (data packaged inside) to publish as a claude.ai Artifact")
-    q.add_argument("--db", default="data/actions.db")
-    q.add_argument("--out", default="ask/hoi-actions.html")
-    q.add_argument("--espn", action="store_true",
-                   help="also read both teams' technique of tonight's games from ESPN and the Kalshi/Polymarket prices")
-    q.add_argument("--pick", help="a text file with a ready 'Pick tối nay' answer to package in the page")
-    q.add_argument("--tonight", action="store_true", help="print tonight's research (for writing that answer)")
     n = sub.add_parser("news", help="refresh news and expert winners for upcoming/live games, then rebuild")
     n.add_argument("--db", default="data/actions.db")
     n.add_argument("--site", default="site")
@@ -731,27 +724,6 @@ def main(argv: list[str] | None = None) -> int:
         return max(codes, default=0)
     if args.cmd == "build":
         return rebuild_site(Path(args.db), Path(args.site), utc_now())
-    if args.cmd == "ask":
-        from actions_tracker import ask as ask_page
-        conn = db.connect(Path(args.db))
-        try:
-            now = utc_now()
-            pick = Path(args.pick).read_text("utf-8") if args.pick else None
-            if args.espn:
-                # A cloud refresh has no phone store: read Kalshi/Polymarket now (kept in data/private, never committed).
-                added = collect_prediction_markets(conn, Path(args.db).parent, now)
-                print(f"[Kalshi/Polymarket] Đã lưu {added} thay đổi giá và tiền giao dịch.")
-                now = utc_now()                                  # the prices just read belong to this build
-            made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out),
-                                  get=requests.get if args.espn else None, pick=pick)
-        finally:
-            conn.close()
-        print(f"Da build trang Hoi Actions: {made['path']} ({made['bytes'] // 1024} KB du lieu, den {made['as_of']}; "
-              f"technique {made['teams']} doi; pick dong goi: {'co' if made['pick'] else 'khong'}). "
-              f"Publish len {ask_page.ASK_URL}")
-        if args.tonight:
-            print(made["tonight"])
-        return 0
     if args.cmd == "live":
         from actions_tracker.alerts import load_telegram
         return live_scores(Path(args.db), Path(args.site), [x.strip() for x in args.leagues.split(",") if x.strip()],
