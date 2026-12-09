@@ -107,11 +107,13 @@
     return details;
   }
 
-  function metricRow(metric, sides, opts, bars, id) {
+  function metricRow(metric, sides, opts, bars, id, trend) {
     const values = sides.map(side => side?.[metric]);
     const row = node("div", "crowd-metric-row");
     row.setAttribute("data-metric", metric);
-    row.append(node("span", "crowd-metric-label", opts.tr(METRICS[metric])));
+    const label = node("span", "crowd-metric-label", opts.tr(METRICS[metric]));
+    if (trend) label.append(" ", trend);
+    row.append(label);
     const bar = node("div", "crowd-bar");
     const track = node("div", values.every(valid) ? "crowd-bar-track" : "crowd-bar-track crowd-partial");
     track.setAttribute("aria-hidden", "true");
@@ -149,6 +151,52 @@
     }
     group.append(sourceHeader(source, market, opts));
     for (const metric of source.metrics) group.append(metricRow(metric, source.sides, opts, bars, source.id));
+    return group;
+  }
+
+  // Side A's share in one sportsbook reading, or null.
+  function shareA(sides, metric) {
+    const [left, right] = sides.map(side => side?.[metric]);
+    return valid(left) ? left : valid(right) ? 100 - right : null;
+  }
+
+  // One row on top: the average of every sportsbook's tickets and money, with the move since the first reading.
+  function summaryGroup(sources, baseline, labels, opts, bars) {
+    const books = sources.filter(source => source.family === "book" && source.metrics.length);
+    const rows = [];
+    for (const metric of FIELDS.book) {
+      const now = [], moves = [];
+      for (const source of books) {
+        const value = shareA(source.sides, metric);
+        if (value == null) continue;
+        now.push(value);
+        const first = baseline.sides.get(source.id);
+        const before = first ? shareA(first, metric) : null;
+        if (before != null) moves.push(value - before);
+      }
+      if (now.length < 2) continue;
+      const share = Math.round(now.reduce((sum, value) => sum + value, 0) / now.length);
+      const move = moves.length ? moves.reduce((sum, value) => sum + value, 0) / moves.length : null;
+      rows.push({ metric, share, move, count: now.length });
+    }
+    if (!rows.length) return null;
+    const group = node("section", "crowd-source-group crowd-summary");
+    group.setAttribute("data-source", "all");
+    const head = node("div", "crowd-source-details crowd-summary-head");
+    head.append(node("span", "crowd-source-name", "Σ " + opts.tr("Tất cả nguồn")),
+      node("small", "crowd-line", opts.tr("{n} nguồn", { n: Math.max(...rows.map(row => row.count)) })));
+    group.append(head);
+    for (const { metric, share, move } of rows) {
+      const sides = [{ [metric]: share }, { [metric]: 100 - share }];
+      const step = move == null ? null : Math.round(move);
+      const trend = step == null ? node("b", "crowd-trend", "")
+        : step === 0 ? node("b", "crowd-trend crowd-trend-flat", "=")
+        : node("b", "crowd-trend " + (step > 0 ? "crowd-side-a" : "crowd-side-b"),
+          opts.tr(labels[step > 0 ? 0 : 1]) + " ▲" + Math.abs(step));
+      trend.setAttribute("data-move", step == null ? "" : String(step));
+      if (step != null && baseline.time) trend.title = opts.tr("Thay đổi từ {time}", { time: opts.splitTime(baseline.time) });
+      group.append(metricRow(metric, sides, opts, bars, "all", step == null ? null : trend));
+    }
     return group;
   }
 
@@ -259,6 +307,15 @@
       const history = market.timeline?.history;
       const at = opts.selection.hour;
       let shown = market;
+      // The first reading of each source, the start of the trend on the summary row.
+      const firstSplits = {};
+      let firstTime = null;
+      for (const [id, series] of Object.entries(history || {})) {
+        const point = series[0];
+        if (!point || (at && point[0] > at)) continue;
+        firstSplits[id] = point[1];
+        if (!firstTime || point[0] < firstTime) firstTime = point[0];
+      }
       if (at && history && Object.values(history).some(series => series.some(([time]) => time === at))) {
         const splits = {};
         for (const [id, series] of Object.entries(history)) {
@@ -268,11 +325,13 @@
         shown = { ...market, splits };
       }
       const parsed = orderedSources(shown, opts);
-      if (parsed.sources.length) available.set(market.market, { market: shown, ...parsed });
+      const first = orderedSources({ ...market, splits: firstSplits }, opts);
+      const baseline = { time: firstTime, sides: new Map(first.sources.filter(source => source.quote).map(source => [source.id, source.sides])) };
+      if (parsed.sources.length) available.set(market.market, { market: shown, baseline, ...parsed });
     }
     if (!available.size) return null;
     const selection = opts.selection;
-    const { market, labels, sources } = available.get(selection.market) || available.get("spread") || available.values().next().value;
+    const { market, labels, sources, baseline } = available.get(selection.market) || available.get("spread") || available.values().next().value;
     selection.market = market.market;
     const switches = node("div", "crowd-market-switch");
     switches.setAttribute("role", "group");
@@ -303,6 +362,8 @@
       figure.append(caption);
     }
     const rows = node("div", "crowd-chart-rows"), bars = new Map();
+    const summary = labels.length === 2 ? summaryGroup(sources, baseline, labels, opts, bars) : null;
+    if (summary) rows.append(summary);
     for (const source of sources) rows.append(sourceGroup(source, market, opts, bars));
     figure.append(rows);
     return { market, switches, figure, bars };

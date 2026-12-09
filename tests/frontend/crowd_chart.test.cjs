@@ -117,7 +117,7 @@ function withHistory() {
 }
 
 function allSources(b) {
-  assert.deepEqual(b.groups().map(g=>g.dataset.source),catalog.map(s=>s.id));
+  assert.deepEqual(b.groups().map(g=>g.dataset.source).filter(id=>id!=='all'),catalog.map(s=>s.id));
   for (const source of catalog) assert.equal(byClass(b.source(source.id),'crowd-source-name')[0].textContent,source.label);
   assert.equal(walk(b.host).some(e=>e.tagName==='TABLE'),false,'the panel must display graphs, not a duplicate table');
   assert.equal(b.buttons().some(e=>e.dataset.metric),false,'source families must never require switching metric tabs');
@@ -249,4 +249,54 @@ test('bars slide from the width they show now to the share of the new hour', () 
   Element.measured = null;
   assert.equal(start, '15%', 'the new bar is first drawn where the old one was');
   assert.equal(bar().style.width, '40%');
+});
+
+const trend = (b, key) => byClass(b.row('all', key), 'crowd-trend')[0];
+
+test('an all-sources row comes first with the average sportsbook tickets and money', () => {
+  const b=board();
+  assert.equal(b.groups()[0].dataset.source,'all');
+  assert.match(b.source('all').textContent,/Tất cả nguồn/);
+  assert.match(b.source('all').textContent,/3 nguồn/);
+  // DraftKings, Yahoo and Circa only: Fliff Coins and Covers picks are not sportsbook tickets or money.
+  assert.deepEqual(b.values('all','tickets_pct'),['52%','48%']);
+  assert.deepEqual(b.values('all','money_pct'),['52%','48%']);
+  assert.equal(trend(b,'tickets_pct'),undefined,'no trend without a first reading');
+  b.button('total').click();
+  assert.deepEqual(b.values('all','tickets_pct'),['60%','40%']);
+  assert.deepEqual(b.values('all','money_pct'),['74%','26%']);
+  assert.match(b.source('all').textContent,/6 nguồn/);
+  b.button('ml').click();
+  assert.equal(b.source('all'),undefined,'one sportsbook is not a summary');
+});
+
+test('the all-sources row shows which side tickets and money moved to since the first reading', () => {
+  const input=withHistory();
+  input[0].timeline.history.yahoo=[[hours[0], quote([side('DAL',6,70,70),side('SEA',-6,30,30)])]];
+  const b=board(input);
+  // DraftKings DAL 30 -> 47 and Yahoo 70 -> 64.2: on average DAL +5.6 tickets; money 20 -> 40 and 70 -> 59.41: +4.7.
+  assert.equal(trend(b,'tickets_pct').textContent,'DAL ▲6');
+  assert.equal(trend(b,'tickets_pct').className,'crowd-trend crowd-side-a');
+  assert.equal(trend(b,'money_pct').textContent,'DAL ▲5');
+  assert.equal(trend(b,'money_pct').title,'Thay đổi từ '+hours[0]);
+  input[0].timeline.history.yahoo=[[hours[0], quote([side('DAL',6,80,80),side('SEA',-6,20,20)])]];
+  b.render(input);
+  // DraftKings +17 and Yahoo -15.8: +0.6 rounds to 1; money +20 and -20.59 rounds to 0.
+  assert.equal(trend(b,'tickets_pct').textContent,'DAL ▲1');
+  assert.equal(trend(b,'money_pct').textContent,'=');
+  input[0].timeline.history.yahoo=[[hours[0], quote([side('DAL',6,90,90),side('SEA',-6,10,10)])]];
+  b.render(input);
+  assert.equal(trend(b,'tickets_pct').textContent,'SEA ▲4');
+  assert.equal(trend(b,'tickets_pct').className,'crowd-trend crowd-side-b');
+});
+
+test('the all-sources row follows the history slider', () => {
+  const input=withHistory();
+  input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',6,60-5*i,60),side('SEA',-6,40+5*i,40)])]);
+  const b=board(input);
+  const r=b.range();
+  r.value='1'; r.events.input();
+  // At 21:00: DraftKings 40 and Yahoo 55 tickets (47.5 -> 48); moved from 30 and 60: +2.5 rounds to 3.
+  assert.deepEqual(b.values('all','tickets_pct'),['48%','52%']);
+  assert.equal(trend(b,'tickets_pct').textContent,'DAL ▲3');
 });
