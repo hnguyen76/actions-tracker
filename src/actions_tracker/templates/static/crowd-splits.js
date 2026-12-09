@@ -8,7 +8,7 @@
     exchange: ["price_pct"] };
   const EXCHANGES = new Set(["kalshi", "polymarket"]);
   const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact",
-    maximumFractionDigits: 2 });
+    maximumSignificantDigits: 3 });
   const eastern = new Intl.DateTimeFormat("en-GB", {
     timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",

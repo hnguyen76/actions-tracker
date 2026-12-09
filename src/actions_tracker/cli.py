@@ -668,7 +668,8 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("ask", help="build the Hỏi Actions page (data packaged inside) to publish as a claude.ai Artifact")
     q.add_argument("--db", default="data/actions.db")
     q.add_argument("--out", default="ask/hoi-actions.html")
-    q.add_argument("--espn", action="store_true", help="also read both teams' technique of tonight's games from ESPN")
+    q.add_argument("--espn", action="store_true",
+                   help="also read both teams' technique of tonight's games from ESPN and the Kalshi/Polymarket prices")
     q.add_argument("--pick", help="a text file with a ready 'Pick tối nay' answer to package in the page")
     q.add_argument("--tonight", action="store_true", help="print tonight's research (for writing that answer)")
     n = sub.add_parser("news", help="refresh news and expert winners for upcoming/live games, then rebuild")
@@ -736,6 +737,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             now = utc_now()
             pick = Path(args.pick).read_text("utf-8") if args.pick else None
+            if args.espn:
+                # A cloud refresh has no phone store: read Kalshi/Polymarket now (kept in data/private, never committed).
+                added = collect_prediction_markets(conn, Path(args.db).parent, now)
+                print(f"[Kalshi/Polymarket] Đã lưu {added} thay đổi giá và tiền giao dịch.")
             made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out),
                                   get=requests.get if args.espn else None, pick=pick)
         finally:
