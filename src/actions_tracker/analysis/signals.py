@@ -725,3 +725,60 @@ def expert_sides(picks: pd.DataFrame, forms: pd.DataFrame) -> pd.DataFrame:
     if "expert_name" not in p:
         p["expert_name"] = ""
     return p.rename(columns={"pick_side": "side"})[cols]
+
+
+def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], prediction: dict) -> list[dict]:
+    """Neutral signals for one scheduled game, named by team, for the schedule card (no bet side needed):
+    line moves, Kalshi / Polymarket, backup QB, last meeting, NFL playoff stakes and a rest gap."""
+    abbr = {side: str(game.get(f"{side}_abbr") or side.upper()) for side in ("away", "home")}
+    out = []
+    for market in ("spread", "total"):
+        line = next((row for row in prices.get(market) or [] if row.get("side") in ("away", "over")), None)
+        opened, now = (line or {}).get("open_line"), (line or {}).get("line")
+        if opened is None or now is None or pd.isna(opened) or pd.isna(now) or abs(now - opened) < .5:
+            continue
+        team = abbr["away"] if market == "spread" else ""
+        show = _fmt if market == "spread" else _num
+        text = f"{market.title()}: {team + ' ' if team else ''}{show(opened)} → {show(now)}"
+        out.append(_signal("⚪", text, "game_line_move", market=market.title(), team=team,
+                           opened=show(opened), now=show(now)))
+    for source, quote in sorted((prediction or {}).items()):
+        item = _prediction_signal(source, quote)
+        if item:
+            out.append(item)
+    for side in ("away", "home"):
+        backup = context.get(f"{side}_qb_backup")
+        if isinstance(backup, str) and backup:
+            out.append(_signal("⚪", f"QB DỰ BỊ · {abbr[side]}: {backup}", "backup_qb", label=abbr[side],
+                               **_backup_args(backup)))
+    try:
+        meeting = json.loads(context.get("last_meeting") or "null") if isinstance(context.get("last_meeting"), str) \
+            else context.get("last_meeting")
+        high, low = (int(n) for n in str(meeting["score"]).split("-"))
+        loser = abbr[_OTHER[meeting["winner"]]]
+        day = pd.Timestamp(meeting["date"]).strftime("%d/%m")
+        out.append(_signal("⚪", f"PHỤC THÙ · {loser} thua {low}-{high} ngày {day}", "game_revenge",
+                           team=loser, score=f"{low}-{high}", date=day))
+    except (TypeError, ValueError, KeyError, AttributeError):
+        pass
+    if game.get("league") == "nfl":
+        chance = {r.get("side"): pd.to_numeric(r.get("playoff_prob"), errors="coerce") for r in playoff or []}
+        states = {side: _chance_state(chance.get(side)) for side in ("away", "home")}
+        for side in ("away", "home"):
+            other = _OTHER[side]
+            if states[side] == "alive" and states[other] in ("out", "clinched"):
+                kind = "game_motivation_" + states[other]
+                rest = "hết cơ hội" if states[other] == "out" else "đã chắc suất"
+                pct = f"{chance[side] * 100:.0f}%"
+                out.append(_signal("⚪", f"ĐỘNG LỰC · {abbr[side]} còn đua playoff ({pct}), {abbr[other]} {rest}",
+                                   kind, team=abbr[side], chance=pct, other=abbr[other]))
+    rest = {side: pd.to_numeric(context.get(f"{side}_rest_days"), errors="coerce") for side in ("away", "home")}
+    if all(pd.notna(v) for v in rest.values()) and abs(rest["away"] - rest["home"]) >= 3:
+        days = {side: f"{rest[side]:.0f}" for side in rest}
+        out.append(_signal("⚪", f"Nghỉ: {abbr['away']} {days['away']} · {abbr['home']} {days['home']} ngày",
+                           "game_rest", away=abbr["away"], away_days=days["away"], home=abbr["home"],
+                           home_days=days["home"]))
+    keep = {"backup_qb", "game_revenge", "game_motivation_out", "game_motivation_clinched"}
+    return [{"tone": tone, "text": text, "signal_kind": kind, "highlight": kind in keep,
+             "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}
+            for tone, text, kind, args in out]

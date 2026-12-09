@@ -231,6 +231,18 @@ def today_games(conn, now, league=None):
     return games
 
 
+def schedule_games(conn, now, days=2):
+    """The dashboard's schedule: today's ET slate and the next day's (both cached by the collector)."""
+    current = _instant(now)
+    games = today_games(conn, now)
+    seen = {g["game_id"] for g in games}
+    for ahead in range(1, days):
+        day = (current.astimezone(_EASTERN) + timedelta(days=ahead)).date()
+        games += [g for g in _games_on(conn, day, None) if g["game_id"] not in seen]
+        seen |= {g["game_id"] for g in games}
+    return games
+
+
 def today_schedule_table(conn, now):
     """Dashboard export for the ET date of 'now', also safe against pre-migration databases."""
     return pd.DataFrame(today_games(conn, now), columns=_COLUMNS)
