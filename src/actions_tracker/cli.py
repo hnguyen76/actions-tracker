@@ -741,6 +741,7 @@ def main(argv: list[str] | None = None) -> int:
                 # A cloud refresh has no phone store: read Kalshi/Polymarket now (kept in data/private, never committed).
                 added = collect_prediction_markets(conn, Path(args.db).parent, now)
                 print(f"[Kalshi/Polymarket] Đã lưu {added} thay đổi giá và tiền giao dịch.")
+                now = utc_now()                                  # the prices just read belong to this build
             made = ask_page.build(build_tables(conn, now, Path(args.db).parent / "history"), now, Path(args.out),
                                   get=requests.get if args.espn else None, pick=pick)
         finally:
