@@ -1015,6 +1015,10 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-bar-a { background: var(--crowd-a); }
 .crowd-bar-b { margin-inline-start: auto; background: var(--crowd-b); }
 .crowd-midline { position: absolute; inset: 0 auto 0 50%; width: 0; border-inline-start: 2px dashed var(--surface); }
+.crowd-summary { border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+.crowd-summary-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 7px; }
+.crowd-trend { font-weight: 700; white-space: nowrap; }
+.crowd-trend-flat { color: var(--ink-2); }
 .crowd-pending { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; padding-block: 6px; }
 .crowd-pending .crowd-source-name { color: var(--ink-2); font-weight: 550; }
 @media (max-width: 600px) { .crowd-side-key { top: env(safe-area-inset-top, 0); } }
