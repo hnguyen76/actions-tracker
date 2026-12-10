@@ -95,6 +95,7 @@ def test_headlines_show_real_quotes_not_html_entities(tmp_path):
     assert sent == ["Hayden Winks' Blueprint & more"]
     assert list(load_sports_news(conn).headline_en) == ["Hayden Winks' Blueprint & more"]
     # rows cached before the fix are cleaned when the page is built
-    conn.execute("UPDATE sports_news SET headline_en='Morocco&#39;s expense', headline_vi='Ma-rốc&#39;s'")
+    conn.execute("UPDATE sports_news SET headline_en='Morocco&#39;s expense', headline_vi='Ma-rốc&#39;s', section='sports'")
     rows = load_sports_news(conn)
     assert list(rows.headline_en) == ["Morocco's expense"] and list(rows.headline_vi) == ["Ma-rốc's"]
+    assert list(rows.section) == ["Sports"]
