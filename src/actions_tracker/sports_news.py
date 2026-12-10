@@ -1,5 +1,6 @@
 """Cached Vietnamese sports headlines from ESPN breaking news and Yahoo Sports RSS."""
 
+from html import unescape
 from urllib.parse import urlparse
 from xml.etree import ElementTree
 
@@ -12,6 +13,18 @@ YAHOO_URL = "https://sports.yahoo.com/rss/"
 TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
 COLS = ["id", "source", "is_breaking", "headline_vi", "headline_en", "section", "url", "published_at", "fetched_at"]
 MAX_ESPN = 10
+
+
+def _text(value):
+    """Headlines arrive HTML-escaped (Yahoo RSS even twice, e.g. "&amp;#39;"); keep plain text."""
+    text = str(value or "")
+    for _ in range(3):
+        plain = unescape(text)
+        if plain == text:
+            break
+        text = plain
+    return text.strip()
+
 MAX_YAHOO = 10
 YAHOO_FRESH_HOURS = 18
 
@@ -52,7 +65,7 @@ def _espn_articles(payload):
         row = {
             "id": str(record.get("id") or record.get("nowId") or web.get("href") or "").strip(),
             "source": "ESPN", "is_breaking": 1,
-            "headline_en": str(record.get("headline") or record.get("title") or "").strip()[:300],
+            "headline_en": _text(record.get("headline") or record.get("title"))[:300],
             "section": str(record.get("section") or record.get("root") or "ESPN").strip()[:40],
             "url": web.get("href") or record.get("link") or "",
             "published_at": _iso(record.get("published") or record.get("originallyPosted")),
@@ -74,7 +87,7 @@ def _yahoo_articles(xml, now):
         if pd.isna(published) or published < cutoff:
             continue
         row = {"id": value("guid") or value("link"), "source": "Yahoo Sports", "is_breaking": 0,
-               "headline_en": value("title")[:300], "section": value("category")[:40] or "Sports",
+               "headline_en": _text(value("title"))[:300], "section": value("category")[:40] or "Sports",
                "url": value("link"), "published_at": _iso(published)}
         if row["id"] and row["headline_en"] and _allowed(row["url"], row["source"]):
             rows.append(row)
@@ -160,4 +173,6 @@ def load_sports_news(conn):
     rows = [dict(row) for row in conn.execute(
         "SELECT id,source,is_breaking,headline_vi,headline_en,section,url,published_at,fetched_at "
         "FROM sports_news WHERE active=1 ORDER BY is_breaking DESC,published_at DESC")]
+    for row in rows:
+        row["headline_en"], row["headline_vi"] = _text(row["headline_en"]), _text(row["headline_vi"])
     return pd.DataFrame(rows, columns=COLS)
