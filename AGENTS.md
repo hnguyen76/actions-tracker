@@ -35,8 +35,9 @@ keeping established betting terms in English (spread, total, moneyline, favorite
 - WagerHub is read-only and runs on the owner's S21: detailed rows stay under ignored `data/private/`. Never
   request or commit its credentials, publish account history, or call wager confirmation/placement/cashier endpoints.
 - Do not commit generated output from `site/` or `reports/`.
-- Do not fetch Action Network from a cloud machine or attempt to bypass its bot protection. Picks are
-  collected only by the home-network device. ESPN and Open-Meteo access is allowed when the task needs it.
+- Cloud machines may read any public site the task needs, Action Network included (owner's OK, 2026-12-10);
+  the home-network device stays the collector. If a site refuses automated requests, stop: never bypass its
+  bot protection (proxies, other clouds, scraping services, private/app APIs).
 
 ## Betting behavior
 
