@@ -211,23 +211,27 @@
   }
 
   function historyControls(host, markets, market, opts, redraw) {
-    if (!market.timeline) return null;
-    const { history = {}, forecasts = {} } = market.timeline;
+    if (!market.timeline && !opts.historyStatus) return null;
+    const { history = {}, forecasts = {} } = market.timeline || {};
     const times = [...new Set(Object.values(history).flatMap(series => series.map(point => point[0])))].sort();
     const selected = times.indexOf(opts.selection.hour);
     const wrap = node("div", "crowd-timeline");
+    const caption = node("label", "crowd-timeline-label");
+    const title = hour => opts.tr("Lịch sử split theo giờ") + " · " + (hour ? opts.splitTime(hour) : opts.tr("Mới nhất"));
+    const status = opts.historyStatus === "loading" ? "Đang tải dữ liệu…"
+      : opts.historyStatus === "error" ? "Không tải được dữ liệu." : "Chưa có dữ liệu";
+    const words = node("span", "", times.length ? title(times[selected])
+      : opts.tr("Lịch sử split theo giờ") + " · " + opts.tr(status));
+    const range = node("input");
+    range.type = "range";
+    range.min = "0";
+    range.max = String(Math.max(1, times.length));
+    range.step = "1";
+    range.value = String(selected < 0 ? Math.max(1, times.length) : selected);
+    range.disabled = !times.length;
+    range.setAttribute("aria-label", opts.tr("Lịch sử split theo giờ"));
+    range.setAttribute("aria-valuetext", words.textContent);
     if (times.length) {
-      const caption = node("label", "crowd-timeline-label");
-      const title = hour => opts.tr("Lịch sử split theo giờ") + " · " + (hour ? opts.splitTime(hour) : opts.tr("Mới nhất"));
-      const words = node("span", "", title(times[selected]));
-      const range = node("input");
-      range.type = "range";
-      range.min = "0";
-      range.max = String(times.length);
-      range.step = "1";
-      range.value = String(selected < 0 ? times.length : selected);
-      range.setAttribute("aria-label", opts.tr("Lịch sử split theo giờ"));
-      range.setAttribute("aria-valuetext", words.textContent);
       const nearest = () => Math.round(Number(range.value));
       // A held thumb follows the finger between hours; the chart shows the nearest hour while it moves.
       range.addEventListener("pointerdown", () => { range.step = "any"; });
@@ -245,9 +249,16 @@
         range.value = String(nearest());
       };
       for (const name of ["change", "pointerup", "pointercancel"]) range.addEventListener(name, rest);
-      caption.append(words, range);
-      wrap.append(caption);
     }
+    caption.append(words, range);
+    wrap.append(caption);
+    if (opts.historyStatus === "error" && opts.retryHistory) {
+      const retry = node("button", "crowd-tab", opts.tr("Thử lại"));
+      retry.type = "button";
+      retry.addEventListener("click", opts.retryHistory);
+      wrap.append(retry);
+    }
+    if (!market.timeline) return wrap;
     const details = node("details", "crowd-forecast");
     details.open = Boolean(opts.selection.forecastOpen);
     details.addEventListener("toggle", () => { opts.selection.forecastOpen = details.open; });
@@ -337,7 +348,7 @@
       const parsed = orderedSources(shown, opts);
       const first = orderedSources({ ...market, splits: firstSplits }, opts);
       const baseline = { time: firstTime, sides: new Map(first.sources.filter(source => source.quote).map(source => [source.id, source.sides])) };
-      if (parsed.sources.length) available.set(market.market, { market: shown, baseline, ...parsed });
+      if (parsed.sources.length || market.timeline || opts.historyStatus) available.set(market.market, { market: shown, baseline, ...parsed });
     }
     if (!available.size) return null;
     const selection = opts.selection;
