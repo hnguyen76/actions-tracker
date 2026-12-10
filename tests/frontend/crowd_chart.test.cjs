@@ -105,7 +105,7 @@ function board(initial = example()) {
   const values = (id,key) => byClass(row(id,key), 'crowd-bar-value').map(el=>el.textContent);
   const range = () => walk(host).find(e=>e.tagName==='INPUT');
   const hour = () => byClass(host, 'crowd-timeline-label')[0].textContent;
-  return {host, render, buttons, button, groups, source, metrics, row, values, range, hour};
+  return {host, options, render, buttons, button, groups, source, metrics, row, values, range, hour};
 }
 
 const hours = ['2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', '2026-12-07T22:00:00Z'];
@@ -317,4 +317,21 @@ test('Kalshi and Polymarket show each team\'s price and the dollars traded, outs
   // DraftKings 30 and Yahoo 18 tickets for Dallas; the market prices are not tickets or money.
   assert.deepEqual(b.values('all','tickets_pct'),['29%','71%']);
   assert.match(b.source('all').textContent,/2 nguồn/);
+});
+
+test('fixture history keeps its slider visible while loading, missing or retrying', () => {
+  const {host, options, render} = board();
+  const label = () => byClass(host, 'crowd-timeline-label')[0];
+  let attempts = 0;
+  options.retryHistory = () => { attempts++; };
+  for (const [state, message] of [['loading', 'Đang tải dữ liệu…'], ['empty', 'Chưa có dữ liệu'],
+    ['error', 'Không tải được dữ liệu.']]) {
+    options.historyStatus = state;
+    render(example());
+    assert.match(label().textContent, new RegExp(message));
+    assert.equal(walk(label()).find(element => element.tagName === 'INPUT').disabled, true);
+    assert.ok(byClass(host, 'crowd-bar').length > 0);
+  }
+  byClass(host, 'crowd-timeline').flatMap(walk).find(element => element.tagName === 'BUTTON').click();
+  assert.equal(attempts, 1);
 });

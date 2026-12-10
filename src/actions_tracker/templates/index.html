@@ -2296,17 +2296,31 @@ const DATA = /*__DATA__*/null;
         if (details.open && details.isConnected) {
           const options = { tr, splitPct, splitTime, splitObservedAt, numberFormat, sourceNames: splitSources,
             sourceCatalog: sourceCatalogByLeague[markets[0]?.league] || [], selection };
-          chart.render(panel, markets, options);
-          drawn = true;
-          const file = key.startsWith("fixture:") && D.table_files?.Split_Timeline?.[markets[0]?.game_id];
+          const fixture = key.startsWith("fixture:");
+          const file = fixture && D.table_files?.Split_Timeline?.[markets[0]?.game_id];
+          if (fixture) options.historyStatus = "empty";
           if (file) {
-            loadSplitTimeline(file).then(timeline => {
-              if (!details.isConnected) return;
-              chart.render(panel, markets.map(market => ({
-                ...market, timeline: timeline?.[market.market] || {},
-              })), options);
-            }).catch(() => {});
+            options.retryHistory = async () => {
+              options.historyStatus = "loading";
+              chart.render(panel, markets, options);
+              try {
+                const timeline = await loadSplitTimeline(file);
+                if (!details.isConnected) return;
+                options.historyStatus = "ready";
+                chart.render(panel, markets.map(market => ({
+                  ...market, timeline: timeline?.[market.market] || {},
+                })), options);
+              } catch {
+                if (!details.isConnected) return;
+                options.historyStatus = "error";
+                chart.render(panel, markets, options);
+              }
+            };
+            void options.retryHistory();
+          } else {
+            chart.render(panel, markets, options);
           }
+          drawn = true;
         }
       } catch {
         const retry = el("button", { class: "crowd-tab", type: "button", text: "Thử lại" });
