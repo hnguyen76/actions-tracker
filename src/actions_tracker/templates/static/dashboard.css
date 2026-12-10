@@ -663,8 +663,10 @@ tbody tr { transition: background-color .14s ease; }
 footer { padding-bottom: 52px; }
 
 /* standings + playoff picture */
-.playoff-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.playoff-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .playoff-head h2 { margin-bottom: 0; }
+/* Let conference columns shrink around their own scrollable table. */
+.playoff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .playoff-grid .decide-sub { margin: 4px 0 9px; color: var(--muted); }
 .playoff-team { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 .playoff-team img { width: 28px; height: 28px; object-fit: contain; flex: none; }
@@ -685,7 +687,7 @@ tr.playoff-bubble > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
 .model-grid span { margin-top: 5px; color: var(--ink-2); font-size: 14px; }
 .prediction-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .prediction-summary > span { padding: 8px 11px; border-radius: 12px; background: var(--surface-2); color: var(--ink-2); }
-.bracket-scroll { overflow-x: auto; padding-bottom: 5px; }
+.bracket-scroll { max-width: 100%; overflow-x: auto; padding-bottom: 5px; }
 .bracket-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 14px; min-width: 980px; align-items: start; }
 .nfl-bracket { min-width: 1160px; }
 .bracket-round { display: grid; gap: 11px; }
@@ -786,6 +788,10 @@ tr.playoff-bubble > td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
   .playoff-head { align-items: flex-start; }
   .playoff-conf-label select { min-width: 150px; max-width: 48vw; }
   .playoff-chance { min-width: 96px; }
+}
+
+@media (max-width: 1150px) {
+  .playoff-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
