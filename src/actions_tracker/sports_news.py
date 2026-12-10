@@ -175,4 +175,6 @@ def load_sports_news(conn):
         "FROM sports_news WHERE active=1 ORDER BY is_breaking DESC,published_at DESC")]
     for row in rows:
         row["headline_en"], row["headline_vi"] = _text(row["headline_en"]), _text(row["headline_vi"])
+        section = _text(row["section"])
+        row["section"] = section[:1].upper() + section[1:] if section.islower() else section
     return pd.DataFrame(rows, columns=COLS)

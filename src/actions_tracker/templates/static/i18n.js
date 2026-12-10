@@ -292,6 +292,7 @@
     "Xem chi tiết kèo chờ": ["View pending-pick details", "查看待结算投注详情", "Ver detalles de jugadas pendientes", "लंबित पिक्स का विवरण देखें", "대기 픽 상세 보기"],
     "Kết quả gần nhất": ["Latest results", "最新结果", "Resultados recientes", "नवीनतम नतीजे", "최근 결과"],
     "Xem toàn bộ kết quả": ["View all results", "查看全部结果", "Ver todos los resultados", "सभी नतीजे देखें", "모든 결과 보기"],
+    "Mọi kèo có từ 3 expert · không phải Cách của bạn (từ 5 expert)": ["Every pick with 3+ experts · not Your method (5+ experts)", "所有至少 3 位专家的投注 · 不是你的策略（至少 5 位专家）", "Todas las jugadas con 3+ expertos · no es tu método (5+ expertos)", "3+ विशेषज्ञों वाले सभी पिक · आपकी रणनीति नहीं (5+ विशेषज्ञ)", "전문가 3명 이상인 모든 픽 · 내 전략 아님 (전문가 5명 이상)"],
     "Kèo đã qua — nhìn nhanh": ["Past picks — at a glance", "历史投注 — 快速查看", "Jugadas pasadas — resumen", "पिछले पिक्स — एक नज़र में", "지난 픽 — 한눈에 보기"],
     "Các số bên dưới thay đổi theo bộ lọc đang chọn.": ["The figures below change with the selected filters.", "下方数据会随所选筛选条件变化。", "Las cifras cambian según los filtros seleccionados.", "नीचे के आँकड़े चुने गए फ़िल्टर के अनुसार बदलते हैं।", "아래 수치는 선택한 필터에 따라 바뀝니다."],
     "Xem tất cả và biểu đồ": ["View all and chart", "查看全部及图表", "Ver todo y el gráfico", "सभी और चार्ट देखें", "전체 및 차트 보기"],
