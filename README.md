@@ -8,9 +8,9 @@ ESPN miễn phí (dữ liệu cũ có The Odds API) và phân tích:
 
 Dashboard: https://trapradar.pages.dev/
 
-Phiên Claude trên cloud được phép mở dashboard này để rà soát (chỉ xem, không đăng site). Environment
-"actions-tracker" cho phép `trapradar.pages.dev`, `cdnjs.cloudflare.com` (Chart.js) và `a.espncdn.com` (logo);
-bộ đếm `gc.zgo.at` bị chặn khi kiểm tra để không tính vào lượt truy cập. Picks Action Network vẫn chỉ thu ở nhà.
+Phiên Claude trên cloud được đọc mọi trang công khai cần cho việc phân tích (Action Network, dashboard này,
+ESPN…). Điện thoại ở nhà vẫn là nơi thu và đăng dữ liệu; cloud không đăng site. Khi mở dashboard, bộ đếm
+`gc.zgo.at` bị chặn để không tính vào lượt truy cập. Trang nào chặn truy cập tự động thì dừng, không lách.
 
 Mục **Đang đá & chờ kết quả** lấy điểm trực tiếp từ scoreboard công khai của ESPN mỗi **5 giây**
 khi trang đang mở, độc lập với lịch quét/đăng website 5 phút. Hiển thị đội cầm banh, down & distance,

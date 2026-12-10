@@ -19,7 +19,7 @@ Repo (trên laptop: thư mục Desktop\Actions; GitHub `hnguyen76/actions-tracke
 
 Thu thập chỉ chạy trong mạng nhà người dùng: shortcut "Actions - Cap nhat" trên Desktop laptop (→ `scripts/update.ps1` → `python -m actions_tracker run`, bấm tay) và điện thoại Samsung S21 — **nguồn chính từ 15/11/2026** (Termux, `scripts/auto_update.sh update|alert|live`: picks mỗi 15 phút, Telegram và điểm live mỗi 5 phút, 11:00–23:00; laptop chỉ dự phòng). Website ở nhánh `gh-pages` (`scripts/publish_site.py`); nhật ký trên điện thoại: `~/actions-auto.log`. Key ở `.odds_api_key` (gitignored, không bao giờ in ra hay commit).
 
-**Ranh giới đã thống nhất:** không lấy picks Action Network từ cloud (GitHub Actions bị chặn), không dùng API nội bộ/ứng dụng di động của Action Network hay Apify để vượt cơ chế chặn đó. Lịch sử picks cũ hơn vài ngày không lấy lại được — nói thẳng như vậy khi được hỏi.
+**Truy cập web (owner cho phép 10/12/2026):** phiên cloud được đọc mọi trang công khai, kể cả Action Network, để phân tích; điện thoại vẫn là nơi thu dữ liệu chính. Trang nào chặn truy cập tự động (403, captcha) thì dừng và báo, không dùng proxy, cloud khác, Apify hay API nội bộ/ứng dụng di động để lách. Lịch sử picks cũ hơn vài ngày không lấy lại được — nói thẳng như vậy khi được hỏi.
 
 ## Mô hình tâm lý trap bắt buộc phải xét (giả thuyết của owner)
 
@@ -89,7 +89,7 @@ pregame spread và cách biệt 1H; ở giá −110 dùng hòa vốn 52,38%, bá
 
 ## Quy trình phân tích một ngày / một cuối tuần
 
-1. Đảm bảo dữ liệu mới: nếu lần chạy cuối > vài giờ, điện thoại sẽ tự quét trong ≤ 15 phút. **Phiên cloud (app Claude trên iPhone) không được chạy `run`** — Action Network chặn cloud và không được lách; chỉ đọc `data/actions.db` đã có trên GitHub (`git pull` trước để lấy bản mới nhất).
+1. Đảm bảo dữ liệu mới: nếu lần chạy cuối > vài giờ, điện thoại sẽ tự quét trong ≤ 15 phút. Phiên cloud đọc `data/actions.db` đã có trên GitHub (`git pull` trước để lấy bản mới nhất); cần picks mới hơn thì được đọc trang Action Network hoặc chạy `run` trên **bản sao** DB — không bao giờ commit `data/actions.db` từ cloud.
 2. Chạy báo cáo có sẵn thay vì tự viết lại truy vấn:
    ```bash
    python -I .claude/skills/bettingskill/scripts/day_report.py --league nfl --date 2026-11-08
