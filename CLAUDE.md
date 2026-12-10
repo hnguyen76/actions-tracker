@@ -29,6 +29,9 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   Each game card opens with neutral "Tín hiệu" named by team (`signals.game_signals`: line moves, Kalshi/Polymarket,
   QB dự bị, phục thù, NFL động lực, rest gap); the summary row shows ⚡ and their count. The schedule collector
   reads game context, weather and rankings for both days (tomorrow at most every 4 h, `NEXT_DAY_REFRESH_H`).
+- Cloud sessions may open the live dashboard to check it (owner's OK, 2026-12-10): the cloud environment
+  "actions-tracker" allows `trapradar.pages.dev`, `cdnjs.cloudflare.com` (Chart.js) and `a.espncdn.com` (logos).
+  Read only: never publish from the cloud, and block `gc.zgo.at` so checks are not counted as visits.
 
 ## Hard rules
 - Never fetch actionnetwork.com from a cloud machine and never work around its bot block (no internal/app
