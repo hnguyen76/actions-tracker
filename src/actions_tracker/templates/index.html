@@ -4595,7 +4595,7 @@ const DATA = /*__DATA__*/null;
     const halfShows = chartShows(daily);
     if (!chartIsCurrent("secondHalf", canvas, halfShows) && charts.secondHalf) { charts.secondHalf.destroy(); delete charts.secondHalf; }
     canvas.parentElement.hidden = !daily.length;
-    if (daily.length && !charts.secondHalf) {
+    if (daily.length && !charts.secondHalf && typeof Chart !== "undefined") {  // Chart.js may fail to load (offline/CDN blocked)
       let wins = 0, losses = 0;
       const cumulative = daily.map((r) => { wins += r.wins; losses += r.losses; return wins + losses ? wins / (wins + losses) * 100 : null; });
       const opts = baseOptions();
