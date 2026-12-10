@@ -84,3 +84,17 @@ def test_untrusted_story_links_are_not_published(tmp_path):
     assert refresh_sports_news(conn, NOW, get_json=lambda _url: payload, get_text=lambda _url: xml,
                                translator=lambda headline: headline) == 0
     assert load_sports_news(conn).empty
+
+
+def test_headlines_show_real_quotes_not_html_entities(tmp_path):
+    conn = db.connect(tmp_path / "news.db")
+    sent = []
+    refresh_sports_news(conn, NOW, get_json=lambda _url: espn_payload([]),
+                        get_text=lambda _url: yahoo_rss("Hayden Winks&amp;#39; Blueprint &amp;amp; more"),
+                        translator=lambda h: sent.append(h) or "VI: " + h)
+    assert sent == ["Hayden Winks' Blueprint & more"]
+    assert list(load_sports_news(conn).headline_en) == ["Hayden Winks' Blueprint & more"]
+    # rows cached before the fix are cleaned when the page is built
+    conn.execute("UPDATE sports_news SET headline_en='Morocco&#39;s expense', headline_vi='Ma-rốc&#39;s'")
+    rows = load_sports_news(conn)
+    assert list(rows.headline_en) == ["Morocco's expense"] and list(rows.headline_vi) == ["Ma-rốc's"]

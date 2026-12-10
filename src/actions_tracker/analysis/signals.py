@@ -321,8 +321,8 @@ def _motivation_signal(game_id: int, side: str, rows: dict, league: str | None):
              "opponent_chance": f"{chances[1] * 100:.0f}%" if pd.notna(chances[1]) else "–"}
     cases = {("alive", "out"): ("🟢", "motivation_mine", "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ hết cơ hội"),
              ("out", "alive"): ("🔴", "motivation_opponent", "ĐỘNG LỰC · Đội bạn hết cơ hội playoff, đối thủ còn đua ({opponent_chance})"),
-             ("clinched", "alive"): ("⚪", "motivation_mine_clinched", "ĐỘNG LỰC · Đội bạn đã chắc suất playoff, đối thủ còn đua ({opponent_chance})"),
-             ("alive", "clinched"): ("⚪", "motivation_opponent_clinched", "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ đã chắc suất")}
+             ("clinched", "alive"): ("⚪", "motivation_mine_clinched", "ĐỘNG LỰC · Đội bạn gần chắc suất playoff, đối thủ còn đua ({opponent_chance})"),
+             ("alive", "clinched"): ("⚪", "motivation_opponent_clinched", "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ gần chắc suất")}
     case = cases.get(tuple(states))
     if not case:
         return None
@@ -768,7 +768,7 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
             other = _OTHER[side]
             if states[side] == "alive" and states[other] in ("out", "clinched"):
                 kind = "game_motivation_" + states[other]
-                rest = "hết cơ hội" if states[other] == "out" else "đã chắc suất"
+                rest = "hết cơ hội" if states[other] == "out" else "gần chắc suất"
                 pct = f"{chance[side] * 100:.0f}%"
                 out.append(_signal("⚪", f"ĐỘNG LỰC · {abbr[side]} còn đua playoff ({pct}), {abbr[other]} {rest}",
                                    kind, team=abbr[side], chance=pct, other=abbr[other]))

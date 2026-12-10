@@ -629,7 +629,7 @@ def test_game_signals_name_teams_without_a_bet_side():
     assert [s["text"] for s in got] == [
         "Spread: MIN +4,5 → -4,5", "Total: 43,5 → 39,5", "Kalshi · MIN 68.5% | NE 31.5% · $790K giao dịch",
         "QB DỰ BỊ · NE: Tommy DeVito thay Drake Maye (Out)", "PHỤC THÙ · NE thua 20-27 ngày 05/10",
-        "ĐỘNG LỰC · NE còn đua playoff (53%), MIN đã chắc suất", "Nghỉ: MIN 10 · NE 4 ngày"]
+        "ĐỘNG LỰC · NE còn đua playoff (53%), MIN gần chắc suất", "Nghỉ: MIN 10 · NE 4 ngày"]
     assert all(s["tone"] == "⚪" for s in got)
     assert [s["signal_kind"] for s in got if s["highlight"]] == ["backup_qb", "game_revenge", "game_motivation_clinched"]
     assert json.loads(got[0]["signal_args"]) == {"market": "Spread", "now": "-4,5", "opened": "+4,5", "team": "MIN"}

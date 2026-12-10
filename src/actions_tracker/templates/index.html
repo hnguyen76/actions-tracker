@@ -1924,13 +1924,13 @@ const DATA = /*__DATA__*/null;
     revenge_opponent: "PHỤC THÙ · Đối thủ thua {score} ngày {date}",
     motivation_mine: "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ hết cơ hội",
     motivation_opponent: "ĐỘNG LỰC · Đội bạn hết cơ hội playoff, đối thủ còn đua ({opponent_chance})",
-    motivation_mine_clinched: "ĐỘNG LỰC · Đội bạn đã chắc suất playoff, đối thủ còn đua ({opponent_chance})",
-    motivation_opponent_clinched: "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ đã chắc suất",
+    motivation_mine_clinched: "ĐỘNG LỰC · Đội bạn gần chắc suất playoff, đối thủ còn đua ({opponent_chance})",
+    motivation_opponent_clinched: "ĐỘNG LỰC · Đội bạn còn đua playoff ({mine_chance}), đối thủ gần chắc suất",
     prediction_market: "{source} · {away} | {home} · {volume} giao dịch",
     game_line_move: "{market}: {team}{opened} → {now}",
     game_revenge: "PHỤC THÙ · {team} thua {score} ngày {date}",
     game_motivation_out: "ĐỘNG LỰC · {team} còn đua playoff ({chance}), {other} hết cơ hội",
-    game_motivation_clinched: "ĐỘNG LỰC · {team} còn đua playoff ({chance}), {other} đã chắc suất",
+    game_motivation_clinched: "ĐỘNG LỰC · {team} còn đua playoff ({chance}), {other} gần chắc suất",
     game_rest: "Nghỉ: {away} {away_days} · {home} {home_days} ngày",
   });
   const signalArgs = (value) => {
@@ -1950,6 +1950,8 @@ const DATA = /*__DATA__*/null;
   });
   const splitSources = new Map([["draftkings", "DraftKings"], ["fliff", "Fliff"], ["yahoo", "Yahoo Sports"],
     ["kalshi", "Kalshi"], ["polymarket", "Polymarket"]]);
+  // Only these sources have a card on the Research tab; Kalshi/Polymarket show in the splits chart only.
+  const researchSplitSources = ["draftkings", "fliff", "yahoo"];
   const splitDates = new Map();
   function splitTime(iso) {
     const date = new Date(iso);
@@ -5383,12 +5385,12 @@ const DATA = /*__DATA__*/null;
     const rows = researchState.rows;
     gate.hidden = Array.isArray(rows); content.hidden = !Array.isArray(rows);
     if (!Array.isArray(rows)) {
-      for (const id of ["research-overview", "research-lessons", "research-journal", "research-public-sources", ...Array.from(splitSources.keys(), (s) => `research-${s}-games`)]) {
+      for (const id of ["research-overview", "research-lessons", "research-journal", "research-public-sources", ...researchSplitSources.map((s) => `research-${s}-games`)]) {
         document.getElementById(id).replaceChildren();
       }
       return;
     }
-    for (const source of splitSources.keys()) {
+    for (const source of researchSplitSources) {
       const part = rows.filter((r) => r.kind === source);
       document.getElementById(`research-${source}`).hidden = !part.length;
       renderSplitGames(document.getElementById(`research-${source}-games`), part);
