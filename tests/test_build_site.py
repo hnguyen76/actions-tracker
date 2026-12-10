@@ -2,6 +2,7 @@ import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -620,3 +621,13 @@ def test_the_page_gets_only_the_pick_fields_it_reads(tmp_path):
                        "created_at": "2026-12-06T12:00:00Z", "start_time": "2026-12-06T18:00:00Z", "expert_name": "A",
                        "play_text": "KC -3"}
     assert rows[1] == {"league": "nba", "market": "total", "expert_id": 8}     # no comment: counted only
+
+
+def test_every_chart_is_skipped_when_chartjs_did_not_load():
+    """Chart.js comes from a CDN; if it fails to load, a tab must still render (without its chart)."""
+    html = (Path(__file__).resolve().parents[1] / "src/actions_tracker/templates/index.html").read_text(encoding="utf-8")
+    starts = [i for i in range(len(html)) if html.startswith("new Chart(", i)]
+    assert starts
+    for i in starts:
+        line_start = html.rfind("\n", 0, i)
+        assert "typeof Chart" in html[max(0, i - 1500):i], html[line_start:i + 40]

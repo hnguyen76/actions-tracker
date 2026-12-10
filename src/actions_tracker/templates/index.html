@@ -3963,7 +3963,7 @@ const DATA = /*__DATA__*/null;
     equityOptions.scales.y.ticks.callback = (v) => v + "u";
     equityOptions.plugins.legend = { display: true, position: "top", align: "start",
       labels: { color: css("--ink-2"), usePointStyle: true, pointStyle: "line", boxWidth: 18 } };
-    charts.equity = new Chart(equityCtx, {
+    charts.equity = typeof Chart === "undefined" ? null : new Chart(equityCtx, {  // Chart.js may fail to load
       type: "line",
       data: { labels: daily.map((r) => r.et_date.slice(5).replace("-", "/")), datasets: [
         { label: tr("Units"), data: daily.map((r) => r.cumulative_units), borderColor: css("--s1"), backgroundColor: css("--s1"), borderWidth: 2, pointRadius: 3, tension: 0 },
@@ -4011,7 +4011,7 @@ const DATA = /*__DATA__*/null;
         return r ? `${pct(r.win_pct)} · ${series[item.datasetIndex].name} (n=${r.n})` : null;
       },
     };
-    charts.trend = new Chart(ctx, {
+    charts.trend = typeof Chart === "undefined" ? null : new Chart(ctx, {  // Chart.js may fail to load
       type: "line",
       data: { labels: weeks, datasets: series.map((s) => ({
         label: s.name,
@@ -4595,7 +4595,7 @@ const DATA = /*__DATA__*/null;
     const halfShows = chartShows(daily);
     if (!chartIsCurrent("secondHalf", canvas, halfShows) && charts.secondHalf) { charts.secondHalf.destroy(); delete charts.secondHalf; }
     canvas.parentElement.hidden = !daily.length;
-    if (daily.length && !charts.secondHalf) {
+    if (daily.length && !charts.secondHalf && typeof Chart !== "undefined") {  // Chart.js may fail to load (offline/CDN blocked)
       let wins = 0, losses = 0;
       const cumulative = daily.map((r) => { wins += r.wins; losses += r.losses; return wins + losses ? wins / (wins + losses) * 100 : null; });
       const opts = baseOptions();
