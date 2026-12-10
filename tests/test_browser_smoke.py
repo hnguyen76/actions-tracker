@@ -66,3 +66,37 @@ def test_upcoming_tab_draws_with_a_prime_game_and_no_script_error(tmp_path):
         pytest.skip(f"Chromium not available: {result['launch'][:120]}")
     assert result["errors"] == []
     assert result["prime"] and "IND" in result["upcoming"] and "CHI" in result["upcoming"]
+
+
+@pytest.mark.skipif(not _node_playwright(), reason="needs Node.js with Playwright")
+def test_standings_keep_wide_nfl_tables_inside_the_viewport(tmp_path):
+    teams = [
+        {"team": name, "conference": conference, "division": conference + " West",
+         "seed": 1, "projected_seed": 1, "record": "11-2", "playoff_prob": .98, "picture": "division"}
+        for conference, name in (("AFC", "Los Angeles Chargers"),
+                                       ("NFC", "San Francisco 49ers"))
+    ]
+    build_site({"NFL_Playoff": pd.DataFrame(teams)}, [], tmp_path / "site", None,
+               datetime.now(timezone.utc).isoformat())
+    script = SCRIPT.replace("width: 390", "width: 1024")
+    a = script.index("  const out = await page.evaluate")
+    b = script.index("  console.log(JSON.stringify", a)
+    script = script[:a] + r"""
+  await page.locator('[data-tab="playoff"]').first().evaluate(tab => tab.click());
+  const out = await page.evaluate(() => {
+    const tab = document.getElementById('tab-playoff');
+    for (const details of tab.querySelectorAll('details')) details.open = true;
+    const nfc = document.getElementById('nfl-playoff-nfc');
+    return {
+      team: nfc.textContent.includes('San Francisco 49ers'),
+      contained: document.documentElement.scrollWidth <= innerWidth
+        && nfc.getBoundingClientRect().right <= tab.getBoundingClientRect().right,
+    };
+  });
+""" + script[b:]
+    run = subprocess.run(["node", "-e", script, str(tmp_path / "site")], capture_output=True, text=True, timeout=120)
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    if "launch" in result:
+        pytest.fail(result["launch"])
+    assert result["team"] and result["contained"]
+    assert result["errors"] == []
