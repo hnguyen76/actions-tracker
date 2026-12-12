@@ -227,6 +227,8 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     split_history = dk_history + fliff_rows + yahoo_rows + board_rows + prediction_rows
     if split_history:
+        from actions_tracker.analysis.split_results import split_results
+        split_history = split_history + split_results(split_history, conn)
         tables["Research_Journal"] = pd.concat([tables["Research_Journal"], pd.DataFrame(split_history)],
                                                ignore_index=True, sort=False)
     return tables

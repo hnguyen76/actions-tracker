@@ -357,6 +357,22 @@ section.panel { padding-top: 14px; }
 .research-note p, .research-entry p { margin: 8px 0 0; color: var(--ink-2); }
 .research-note-game { font-weight: 700; color: var(--ink) !important; }
 .research-journal { display: grid; gap: 12px; }
+.split-results-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.split-results { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.split-results th, .split-results td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.split-results thead th { color: var(--ink-2); font-weight: 600; font-size: 13px; }
+.split-results td b { display: block; }
+.split-results td small { color: var(--ink-2); }
+.split-results td.pos b { color: var(--win); }
+.split-results td.neg b { color: var(--loss); }
+.split-results td.muted b, .split-results td.muted { color: var(--ink-2); }
+.split-results-all th, .split-results-all td { font-weight: 700; }
+@media (max-width: 600px) {
+  .table-scroll .split-results tbody th { grid-column: 1 / -1; padding: 0; border: 0; font-size: 15px; }
+  .table-scroll .split-results tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .table-scroll .split-results td { padding: 0; border: 0; }
+  .table-scroll .split-results td b { font-size: 14px; }
+}
 .research-day { border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); overflow: clip; }
 .research-day > summary { min-height: 52px; padding: 14px 16px; display: flex; align-items: center;
   justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
