@@ -508,7 +508,10 @@ def test_draftkings_split_only_for_issued_pick_and_its_own_market(tmp_path):
         dict(game_id=291020, market="spread", action="paper", stake_u=0.0, bet_side="away"),
     ])
     out = signals(decisions, **_NO, forecast=pd.DataFrame(), draftkings=splits)
-    [signal] = list(out.itertuples())
+    # Money over tickets and a 70%+ crowd are flagged on every pick card; the raw split stays on the issued pick only.
+    gap = out[out.signal_kind.str.startswith("money_gap")]
+    assert list(zip(gap.game_id, gap.market)) == [(291021, "ml"), (291020, "spread")]
+    [signal] = list(out[~out.signal_kind.str.contains("money_gap|crowd_heavy")].itertuples())
     assert (signal.game_id, signal.market, signal.signal_kind) == (291021, "spread", "draftkings_public")
     args = _signal_args(signal)
     assert args["sides"] == [
@@ -637,3 +640,75 @@ def test_game_signals_name_teams_without_a_bet_side():
     calm = game_signals({**game, "league": "nba"}, {}, {"spread": [{"side": "away", "line": 2.0, "open_line": 2.0}]},
                         playoff, {})
     assert calm == []
+
+
+def _quote(away, home, *, sample_type="book"):
+    """A two-sided split reading: (label, tickets %, money %) per side."""
+    return {"sample_type": sample_type, "sides": [dict(zip(("label", "tickets_pct", "money_pct"), s)) for s in (away, home)]}
+
+
+def test_money_gap_averages_real_money_sources_and_needs_ten_points():
+    from actions_tracker.analysis.signals import money_gap
+    quotes = {"draftkings": _quote(("KC", 38, 61), ("CIN", 62, 39)),
+              "yahoo": _quote(("KC", 40, 55), ("CIN", 60, 45)),
+              # Fliff coins, pick'em polls and prediction prices are not real money splits.
+              "fliff": _quote(("KC", 10, 90), ("CIN", 90, 10)),
+              "covers": _quote(("KC", 5, 95), ("CIN", 95, 5), sample_type="community"),
+              "kalshi": {"sides": [{"label": "KC", "price_pct": 55}, {"label": "CIN", "price_pct": 45}]},
+              "circa": {"sample_type": "book", "sides": [{"label": "KC", "tickets_pct": 50, "money_pct": None},
+                                                         {"label": "CIN", "tickets_pct": 50, "money_pct": None}]}}
+    assert money_gap("spread", quotes) == {"side": "away", "label": "KC", "tickets": 39, "money": 58, "gap": 19,
+                                           "sources": 2}
+    under = {"draftkings": _quote(("Over", 70, 52), ("Under", 30, 48))}
+    assert money_gap("total", under) == {"side": "under", "label": "Under", "tickets": 30, "money": 48, "gap": 18,
+                                         "sources": 1}
+    assert money_gap("spread", {"draftkings": _quote(("KC", 45, 54), ("CIN", 55, 46))}) is None
+    assert money_gap("spread", {}) is None
+
+
+def test_game_signals_flag_money_over_tickets_for_each_market():
+    from actions_tracker.analysis.signals import game_signals
+    game = {"league": "nba", "away_abbr": "KC", "home_abbr": "CIN"}
+    splits = {"spread": {"draftkings": _quote(("KC", 38, 61), ("CIN", 62, 39))},
+              "total": {"draftkings": _quote(("Over", 52, 50), ("Under", 48, 50))}}
+    got = game_signals(game, {}, {}, [], {}, splits)
+    assert [s["text"] for s in got] == ["💰 TIỀN > VÉ · Spread KC: vé 38% · tiền 61% (+23) · 1 nguồn"]
+    assert got[0]["highlight"] and got[0]["signal_kind"] == "game_money_gap"
+    assert json.loads(got[0]["signal_args"]) == {"gap": "+23", "market": "Spread", "money": "61%", "sources": 1,
+                                                 "team": "KC", "tickets": "38%"}
+
+
+def test_decision_card_says_whose_side_the_big_money_is_on():
+    decisions = _df([dict(game_id=1, market="spread", bet_side="home"), dict(game_id=2, market="ml", bet_side="away")],
+                    ["game_id", "market", "bet_side"])
+    games = _df([dict(id=1, league="nfl"), dict(id=2, league="nba")], ["id", "league"])
+    empty = _df([], ["game_id", "market", "side", "line"])
+    dk = {(1, "spread"): _quote(("KC", 38, 61), ("CIN", 62, 39))}
+    boards = {"circa": {(2, "ml"): _quote(("BOS", 30, 45), ("ATL", 70, 55))}}
+    s = signals(decisions, games, empty, empty, _df([], ["game_id"]), _df([], ["game_id", "market", "side"]),
+                _df([], ["game_id", "market", "side", "units_30"]), _df([], FC_COLS), draftkings=dk, public_boards=boards)
+    gap = s[s.signal_kind.str.startswith("money_gap")]
+    assert list(zip(gap.game_id, gap.tone, gap.text)) == [
+        (1, "🔴", "💰 TIỀN > VÉ · Bên kia KC: vé 38% · tiền 61% (+23) · 1 nguồn"),
+        (2, "🟢", "💰 TIỀN > VÉ · Bên bạn BOS: vé 30% · tiền 45% (+15) · 1 nguồn")]
+    assert list(gap.signal_kind) == ["money_gap_opponent", "money_gap_mine"] and gap.highlight.all()
+
+
+def test_crowd_heavy_needs_seventy_percent_of_tickets_and_money_on_spread_or_total():
+    from actions_tracker.analysis.signals import crowd_heavy, game_signals
+    quotes = {"draftkings": _quote(("DEN", 82, 74), ("NYJ", 18, 26)), "yahoo": _quote(("DEN", 78, 76), ("NYJ", 22, 24)),
+              "covers": _quote(("DEN", 99, 99), ("NYJ", 1, 1), sample_type="community")}
+    assert crowd_heavy("spread", quotes) == {"side": "away", "label": "DEN", "tickets": 80, "money": 75, "sources": 2}
+    assert crowd_heavy("total", {"fox": _quote(("Over", 71, 69), ("Under", 29, 31))}) is None  # money under 70
+    assert crowd_heavy("ml", quotes) is None  # moneyline favourites are always heavy
+    got = game_signals({"league": "nfl", "away_abbr": "DEN", "home_abbr": "NYJ"}, {}, {}, [], {}, {"spread": quotes})
+    assert [(s["text"], s["signal_kind"], s["highlight"]) for s in got] == [
+        ("🔥 ĐÔNG ÁP ĐẢO · Spread DEN: vé 80% · tiền 75% · 2 nguồn", "game_crowd_heavy", True)]
+    decisions = _df([dict(game_id=1, market="spread", bet_side="home")], ["game_id", "market", "bet_side"])
+    empty = _df([], ["game_id", "market", "side", "line"])
+    s = signals(decisions, _df([dict(id=1, league="nfl")], ["id", "league"]), empty, empty, _df([], ["game_id"]),
+                _df([], ["game_id", "market", "side"]), _df([], ["game_id", "market", "side", "units_30"]),
+                _df([], FC_COLS), draftkings={(1, "spread"): quotes["draftkings"]})
+    heavy = s[s.signal_kind.str.startswith("crowd_heavy")]
+    assert list(zip(heavy.signal_kind, heavy.tone, heavy.text)) == [
+        ("crowd_heavy_opponent", "⚪", "🔥 ĐÔNG ÁP ĐẢO · Bên kia DEN: vé 82% · tiền 74% · 1 nguồn")]
