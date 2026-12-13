@@ -248,7 +248,7 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
         markets_quotes = {source: board[(i, "ml")] for source, board in sources.items() if source in PREDICTION
                           for i in game_ids if (i, "ml") in board}
         signals = game_signals(game, context, prices, playoff.get(gid) or [p for i in game_ids for p in playoff.get(i, [])],
-                               markets_quotes)
+                               markets_quotes, {m["market"]: m["splits"] for m in markets})
         row.update(state=state, context=context, signals=signals, weather=weather, technique=technical, markets=markets,
                    player_rankings=latest_ranks, player_rankings_checked_at=checked_at)
         output.append(_json_safe(row))

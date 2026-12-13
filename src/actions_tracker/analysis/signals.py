@@ -22,6 +22,9 @@ from actions_tracker.config import FORM_UNITS, TZ
 SIGNAL_COLS = ["game_id", "market", "side", "order", "tone", "text",
                "signal_kind", "signal_args", "highlight"]
 _OTHER = {"home": "away", "away": "home", "over": "under", "under": "over"}
+MONEY_GAP = 10  # money share beating ticket share by this many points (same cut as Research "Tiền > vé 10+")
+CROWD_HEAVY = 70  # tickets and money both at least this share on one side (owner's ask, 2026-12-13)
+_MARKET_NAME = {"spread": "Spread", "total": "Total", "ml": "ML"}
 
 
 def _signal(tone: str, text: str, signal_kind: str, **signal_args) -> tuple[str, str, str, dict]:
@@ -695,10 +698,24 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             text = f"{label}: vé {p.tickets_pct:g}% · tiền {p.money_pct:g}%"
             out.append(_signal(tone, text, "public_money", label=label,
                                tickets=f"{p.tickets_pct:g}%", money=f"{p.money_pct:g}%"))
+        # 8. money over tickets across the sportsbook splits
+        books = {"draftkings": (draftkings or {}).get((gid, market)), "yahoo": (yahoo or {}).get((gid, market)),
+                 **{source: quotes.get((gid, market)) for source, quotes in (public_boards or {}).items()}}
+        found = money_gap(market, books)
+        heavy = crowd_heavy(market, books)
+        if heavy:
+            mine = heavy["side"] == side
+            out.append(_crowd_heavy_signal("crowd_heavy_mine" if mine else "crowd_heavy_opponent",
+                                           "Bên bạn " if mine else "Bên kia ", heavy))
+        if found:
+            mine = found["side"] == side
+            out.append(_money_gap_signal("🟢" if mine else "🔴", "money_gap_mine" if mine else "money_gap_opponent",
+                                         "Bên bạn " if mine else "Bên kia ", found))
         highlighted = {"key_player", "key_player_team_qb", "playoff_hot", "expert_day_cold",
                        "expert_day_hot", "green_consensus", "trend_radar", "backup_qb", "revenge_mine",
                        "revenge_opponent", "motivation_mine", "motivation_opponent", "motivation_mine_clinched",
-                       "motivation_opponent_clinched"}
+                       "motivation_opponent_clinched", "money_gap_mine", "money_gap_opponent",
+                       "crowd_heavy_mine", "crowd_heavy_opponent"}
         rows += [{"game_id": gid, "market": market, "side": side, "order": i, "tone": t, "text": s,
                   "signal_kind": kind,
                   "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
@@ -727,9 +744,75 @@ def expert_sides(picks: pd.DataFrame, forms: pd.DataFrame) -> pd.DataFrame:
     return p.rename(columns={"pick_side": "side"})[cols]
 
 
-def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], prediction: dict) -> list[dict]:
+def _money_split(market: str, quotes: dict | None) -> tuple[tuple, list, int] | None:
+    """Average the latest real-money splits (sources with both a ticket and a money share; not Fliff coins,
+    pick'em polls or prediction prices): (side pair, [(tickets, money)] per side, labels, source count)."""
+    pair = ("over", "under") if market == "total" else ("away", "home")
+    readings = []
+    for source, quote in (quotes or {}).items():
+        if not quote or source == "fliff" or quote.get("sample_type") == "community":
+            continue
+        sides = quote.get("sides") or []
+        try:
+            values = [(float(s["tickets_pct"]), float(s["money_pct"])) for s in sides]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(values) == 2 and not any(math.isnan(v) for pair_ in values for v in pair_):
+            readings.append((sides, values))
+    if not readings:
+        return None
+    average = [tuple(sum(v[i][k] for _, v in readings) / len(readings) for k in (0, 1)) for i in (0, 1)]
+    labels = [readings[0][0][i].get("label") or pair[i].title() for i in (0, 1)]
+    return pair, average, labels, len(readings)
+
+
+def money_gap(market: str, quotes: dict | None) -> dict | None:
+    """The side whose averaged money share beats its ticket share by ``MONEY_GAP`` points or more, else None."""
+    split = _money_split(market, quotes)
+    if not split:
+        return None
+    pair, average, labels, count = split
+    i = max((0, 1), key=lambda k: average[k][1] - average[k][0])
+    gap = average[i][1] - average[i][0]
+    if gap < MONEY_GAP:
+        return None
+    return {"side": pair[i], "label": labels[i], "tickets": round(average[i][0]), "money": round(average[i][1]),
+            "gap": round(gap), "sources": count}
+
+
+def crowd_heavy(market: str, quotes: dict | None) -> dict | None:
+    """The side holding at least ``CROWD_HEAVY``% of both tickets and money (averaged real-money splits).
+    Spread and total only: a moneyline favourite carries 80-95% of both almost every game."""
+    split = _money_split(market, quotes) if market in ("spread", "total") else None
+    if not split:
+        return None
+    pair, average, labels, count = split
+    for i in (0, 1):
+        if average[i][0] >= CROWD_HEAVY and average[i][1] >= CROWD_HEAVY:
+            return {"side": pair[i], "label": labels[i], "tickets": round(average[i][0]),
+                    "money": round(average[i][1]), "sources": count}
+    return None
+
+
+def _crowd_heavy_signal(kind: str, prefix: str, found: dict, **extra):
+    text = (f"🔥 ĐÔNG ÁP ĐẢO · {prefix}{found['label']}: vé {found['tickets']}% · tiền {found['money']}% "
+            f"· {found['sources']} nguồn")
+    return _signal("⚪", text, kind, team=found["label"], tickets=f"{found['tickets']}%",
+                   money=f"{found['money']}%", sources=found["sources"], **extra)
+
+
+def _money_gap_signal(tone: str, kind: str, prefix: str, found: dict, **extra):
+    text = (f"💰 TIỀN > VÉ · {prefix}{found['label']}: vé {found['tickets']}% · tiền {found['money']}% "
+            f"(+{found['gap']}) · {found['sources']} nguồn")
+    return _signal(tone, text, kind, team=found["label"], tickets=f"{found['tickets']}%",
+                   money=f"{found['money']}%", gap=f"+{found['gap']}", sources=found["sources"], **extra)
+
+
+def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], prediction: dict,
+                 splits: dict | None = None) -> list[dict]:
     """Neutral signals for one scheduled game, named by team, for the schedule card (no bet side needed):
-    line moves, Kalshi / Polymarket, backup QB, last meeting, NFL playoff stakes and a rest gap."""
+    line moves, Kalshi / Polymarket, money over tickets, backup QB, last meeting, NFL playoff stakes and a
+    rest gap. ``splits`` maps a market to its latest pregame reading per split source."""
     abbr = {side: str(game.get(f"{side}_abbr") or side.upper()) for side in ("away", "home")}
     out = []
     for market in ("spread", "total"):
@@ -746,6 +829,13 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
         item = _prediction_signal(source, quote)
         if item:
             out.append(item)
+    for market, name in _MARKET_NAME.items():
+        found = money_gap(market, (splits or {}).get(market))
+        if found:
+            out.append(_money_gap_signal("⚪", "game_money_gap", f"{name} ", found, market=name))
+        heavy = crowd_heavy(market, (splits or {}).get(market))
+        if heavy:
+            out.append(_crowd_heavy_signal("game_crowd_heavy", f"{name} ", heavy, market=name))
     for side in ("away", "home"):
         backup = context.get(f"{side}_qb_backup")
         if isinstance(backup, str) and backup:
@@ -778,7 +868,8 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
         out.append(_signal("⚪", f"Nghỉ: {abbr['away']} {days['away']} · {abbr['home']} {days['home']} ngày",
                            "game_rest", away=abbr["away"], away_days=days["away"], home=abbr["home"],
                            home_days=days["home"]))
-    keep = {"backup_qb", "game_revenge", "game_motivation_out", "game_motivation_clinched"}
+    keep = {"backup_qb", "game_revenge", "game_motivation_out", "game_motivation_clinched", "game_money_gap",
+            "game_crowd_heavy"}
     return [{"tone": tone, "text": text, "signal_kind": kind, "highlight": kind in keep,
              "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}
             for tone, text, kind, args in out]

@@ -27,7 +27,9 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   playoff chances: one side alive 5–95%, the other out or clinched).
 - Schedule ("Lịch thi đấu" on the Decision card): today's ET slate plus the next day's (`daily_schedule.schedule_games`).
   Each game card opens with neutral "Tín hiệu" named by team (`signals.game_signals`: line moves, Kalshi/Polymarket,
-  QB dự bị, phục thù, NFL động lực, rest gap); the summary row shows ⚡ and their count. The schedule collector
+  QB dự bị, phục thù, NFL động lực, rest gap, 💰 money ≥ tickets +10 pts, 🔥 tickets and money ≥ 70% on spread/total;
+  averaged real-money splits, no Fliff coins or pick'em polls; the same two flags show on pick cards as bên bạn/bên kia);
+  the summary row shows ⚡ and their count, plus 💰/🔥. The schedule collector
   reads game context, weather and rankings for both days (tomorrow at most every 4 h, `NEXT_DAY_REFRESH_H`).
 - Web access (owner's OK, 2026-12-10): cloud sessions may read any public site they need, actionnetwork.com,
   trapradar.pages.dev and ESPN included. Picks read in the cloud are for analysis only (work on a copy of the DB;
