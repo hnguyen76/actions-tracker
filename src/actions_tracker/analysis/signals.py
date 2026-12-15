@@ -808,8 +808,25 @@ def _money_gap_signal(tone: str, kind: str, prefix: str, found: dict, **extra):
                    money=f"{found['money']}%", gap=f"+{found['gap']}", sources=found["sources"], **extra)
 
 
+def sharp_gap(market: str, sharp: dict | None, prices: dict) -> dict | None:
+    """Pinnacle's line against DraftKings' (ESPN) for the away side / Over, when they differ by 0.5+ points.
+    ``best`` is the side DraftKings prices better than the sharp book."""
+    side = "away" if market == "spread" else "over"
+    pin = ((sharp or {}).get(market) or {}).get(side) or {}
+    dk = next((row for row in prices.get(market) or [] if row.get("side") == side), None) or {}
+    a, b = pin.get("line"), dk.get("line")
+    if a is None or b is None or pd.isna(a) or pd.isna(b) or abs(a - b) < .5:
+        return None
+    if market == "spread":
+        best = ("away", b) if b > a else ("home", -b)
+    else:
+        best = ("under", b) if b > a else ("over", b)
+    return {"pin": float(a), "dk": float(b), "best_side": best[0], "best_line": float(best[1]),
+            "odds": pin.get("odds")}
+
+
 def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], prediction: dict,
-                 splits: dict | None = None) -> list[dict]:
+                 splits: dict | None = None, sharp: dict | None = None) -> list[dict]:
     """Neutral signals for one scheduled game, named by team, for the schedule card (no bet side needed):
     line moves, Kalshi / Polymarket, money over tickets, backup QB, last meeting, NFL playoff stakes and a
     rest gap. ``splits`` maps a market to its latest pregame reading per split source."""
@@ -825,6 +842,16 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
         text = f"{market.title()}: {team + ' ' if team else ''}{show(opened)} → {show(now)}"
         out.append(_signal("⚪", text, "game_line_move", market=market.title(), team=team,
                            opened=show(opened), now=show(now)))
+    for market in ("spread", "total"):
+        gap = sharp_gap(market, sharp, prices)
+        if not gap:
+            continue
+        show = _fmt if market == "spread" else _num
+        team = abbr["away"] + " " if market == "spread" else ""
+        best = (abbr[gap["best_side"]] if market == "spread" else gap["best_side"].title()) + " " + show(gap["best_line"])
+        text = f"📌 PINNACLE · {market.title()} {team}{show(gap['pin'])} · DK {show(gap['dk'])} · DK tốt hơn: {best}"
+        out.append(_signal("⚪", text, "game_sharp_line", market=market.title(), team=team,
+                           pin=show(gap["pin"]), dk=show(gap["dk"]), best=best))
     for source, quote in sorted((prediction or {}).items()):
         item = _prediction_signal(source, quote)
         if item:
@@ -869,7 +896,7 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
                            "game_rest", away=abbr["away"], away_days=days["away"], home=abbr["home"],
                            home_days=days["home"]))
     keep = {"backup_qb", "game_revenge", "game_motivation_out", "game_motivation_clinched", "game_money_gap",
-            "game_crowd_heavy"}
+            "game_crowd_heavy", "game_sharp_line"}
     return [{"tone": tone, "text": text, "signal_kind": kind, "highlight": kind in keep,
              "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}
             for tone, text, kind, args in out]

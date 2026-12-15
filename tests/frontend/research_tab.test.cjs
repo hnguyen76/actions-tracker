@@ -45,20 +45,20 @@ function tableText(rows, filter) {
   return { lines: lines(table), classes: classes(table), text: flat(table) };
 }
 
-test('split results table shows tickets, money and the sharp gap per source with an all-sources row', () => {
+test('split results table shows tickets, money, the sharp gap and the 🔥 crowd per source with an all-sources row', () => {
   const r = (source, method, result, units, extra = {}) => ({ kind: 'split_result', split_source: source,
     source_label: source === 'dk' ? 'DraftKings' : 'Circa Sports', method, result, units, league: 'nfl', market: 'spread', day_group: 'T7-CN', ...extra });
   const rows = [r('dk', 'tickets', 'win', 0.91), r('dk', 'tickets', 'loss', -1), r('dk', 'money', 'win', 0.91),
-    r('circa', 'sharp', 'push', 0), r('circa', 'tickets', 'win', 0.91, { league: 'nba' })];
+    r('circa', 'sharp', 'push', 0), r('circa', 'tickets', 'win', 0.91, { league: 'nba' }), r('dk', 'crowd', 'loss', -1)];
   const all = tableText(rows);
   assert.deepEqual(all.lines, [
-    'Nguồn Theo vé Theo tiền Tiền > vé 10+',
-    'Tất cả nguồn 2-1 · 66.7% +0.82u · n=3 1-0 · 100.0% +0.91u · n=1 0-0-1 · – +0.00u · n=0',
-    'DraftKings 1-1 · 50.0% -0.09u · n=2 1-0 · 100.0% +0.91u · n=1 –',
-    'Circa Sports 1-0 · 100.0% +0.91u · n=1 – 0-0-1 · – +0.00u · n=0',
+    'Nguồn Theo vé Theo tiền Tiền > vé 10+ 🔥 Vé & tiền ≥ 70%',
+    'Tất cả nguồn 2-1 · 66.7% +0.82u · n=3 1-0 · 100.0% +0.91u · n=1 0-0-1 · – +0.00u · n=0 0-1 · 0.0% -1.00u · n=1',
+    'DraftKings 1-1 · 50.0% -0.09u · n=2 1-0 · 100.0% +0.91u · n=1 – 0-1 · 0.0% -1.00u · n=1',
+    'Circa Sports 1-0 · 100.0% +0.91u · n=1 – 0-0-1 · – +0.00u · n=0 –',
   ]);
   assert.ok(all.classes.every((c) => c === 'muted'), 'n < 20 stays grey');
   assert.deepEqual(tableText(rows, { league: 'nba' }).lines.slice(1),
-    ['Tất cả nguồn 1-0 · 100.0% +0.91u · n=1 – –', 'Circa Sports 1-0 · 100.0% +0.91u · n=1 – –']);
+    ['Tất cả nguồn 1-0 · 100.0% +0.91u · n=1 – – –', 'Circa Sports 1-0 · 100.0% +0.91u · n=1 – – –']);
   assert.equal(tableText(rows, { market: 'ml' }).text, 'Chưa có trận nào đã chấm');
 });

@@ -12,6 +12,8 @@ BASE = "https://api.the-odds-api.com/v4/sports/{sport}/{kind}/"
 SPORT_KEYS = {"nfl": "americanfootball_nfl", "ncaaf": "americanfootball_ncaaf", "nba": "basketball_nba"}
 SCORES_PARAMS = {"daysFrom": 3, "dateFormat": "iso"}
 ODDS_PARAMS = {"regions": "us", "markets": "h2h,spreads,totals", "oddsFormat": "american", "dateFormat": "iso"}
+# Pinnacle only (the sharp book), spread and total: 2 credits a call.
+SHARP_PARAMS = {"bookmakers": "pinnacle", "markets": "spreads,totals", "oddsFormat": "american", "dateFormat": "iso"}
 BACKOFF = (2, 4, 8)
 _MARKETS = {"spreads": "spread", "totals": "total", "h2h": "ml"}
 
@@ -75,6 +77,9 @@ class OddsApi:
 
     def odds(self, league: str) -> list[dict]:
         return self._get(league, "odds", ODDS_PARAMS)
+
+    def sharp(self, league: str) -> list[dict]:
+        return self._get(league, "odds", SHARP_PARAMS)
 
 
 def parse_scores(events: list[dict]) -> list[dict]:
