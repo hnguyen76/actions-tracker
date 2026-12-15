@@ -71,3 +71,34 @@ def test_public_boards_use_provider_and_picks_count_as_tickets(tmp_path):
     # Fliff coins are play money, so Fliff only grades its picks share
     assert sorted((r["split_source"], r["source_label"], r["method"], r["pick"], r["result"], r["odds"]) for r in out) == [
         ("covers", "Covers", "tickets", "PIT", "loss", 130), ("fliff", "Fliff", "tickets", "HOU", "win", -150)]
+
+
+def test_pregame_split_averages_real_money_sources_for_past_plays(tmp_path):
+    from actions_tracker.analysis.split_results import pregame_splits
+    rows = [
+        _row("spread", "away", 70, 80), _row("spread", "home", 30, 20),
+        _row("spread", "away", 60, 70, kind="yahoo"), _row("spread", "home", 40, 30, kind="yahoo"),
+        # Fliff coins and pick'em polls are not real money; a later post-kickoff reading is ignored.
+        _row("spread", "away", 99, None, kind="fliff", picks_pct=99, coins_pct=99),
+        _row("spread", "home", 1, None, kind="fliff", picks_pct=1, coins_pct=1),
+        _row("spread", "away", 90, 90, kind="public_split", split_source="covers", sample_type="community"),
+        _row("spread", "home", 10, 10, kind="public_split", split_source="covers", sample_type="community"),
+        _row("spread", "away", 5, 5, kind="yahoo", at="2026-12-07T02:00:00.000Z"),
+        _row("spread", "home", 95, 95, kind="yahoo", at="2026-12-07T02:00:00.000Z"),
+        _row("total", "over", 55, None), _row("total", "under", 45, None),  # no money share
+    ]
+    got = pregame_splits(rows, _conn(tmp_path))
+    assert got == {(1, "spread"): {"away": (65.0, 75.0), "home": (35.0, 25.0), "sources": 2}}
+
+
+def test_past_plays_get_the_majority_side_pregame_split():
+    import pandas as pd
+    from actions_tracker.analysis import with_pregame_split
+    past = pd.DataFrame([{"game_id": 1, "market": "spread", "side": "home"},
+                         {"game_id": 1, "market": "total", "side": "over"},
+                         {"game_id": None, "market": "spread", "side": "away"}])
+    got = with_pregame_split(past, {(1, "spread"): {"away": (65.0, 75.0), "home": (35.0, 25.0), "sources": 2}})
+    assert got["split_tickets"].tolist()[0] == 35.0 and pd.isna(got["split_tickets"].tolist()[1])
+    assert got["split_money"].tolist()[0] == 25.0
+    assert got["split_sources"].tolist()[0] == 2
+    assert pd.isna(got["split_sources"].tolist()[1])

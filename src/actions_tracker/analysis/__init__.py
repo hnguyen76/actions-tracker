@@ -51,6 +51,16 @@ from actions_tracker.pregame_archive import load_snapshots
 from actions_tracker.playoffs import load_playoff_tables, pregame_playoff_table
 
 
+def with_pregame_split(past: pd.DataFrame, splits: dict) -> pd.DataFrame:
+    """Add the averaged last pregame ticket / money share of the expert-majority side to each past play."""
+    past = past.copy()
+    found = [splits.get((int(r.game_id), r.market), {}) if pd.notna(r.game_id) else {} for r in past.itertuples()]
+    past["split_tickets"] = [f.get(side, (None, None))[0] for f, side in zip(found, past["side"])]
+    past["split_money"] = [f.get(side, (None, None))[1] for f, side in zip(found, past["side"])]
+    past["split_sources"] = [f.get("sources") for f in found]
+    return past
+
+
 def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = None,
                  *, draftkings_as_of: str | None = None, yahoo_as_of: str | None = None,
                  boards_as_of: str | None = None, media_as_of: str | None = None,
@@ -227,7 +237,8 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
     tables["Research_Journal"] = research_journal(dm, half_plays, ob, notes_path)
     split_history = dk_history + fliff_rows + yahoo_rows + board_rows + prediction_rows
     if split_history:
-        from actions_tracker.analysis.split_results import split_results
+        from actions_tracker.analysis.split_results import pregame_splits, split_results
+        tables["Past_Plays"] = with_pregame_split(tables["Past_Plays"], pregame_splits(split_history, conn))
         split_history = split_history + split_results(split_history, conn)
         tables["Research_Journal"] = pd.concat([tables["Research_Journal"], pd.DataFrame(split_history)],
                                                ignore_index=True, sort=False)

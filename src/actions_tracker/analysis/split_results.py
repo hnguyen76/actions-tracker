@@ -64,14 +64,15 @@ def _pick_side(a: tuple[str, dict], b: tuple[str, dict], method: str) -> str | N
     return side_a if ma - ta >= SHARP_GAP else side_b if mb - tb >= SHARP_GAP else None
 
 
-def split_results(rows: list[dict], conn: sqlite3.Connection) -> list[dict]:
-    games = {int(r[0]): {"start": pd.Timestamp(r[1]), "home_score": r[2], "away_score": r[3]}
-             for r in conn.execute("SELECT id, start_time, home_score, away_score FROM games "
-                                   "WHERE status='complete' AND home_score IS NOT NULL AND away_score IS NOT NULL "
-                                   "AND start_time IS NOT NULL")}
-    closing = {(int(r[0]), r[1], r[2]): (_num(r[3]), _num(r[4]))
-               for r in conn.execute("SELECT game_id, market, side, line, odds FROM closing_lines")}
+def _finished_games(conn: sqlite3.Connection) -> dict[int, dict]:
+    return {int(r[0]): {"start": pd.Timestamp(r[1]), "home_score": r[2], "away_score": r[3]}
+            for r in conn.execute("SELECT id, start_time, home_score, away_score FROM games "
+                                  "WHERE status='complete' AND home_score IS NOT NULL AND away_score IS NOT NULL "
+                                  "AND start_time IS NOT NULL")}
 
+
+def _latest_pregame(rows: list[dict], games: dict[int, dict]) -> dict[tuple, tuple[str, dict]]:
+    """(source, game_id, market) -> (stamp, {side: row}) for the last two-sided reading before kickoff."""
     readings: dict[tuple, dict[str, dict]] = {}
     for row in rows:
         source, market, side = _source(row), row.get("market"), row.get("side")
@@ -91,6 +92,29 @@ def split_results(rows: list[dict], conn: sqlite3.Connection) -> list[dict]:
         key = (source, game_id, market)
         if len(sides) == 2 and (key not in latest or pd.Timestamp(stamp) > pd.Timestamp(latest[key][0])):
             latest[key] = (stamp, sides)
+    return latest
+
+
+def pregame_splits(rows: list[dict], conn: sqlite3.Connection) -> dict[tuple, dict]:
+    """(game_id, market) -> {side: (tickets %, money %), "sources": n}: the last pregame reading of every
+    real-money source (ticket and money shares both given; no Fliff coins or pick'em polls), averaged."""
+    groups: dict[tuple, list[dict]] = {}
+    for (source, game_id, market), (_, sides) in _latest_pregame(rows, _finished_games(conn)).items():
+        if source == "fliff" or any(r.get("sample_type") == "community" for r in sides.values()):
+            continue
+        values = {side: (_num(r.get("tickets_pct")), _num(r.get("money_pct"))) for side, r in sides.items()}
+        if all(v is not None for pair in values.values() for v in pair):
+            groups.setdefault((game_id, market), []).append(values)
+    return {key: {**{side: tuple(round(sum(g[side][k] for g in group) / len(group), 1) for k in (0, 1))
+                     for side in SIDES[key[1]]}, "sources": len(group)}
+            for key, group in groups.items()}
+
+
+def split_results(rows: list[dict], conn: sqlite3.Connection) -> list[dict]:
+    games = _finished_games(conn)
+    closing = {(int(r[0]), r[1], r[2]): (_num(r[3]), _num(r[4]))
+               for r in conn.execute("SELECT game_id, market, side, line, odds FROM closing_lines")}
+    latest = _latest_pregame(rows, games)
 
     out = []
     for (source, game_id, market), (stamp, sides) in sorted(latest.items(), key=lambda item: (item[1][0], item[0])):

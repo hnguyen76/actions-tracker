@@ -118,7 +118,7 @@ def upcoming_board(picks: pd.DataFrame, now: str) -> pd.DataFrame:
 
 PAST_COLS = ["game_id", "league", "market", "start_time", "et_date", "day_group", "match", "pick", "votes",
              "total_votes", "majority_pct", "bucket", "side_result", "side_odds", "opp_odds",
-             "source", "count_basis", "line_source"]
+             "source", "count_basis", "line_source", "side"]
 
 
 def past_plays(cg: pd.DataFrame) -> pd.DataFrame:

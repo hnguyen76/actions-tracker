@@ -405,6 +405,8 @@
     "Line mở": ["Opening line", "开盘盘口", "Línea de apertura", "ओपनिंग लाइन", "오프닝 라인"],
     "Line hiện tại": ["Current line", "当前盘口", "Línea actual", "मौजूदा लाइन", "현재 라인"],
     "Closing line": ["Closing line", "收盘盘口", "Línea de cierre", "क्लोज़िंग लाइन", "클로징 라인"],
+    "Vé · tiền": ["Tickets · money", "注单 · 资金", "Tickets · dinero", "टिकट · पैसा", "티켓 · 금액"],
+    "Vé · tiền lúc banh lăn": ["Tickets · money at kickoff", "开赛时注单 · 资金", "Tickets · dinero al inicio", "शुरुआत पर टिकट · पैसा", "킥오프 시 티켓 · 금액"],
     "Nguồn line": ["Line source", "盘口来源", "Fuente de la línea", "लाइन स्रोत", "라인 출처"],
     "Line chưa xác minh": ["Line unverified", "盘口尚未核实", "Línea sin verificar", "लाइन सत्यापित नहीं", "라인 미확인"],
     "Line điều chỉnh theo yêu cầu": ["Line adjusted at your request", "按您的要求调整盘口", "Línea ajustada a petición del usuario", "आपके अनुरोध पर समायोजित लाइन", "요청에 따라 조정된 라인"],
