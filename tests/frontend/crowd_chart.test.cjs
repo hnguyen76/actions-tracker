@@ -301,6 +301,25 @@ test('the all-sources row follows the history slider', () => {
   assert.equal(trend(b,'tickets_pct').textContent,'DAL ▲3');
 });
 
+test('the all-sources row draws one column per hour, up for the left side, down for the right', () => {
+  const input=withHistory();
+  input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',6,60-5*i,60),side('SEA',-6,40+5*i,40)])]);
+  const b=board(input);
+  const strip=metric=>byClass(b.source('all'),'crowd-spark-row').find(r=>r.dataset.metric===metric);
+  const cols=metric=>byClass(strip(metric),'crowd-spark-col');
+  assert.equal(cols('tickets_pct').length,3);
+  // Tickets for DAL: (30+60)/2=45, (40+55)/2=47.5, (50+50)/2=50 -> below, below, on the line (left side).
+  assert.deepEqual(cols('tickets_pct').map(c=>c.children[0].className),['crowd-spark-b','crowd-spark-b','crowd-spark-a']);
+  // The biggest lean is 10 points or less here, so 5 points fills a quarter of the strip (24 of 48%).
+  assert.equal(cols('tickets_pct')[0].children[0].style.height,'24%');
+  assert.deepEqual(cols('tickets_pct').map(c=>c.className.includes('crowd-spark-now')),[false,false,true]);
+  assert.match(byClass(strip('tickets_pct'),'crowd-spark')[0].getAttribute('aria-label'),/DAL 45% → 50%/);
+  const r=b.range();
+  r.value='0'; r.events.input();
+  assert.deepEqual(cols('money_pct').map(c=>c.className.includes('crowd-spark-now')),[true,false,false]);
+  assert.equal(byClass(board(example()).host,'crowd-spark').length,0,'no history, no strip');
+});
+
 test('Kalshi and Polymarket show each team\'s price and the dollars traded, outside the sportsbook average', () => {
   const input=example();
   input[2].splits.kalshi=quote([{label:'DAL',price_pct:31.5},{label:'SEA',price_pct:68.5}], {volume_usd:787000, provider:'Kalshi'});

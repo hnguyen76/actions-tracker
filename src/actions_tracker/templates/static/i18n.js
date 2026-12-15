@@ -405,6 +405,7 @@
     "Line mở": ["Opening line", "开盘盘口", "Línea de apertura", "ओपनिंग लाइन", "오프닝 라인"],
     "Line hiện tại": ["Current line", "当前盘口", "Línea actual", "मौजूदा लाइन", "현재 라인"],
     "Closing line": ["Closing line", "收盘盘口", "Línea de cierre", "क्लोज़िंग लाइन", "클로징 라인"],
+    "Σ theo giờ": ["Σ by hour", "Σ 按小时", "Σ por hora", "Σ घंटे के अनुसार", "Σ 시간별"],
     "Vé · tiền": ["Tickets · money", "注单 · 资金", "Tickets · dinero", "टिकट · पैसा", "티켓 · 금액"],
     "Vé · tiền lúc banh lăn": ["Tickets · money at kickoff", "开赛时注单 · 资金", "Tickets · dinero al inicio", "शुरुआत पर टिकट · पैसा", "킥오프 시 티켓 · 금액"],
     "Nguồn line": ["Line source", "盘口来源", "Fuente de la línea", "लाइन स्रोत", "라인 출처"],
