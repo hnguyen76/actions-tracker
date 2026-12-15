@@ -170,8 +170,65 @@
     return valid(left) ? left : valid(right) ? 100 - right : null;
   }
 
+  // Side A's average tickets and money share over every sportsbook at each recorded hour (latest reading so far).
+  function summarySeries(market, opts) {
+    const history = market.timeline?.history;
+    if (!history) return null;
+    const times = [...new Set(Object.values(history).flatMap(series => series.map(point => point[0])))].sort();
+    const points = [];
+    for (const time of times) {
+      const splits = {};
+      for (const [id, series] of Object.entries(history)) {
+        const point = series.filter(([at]) => at <= time).at(-1);
+        if (point) splits[id] = point[1];
+      }
+      const books = orderedSources({ ...market, splits }, opts).sources
+        .filter(source => source.family === "book" && source.metrics.length);
+      const share = {};
+      for (const metric of FIELDS.book) {
+        const values = books.map(source => shareA(source.sides, metric)).filter(value => value != null);
+        share[metric] = values.length >= 2 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+      }
+      points.push({ time, ...share });
+    }
+    return points.filter(point => FIELDS.book.some(metric => point[metric] != null)).length >= 2 ? points : null;
+  }
+
+  // One strip per metric: a column per hour, above the 50% line toward side A, below toward side B.
+  function summaryStrip(series, metric, labels, opts, at) {
+    const shown = series.filter(point => point[metric] != null);
+    if (shown.length < 2) return null;
+    const row = node("div", "crowd-metric-row crowd-spark-row");
+    row.setAttribute("data-metric", metric);
+    row.title = opts.tr("Σ theo giờ");
+    row.append(node("span", "crowd-metric-label", opts.tr(METRICS[metric]) + " ⏱"));
+    const bar = node("div", "crowd-bar");
+    const strip = node("div", "crowd-spark");
+    // The largest lean of the game fills half the strip (at least 10 points, so noise stays small).
+    const reach = Math.max(10, ...shown.map(point => Math.abs(point[metric] - 50)));
+    const current = at ? shown.filter(point => point.time <= at).at(-1)?.time : shown.at(-1).time;
+    const pct = value => opts.splitPct(Math.round(value));
+    strip.setAttribute("role", "img");
+    strip.setAttribute("aria-label", opts.tr("Σ theo giờ") + " · " + opts.tr(labels[0]) + " " +
+      pct(shown[0][metric]) + " → " + pct(shown.at(-1)[metric]));
+    for (const point of shown) {
+      const share = point[metric], side = share >= 50 ? "a" : "b";
+      const column = node("span", "crowd-spark-col" + (point.time === current ? " crowd-spark-now" : ""));
+      const fill = node("i", "crowd-spark-" + side);
+      fill.style.height = Math.max(2, Math.round(Math.abs(share - 50) / reach * 48)) + "%";
+      column.append(fill);
+      column.title = opts.splitTime(point.time) + " · " + opts.tr(labels[0]) + " " + pct(share) + " · " +
+        opts.tr(labels[1]) + " " + pct(100 - share);
+      strip.append(column);
+    }
+    strip.append(node("i", "crowd-spark-mid"));
+    bar.append(node("span", "crowd-bar-value crowd-side-a"), strip, node("span", "crowd-bar-value crowd-side-b"));
+    row.append(bar);
+    return row;
+  }
+
   // One row on top: the average of every sportsbook's tickets and money, with the move since the first reading.
-  function summaryGroup(sources, baseline, labels, opts, bars) {
+  function summaryGroup(sources, baseline, labels, opts, bars, series) {
     const books = sources.filter(source => source.family === "book" && source.metrics.length);
     const rows = [];
     for (const metric of FIELDS.book) {
@@ -206,6 +263,12 @@
       trend.setAttribute("data-move", step == null ? "" : String(step));
       if (step != null && baseline.time) trend.title = opts.tr("Thay đổi từ {time}", { time: opts.splitTime(baseline.time) });
       group.append(metricRow(metric, sides, opts, bars, "all", step == null ? null : trend));
+    }
+    if (series) {
+      for (const metric of FIELDS.book) {
+        const strip = summaryStrip(series, metric, labels, opts, opts.selection.hour);
+        if (strip) group.append(strip);
+      }
     }
     return group;
   }
@@ -348,11 +411,13 @@
       const parsed = orderedSources(shown, opts);
       const first = orderedSources({ ...market, splits: firstSplits }, opts);
       const baseline = { time: firstTime, sides: new Map(first.sources.filter(source => source.quote).map(source => [source.id, source.sides])) };
-      if (parsed.sources.length || market.timeline || opts.historyStatus) available.set(market.market, { market: shown, baseline, ...parsed });
+      if (parsed.sources.length || market.timeline || opts.historyStatus) {
+        available.set(market.market, { market: shown, baseline, series: summarySeries(market, opts), ...parsed });
+      }
     }
     if (!available.size) return null;
     const selection = opts.selection;
-    const { market, labels, sources, baseline } = available.get(selection.market) || available.get("spread") || available.values().next().value;
+    const { market, labels, sources, baseline, series } = available.get(selection.market) || available.get("spread") || available.values().next().value;
     selection.market = market.market;
     const switches = node("div", "crowd-market-switch");
     switches.setAttribute("role", "group");
@@ -383,7 +448,7 @@
       figure.append(caption);
     }
     const rows = node("div", "crowd-chart-rows"), bars = new Map();
-    const summary = labels.length === 2 ? summaryGroup(sources, baseline, labels, opts, bars) : null;
+    const summary = labels.length === 2 ? summaryGroup(sources, baseline, labels, opts, bars, series) : null;
     if (summary) rows.append(summary);
     for (const source of sources) rows.append(sourceGroup(source, market, opts, bars));
     figure.append(rows);
