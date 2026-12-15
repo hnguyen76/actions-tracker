@@ -184,6 +184,44 @@ def _match(games: list[dict], events: list[dict]) -> dict[int, dict]:
     return out
 
 
+SHARP_LEAD_MIN = 75      # read Pinnacle when a game kicks off within this many minutes
+SHARP_FRESH_MIN = 90     # ... and it has no Pinnacle read from this close to its kickoff yet
+SHARP_MIN_CREDITS = 20
+
+
+def _collect_sharp(conn, api, league: str, now: str) -> None:
+    """Pinnacle spread/total for every upcoming game of the league, read once per game about an hour before
+    kickoff (one 2-credit call covers the whole slate). A failure here never fails the league's run."""
+    games = [dict(r) for r in conn.execute(
+        "SELECT id, start_time, home_name, away_name, odds_event_id FROM games WHERE league = ? AND start_time > ?",
+        (league, now))]
+    soon = _shift(now, minutes=SHARP_LEAD_MIN)
+    due = [g for g in games if g["start_time"] <= soon and not conn.execute(
+        "SELECT 1 FROM sharp_lines WHERE game_id = ? AND julianday(captured_at) >= julianday(?) - ? / 1440.0",
+        (g["id"], g["start_time"], SHARP_FRESH_MIN)).fetchone()]
+    if not due:
+        return
+    if api.remaining is not None and api.remaining < SHARP_MIN_CREDITS:
+        print(f"[{league}] Pinnacle: chi con {api.remaining} credit, bo qua")
+        return
+    try:
+        lines = parse_lines(api.sharp(league))
+    except Exception as e:  # noqa: BLE001
+        print(f"[{league}] Pinnacle: chua lay duoc ({e})")
+        return
+    events = list({l["event_id"]: l for l in lines}.values())
+    matched = _match(games, events)
+    by_event: dict[str, list[dict]] = {}
+    for l in lines:
+        by_event.setdefault(l["event_id"], []).append(l)
+    conn.executemany(
+        "INSERT OR REPLACE INTO sharp_lines(game_id, book, market, side, line, odds, captured_at) VALUES (?,?,?,?,?,?,?)",
+        [(gid, "pinnacle", l["market"], l["side"], l["line"], l["odds"], now)
+         for gid, e in matched.items() for l in by_event[e["event_id"]]])
+    conn.commit()
+    print(f"[{league}] Pinnacle: {len(matched)}/{len(games)} tran sap da")
+
+
 def _recent(conn, key: str, now: str, hours: float) -> bool:
     """True when `key` (a meta timestamp) was set less than `hours` before `now`."""
     last = db.get_meta(conn, key)
@@ -307,7 +345,7 @@ def _refresh_game_news(conn, now, fetcher, force=False):
 def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fetcher, now: str,
         odds_api=None, budget: bool = False, telegram: tuple | None = None, news_fetcher=None,
         live_get=None, samples: bool = False, soccer: bool = False, draftkings_fetch=None, yahoo_collect=None,
-        boards_collect=None, schedule_collect=None, markets_collect=None) -> int:
+        boards_collect=None, schedule_collect=None, markets_collect=None, sharp_api=None) -> int:
     """Exit codes: 0 ok, 1 every league failed, 2 page structure changed, 3 unexpected error,
     4 Excel file open, 5 no The Odds API key."""
     conn = db.connect(db_path)
@@ -318,6 +356,8 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
             errors += _collect_rules(conn, fetcher, league, now)
         if odds_api is not None:
             errors += _collect_odds(conn, odds_api, league, now, budget)
+        if sharp_api is not None:
+            _collect_sharp(conn, sharp_api, league, now)
         if live_get is not None:  # ESPN (free): lines before kickoff, live and final scores
             from actions_tracker import live
             try:
@@ -366,6 +406,8 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
         print("CANH BAO: khong co nguon ti so/line (ESPN tat, chua co ODDS_API_KEY) - chi luu picks.")
     elif odds_api is not None and odds_api.remaining is not None:
         db.set_meta(conn, "odds_api_remaining", str(odds_api.remaining))
+    if sharp_api is not None and sharp_api is not odds_api and sharp_api.remaining is not None:
+        db.set_meta(conn, "odds_api_remaining", str(sharp_api.remaining))
         print(f"The Odds API con {odds_api.remaining} credit.")
 
     # ESPN lines are collected after the per-league rule pass. Re-evaluate once so a newly observed
@@ -751,6 +793,9 @@ def main(argv: list[str] | None = None) -> int:
         # The Odds API costs credits: only used when asked (--odds-api); ESPN (free) supplies lines and scores
         key = load_key(Path.cwd()) if getattr(args, "odds_api", False) else None
         fetcher, api = Fetcher(), (OddsApi(key) if key else None)
+    # Pinnacle (sharp book): the scheduled update reads it about an hour before kickoff when a key is saved.
+    sharp_key = None if getattr(args, "offline", None) or not getattr(args, "budget", False) else load_key(Path.cwd())
+    sharp_api = api or (OddsApi(sharp_key) if sharp_key else None)
     if args.cmd == "alert":
         from actions_tracker.alerts import load_telegram
         return alert(Path(args.db), Path(args.report), Path(args.site), leagues, fetcher, utc_now, api,
@@ -767,7 +812,8 @@ def main(argv: list[str] | None = None) -> int:
                boards_collect=None if getattr(args, "offline", None) else partial(collect_public_boards, leagues=leagues),
                markets_collect=None if getattr(args, "offline", None) else partial(collect_prediction_markets,
                                                                                   leagues=leagues),
-               schedule_collect=None if getattr(args, "offline", None) else collect_daily_schedule)
+               schedule_collect=None if getattr(args, "offline", None) else collect_daily_schedule,
+               sharp_api=sharp_api)
 
 
 if __name__ == "__main__":

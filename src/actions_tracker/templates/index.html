@@ -1947,6 +1947,7 @@ const DATA = /*__DATA__*/null;
     money_gap_mine: "💰 TIỀN > VÉ · Bên bạn {team}: vé {tickets} · tiền {money} ({gap}) · {sources} nguồn",
     money_gap_opponent: "💰 TIỀN > VÉ · Bên kia {team}: vé {tickets} · tiền {money} ({gap}) · {sources} nguồn",
     game_crowd_heavy: "🔥 ĐÔNG ÁP ĐẢO · {market} {team}: vé {tickets} · tiền {money} · {sources} nguồn",
+    game_sharp_line: "📌 PINNACLE · {market} {team}{pin} · DK {dk} · DK tốt hơn: {best}",
     crowd_heavy_mine: "🔥 ĐÔNG ÁP ĐẢO · Bên bạn {team}: vé {tickets} · tiền {money} · {sources} nguồn",
     crowd_heavy_opponent: "🔥 ĐÔNG ÁP ĐẢO · Bên kia {team}: vé {tickets} · tiền {money} · {sources} nguồn",
   });
@@ -2129,6 +2130,7 @@ const DATA = /*__DATA__*/null;
     } else if (kind === "public_money") values.label = tr(args.label);
     else if (kind === "backup_qb") { values.label = tr(args.label); values.replacement = tr(args.replacement); }
     else if (kind === "game_line_move") { values.market = tr(args.market); values.team = args.team ? args.team + " " : ""; }
+    else if (kind === "game_sharp_line") values.market = tr(args.market);
     else if (/^(game_money_gap|money_gap_|game_crowd_heavy|crowd_heavy_)/.test(kind)) {
       values.market = tr(args.market || ""); values.team = tr(args.team || "");
     }
@@ -5412,7 +5414,7 @@ const DATA = /*__DATA__*/null;
     }));
   }
 
-  const SPLIT_METHODS = [["tickets", "Theo vé"], ["money", "Theo tiền"], ["sharp", "Tiền > vé 10+"]];
+  const SPLIT_METHODS = [["tickets", "Theo vé"], ["money", "Theo tiền"], ["sharp", "Tiền > vé 10+"], ["crowd", "🔥 Vé & tiền ≥ 70%"]];
   function splitResultsTable(rows, filter = {}) {
     const part = rows.filter((r) => (!filter.league || r.league === filter.league)
       && (!filter.market || r.market === filter.market) && (!filter.days || r.day_group === filter.days));

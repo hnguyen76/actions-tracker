@@ -346,3 +346,41 @@ def test_alert_big_totals_lists_only_totals_with_five_experts(capsys):
     assert len(lines) == 1 and "A@B (over 4 / under 1)" in lines[0]
     assert "TOTAL >= 5" in capsys.readouterr().out
 
+
+
+def test_pinnacle_is_read_once_per_game_about_an_hour_before_kickoff(tmp_path):
+    from actions_tracker.cli import _collect_sharp
+
+    class SharpApi:
+        def __init__(self, remaining=100, fail=False):
+            self.remaining, self.fail, self.calls = remaining, fail, 0
+
+        def sharp(self, league):
+            self.calls += 1
+            if self.fail:
+                raise OddsApiError("HTTP 401")
+            return [{"id": "ev1", "commence_time": "2026-11-09T23:00:00Z", "home_team": "Boston Celtics",
+                     "away_team": "New York Knicks", "bookmakers": [{"key": "pinnacle", "markets": [
+                         {"key": "spreads", "outcomes": [{"name": "Boston Celtics", "point": -4.5, "price": -105},
+                                                          {"name": "New York Knicks", "point": 4.5, "price": -105}]},
+                         {"key": "totals", "outcomes": [{"name": "Over", "point": 221.5, "price": -110},
+                                                         {"name": "Under", "point": 221.5, "price": -110}]}]}]}]
+
+    c = db.connect(tmp_path / "a.db")
+    db.upsert_games(c, [{"id": 5, "league": "nba", "start_time": "2026-11-09T23:00:00.000Z",
+                         "home_name": "Boston Celtics", "away_name": "New York Knicks"}], "t")
+    api = SharpApi()
+    _collect_sharp(c, api, "nba", "2026-11-09T21:00:00.000Z")       # two hours out: not yet
+    assert api.calls == 0
+    _collect_sharp(c, api, "nba", NOW)                              # 60 minutes out
+    assert sorted(tuple(r) for r in c.execute("select market, side, line, odds from sharp_lines where game_id=5")) == [
+        ("spread", "away", 4.5, -105), ("spread", "home", -4.5, -105),
+        ("total", "over", 221.5, -110), ("total", "under", 221.5, -110)]
+    _collect_sharp(c, api, "nba", "2026-11-09T22:15:00.000Z")       # already read for this kickoff
+    assert api.calls == 1
+    c.execute("delete from sharp_lines")
+    low = SharpApi(remaining=5)
+    _collect_sharp(c, low, "nba", NOW)
+    assert low.calls == 0
+    _collect_sharp(c, SharpApi(fail=True), "nba", NOW)               # a refused key never stops the run
+    assert c.execute("select count(*) from sharp_lines").fetchone()[0] == 0

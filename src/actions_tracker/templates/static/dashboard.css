@@ -369,7 +369,7 @@ section.panel { padding-top: 14px; }
 .split-results-all th, .split-results-all td { font-weight: 700; }
 @media (max-width: 600px) {
   .table-scroll .split-results tbody th { grid-column: 1 / -1; padding: 0; border: 0; font-size: 15px; }
-  .table-scroll .split-results tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .table-scroll .split-results tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .table-scroll .split-results td { padding: 0; border: 0; }
   .table-scroll .split-results td b { font-size: 14px; }
 }

@@ -712,3 +712,19 @@ def test_crowd_heavy_needs_seventy_percent_of_tickets_and_money_on_spread_or_tot
     heavy = s[s.signal_kind.str.startswith("crowd_heavy")]
     assert list(zip(heavy.signal_kind, heavy.tone, heavy.text)) == [
         ("crowd_heavy_opponent", "⚪", "🔥 ĐÔNG ÁP ĐẢO · Bên kia DEN: vé 82% · tiền 74% · 1 nguồn")]
+
+
+def test_pinnacle_line_shows_when_it_differs_from_draftkings_by_half_a_point():
+    from actions_tracker.analysis.signals import game_signals
+    game = {"league": "nfl", "away_abbr": "PIT", "home_abbr": "JAX"}
+    prices = {"spread": [{"side": "away", "line": 6.0}, {"side": "home", "line": -6.0}],
+              "total": [{"side": "over", "line": 37.5}]}
+    sharp = {"spread": {"away": {"line": 5.5, "odds": -108}}, "total": {"over": {"line": 38.0, "odds": -110}}}
+    got = game_signals(game, {}, prices, [], {}, None, sharp)
+    assert [(s["text"], s["signal_kind"], s["highlight"]) for s in got] == [
+        ("📌 PINNACLE · Spread PIT +5,5 · DK +6 · DK tốt hơn: PIT +6", "game_sharp_line", True),
+        ("📌 PINNACLE · Total 38 · DK 37,5 · DK tốt hơn: Over 37,5", "game_sharp_line", True)]
+    sharp["spread"]["away"]["line"] = 6.5   # DraftKings gives the home side the extra half point
+    sharp["total"]["over"]["line"] = 37.5   # same number: nothing to show
+    got = game_signals(game, {}, prices, [], {}, None, sharp)
+    assert [s["text"] for s in got] == ["📌 PINNACLE · Spread PIT +6,5 · DK +6 · DK tốt hơn: JAX -6"]

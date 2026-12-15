@@ -22,6 +22,9 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 - Kalshi / Polymarket (`prediction_markets.py`, public APIs, no key): the update run stores each tracked game's
   winner-market price (win chance) and total $ traded in `data/private/prediction_markets.sqlite3` (phone only);
   shown as sources in the splits chart (ML) and as a ⚪ signal.
+- Pinnacle (sharp book): when `.odds_api_key` is on the phone, the `update` run reads Pinnacle spread/total from
+  The Odds API once per game about an hour before kickoff (one 2-credit call per league slate, skipped under 20
+  credits; table `sharp_lines`). The schedule shows 📌 PINNACLE when it differs from DraftKings by 0.5+ points.
 - Game context signals from ESPN: QB DỰ BỊ (depth chart QB2 when QB1 is Out/Doubtful, or QB1 ≠ season passer),
   PHỤC THÙ (last meeting this season: NBA season series, NFL/NCAAF away team's schedule), ĐỘNG LỰC (NFL only, from
   playoff chances: one side alive 5–95%, the other out or clinched).

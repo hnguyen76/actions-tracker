@@ -33,17 +33,20 @@ def test_last_pregame_reading_graded_by_tickets_money_and_sharp_gap(tmp_path):
         # a reading after kickoff is ignored
         _row("spread", "away", 10, 10, at="2026-12-07T02:00:00.000Z"), _row("spread", "home", 90, 90, at="2026-12-07T02:00:00.000Z"),
         _row("total", "over", 75, 40), _row("total", "under", 25, 60),
+        _row("ml", "away", 80, 90), _row("ml", "home", 20, 10),
     ]
     out = split_results(rows, _conn(tmp_path))
     spread = {r["method"]: r for r in _by(out, market="spread")}
     assert {m: (r["pick"], r["line"], r["result"]) for m, r in spread.items()} == {
-        "tickets": ("HOU", -3.0, "win"), "money": ("HOU", -3.0, "win"), "sharp": ("HOU", -3.0, "win")}
+        "tickets": ("HOU", -3.0, "win"), "money": ("HOU", -3.0, "win"), "sharp": ("HOU", -3.0, "win"),
+        "crowd": ("HOU", -3.0, "win")}  # 70% of tickets and 86% of money
     assert spread["tickets"]["tickets_pct"] == 70 and spread["tickets"]["money_pct"] == 86
     assert round(spread["tickets"]["units"], 3) == 0.909
     total = {r["method"]: r for r in _by(out, market="total")}
     # 47 points: over 44.5 wins; money and the sharp gap sit on the under
     assert {m: (r["pick"], r["result"]) for m, r in total.items()} == {
-        "tickets": ("Over", "win"), "money": ("Under", "loss"), "sharp": ("Under", "loss")}
+        "tickets": ("Over", "win"), "money": ("Under", "loss"), "sharp": ("Under", "loss")}  # no 🔥: money 40/60
+    assert "crowd" not in {r["method"] for r in _by(out, market="ml")}  # never on moneyline
     assert total["money"]["units"] == -1.0
     assert {r["split_source"] for r in out} == {"draftkings"} and {r["day_group"] for r in out} == {"T7-CN"}
     assert {r["kind"] for r in out} == {"split_result"} and {r["et_date"] for r in out} == {"2026-12-06"}

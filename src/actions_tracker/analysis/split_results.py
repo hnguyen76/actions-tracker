@@ -1,8 +1,9 @@
 """Private research: how each public split source's side did once the game was graded.
 
-For every finished game, market and source the last reading taken before kickoff is graded three ways:
-the side with more tickets, the side with more money, and the side whose money share beats its ticket share
-by at least ``SHARP_GAP`` points. Closing lines (ESPN/DraftKings) grade the side; the source's own line is
+For every finished game, market and source the last reading taken before kickoff is graded four ways:
+the side with more tickets, the side with more money, the side whose money share beats its ticket share
+by at least ``SHARP_GAP`` points, and (spread / total) the side holding at least ``CROWD_HEAVY`` % of both
+tickets and money (the 🔥 signal). Closing lines (ESPN/DraftKings) grade the side; the source's own line is
 the fallback. Results go to the password-gated Research journal only. Research numbers, not a betting rule.
 """
 
@@ -17,6 +18,7 @@ from actions_tracker.config import TZ
 from actions_tracker.grading import grade_side
 
 SHARP_GAP = 10
+CROWD_HEAVY = 70
 SIDES = {"spread": ("away", "home"), "ml": ("away", "home"), "total": ("over", "under")}
 LABELS = {"draftkings": "DraftKings", "yahoo": "Yahoo Sports", "fliff": "Fliff"}
 
@@ -61,6 +63,8 @@ def _pick_side(a: tuple[str, dict], b: tuple[str, dict], method: str) -> str | N
         return None if ma is None or mb is None or ma == mb else side_a if ma > mb else side_b
     if None in (ta, tb, ma, mb):
         return None
+    if method == "crowd":
+        return side_a if min(ta, ma) >= CROWD_HEAVY else side_b if min(tb, mb) >= CROWD_HEAVY else None
     return side_a if ma - ta >= SHARP_GAP else side_b if mb - tb >= SHARP_GAP else None
 
 
@@ -121,7 +125,9 @@ def split_results(rows: list[dict], conn: sqlite3.Connection) -> list[dict]:
         game, first = games[game_id], next(iter(sides.values()))
         a, b = SIDES[market]
         local = game["start"].tz_convert(TZ)
-        for method in ("tickets", "money", "sharp"):
+        for method in ("tickets", "money", "sharp", "crowd"):
+            if method == "crowd" and market == "ml":
+                continue  # moneyline favourites always draw the crowd
             side = _pick_side((a, sides[a]), (b, sides[b]), method)
             if side is None:
                 continue

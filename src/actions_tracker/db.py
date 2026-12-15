@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS line_snapshots(
 CREATE TABLE IF NOT EXISTS league_status(
     league TEXT PRIMARY KEY, last_success_at TEXT, last_error TEXT, last_error_at TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS sharp_lines(
+  game_id INTEGER, book TEXT, market TEXT, side TEXT, line REAL, odds INTEGER, captured_at TEXT,
+  PRIMARY KEY(game_id, book, market, side, captured_at));
 CREATE TABLE IF NOT EXISTS pick_form(
     pick_id INTEGER PRIMARY KEY, expert_id INTEGER, league TEXT, captured_at TEXT,
     streak_type TEXT, streak_value INTEGER, units_30 REAL, wins_30 INTEGER, losses_30 INTEGER, pushes_30 INTEGER);

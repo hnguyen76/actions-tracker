@@ -179,6 +179,11 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
               AND ((s.market='ml' AND s.odds IS NOT NULL) OR (s.market!='ml' AND s.line IS NOT NULL))
         ) WHERE seq=1""", (now,))
     public_rows = grouped(f"SELECT * FROM public_splits WHERE game_id IN ({placeholders})")
+    sharp_rows = grouped(f"""
+        SELECT s.game_id, s.market, s.side, s.line, s.odds, s.captured_at FROM sharp_lines s JOIN games g ON g.id=s.game_id
+        WHERE s.game_id IN ({placeholders}) AND julianday(s.captured_at) < julianday(g.start_time)
+          AND julianday(s.captured_at) <= julianday(?)
+        ORDER BY julianday(s.captured_at)""", (now,))
     contexts = grouped(f"SELECT * FROM game_context WHERE game_id IN ({placeholders})")
     openings = grouped(f"SELECT * FROM opening_lines WHERE game_id IN ({placeholders})")
     saved_ranks = grouped(f"SELECT * FROM game_player_rankings WHERE game_id IN ({placeholders})")
@@ -247,8 +252,11 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
             row.update({k: score.get(k) for k in ("away_score", "home_score", "detail")})
         markets_quotes = {source: board[(i, "ml")] for source, board in sources.items() if source in PREDICTION
                           for i in game_ids if (i, "ml") in board}
+        sharp = {}
+        for row in sharp_rows[gid]:  # oldest first: the last read wins
+            sharp.setdefault(row["market"], {})[row["side"]] = row
         signals = game_signals(game, context, prices, playoff.get(gid) or [p for i in game_ids for p in playoff.get(i, [])],
-                               markets_quotes, {m["market"]: m["splits"] for m in markets})
+                               markets_quotes, {m["market"]: m["splits"] for m in markets}, sharp)
         row.update(state=state, context=context, signals=signals, weather=weather, technique=technical, markets=markets,
                    player_rankings=latest_ranks, player_rankings_checked_at=checked_at)
         output.append(_json_safe(row))
