@@ -554,6 +554,7 @@ tr.spread-flip-rule-row > td:first-child { box-shadow: inset 4px 0 0 var(--warni
 .past-recent { display: grid; gap: 8px; }
 .past-recent-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 15px; background: var(--surface-2); }
 .past-recent-row > div { display: grid; gap: 3px; min-width: 0; }
+.past-recent-row .past-split { color: var(--text); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
 .past-detail { margin-top: 14px; }
 .past-detail > summary { cursor: pointer; font-weight: 700; }
 .past-detail[open] > summary { margin-bottom: 14px; }

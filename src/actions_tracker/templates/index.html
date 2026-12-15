@@ -4184,13 +4184,20 @@ const DATA = /*__DATA__*/null;
         el("b", { text: s.n ? recordText(s) : "Chưa có dữ liệu" }),
         el("small", { text: `${part.length} kèo theo cách Mon–Fri/Sat–Sun` }));
     }));
+    const splitText = (r) => {
+      if (r.split_tickets === null || r.split_tickets === undefined) return "";
+      const [away, home] = String(r.match || "").split("@");
+      const team = { away, home, over: "Over", under: "Under" }[r.side] || "";
+      return `${team} 🎟${Math.round(r.split_tickets)}% 💰${Math.round(r.split_money)}%`;
+    };
     const recent = (target, part, weekendMode) => {
       const host = document.getElementById(target);
       host.replaceChildren(...part.slice(0, 8).map((r) => {
         const result = methodResult(r), action = weekendMode ? `Ngược ${r.pick}` : `Theo ${r.pick}`;
         return el("article", { class: "past-recent-row" },
           el("div", {}, el("b", { text: `${r.et_date} · ${leagueName(r.league)} · ${vs(r.match)}` }),
-            el("span", { text: `${MARKET_LABEL[r.market] || r.market} · ${action} · expert ${num(r.votes)}/${num(r.total_votes)}` })),
+            el("span", { text: `${MARKET_LABEL[r.market] || r.market} · ${action} · expert ${num(r.votes)}/${num(r.total_votes)}` }),
+            splitText(r) ? el("small", { class: "past-split", title: tr("Vé · tiền lúc banh lăn"), text: splitText(r) }) : null),
           resultPill(result));
       }));
       if (!part.length) host.append(el("div", { class: "empty", text: emptyText() }));
@@ -4210,6 +4217,7 @@ const DATA = /*__DATA__*/null;
       { label: "Kèo", value: (r) => MARKET_LABEL[r.market] || r.market },
       { label: "Cách tính", value: (r) => r.day_group === "T7-CN" ? `Ngược ${r.pick}` : `Theo ${r.pick}` },
       { label: "Expert", num: true, value: (r) => `${num(r.votes)}/${num(r.total_votes)} (${num(r.majority_pct)}%)` },
+      { label: "Vé · tiền", value: (r) => splitText(r) || "–", sort: (r) => r.split_money ?? -1 },
       { label: "Nguồn line", value: (r) => r.market === "ml" ? "Moneyline" : r.line_source === "odds_api_close" ? "Thị trường" : "Proxy expert" },
       { label: "Kết quả cách này", value: (r) => resultPill(methodResult(r)), sort: methodResult },
     ];
