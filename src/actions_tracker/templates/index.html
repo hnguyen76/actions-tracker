@@ -2363,9 +2363,19 @@ const DATA = /*__DATA__*/null;
   function weatherCell(r, fixtureWeather = null) {
     if (!weatherMap) weatherMap = new Map(T("Weather").map((w) => [Number(w.game_id), w]));
     const w = fixtureWeather || weatherMap.get(Number(r.game_id));
-    if (!w) return el("span", { class: "news-empty", text: "Chưa có dự báo" });
-    if (w.indoor) return el("div", { class: "wx" }, el("div", { text: "Sân trong nhà" }),
+    const storedVenue = r.league === "ncaaf" ? T("Venues").find(v => Number(v.game_id) === Number(r.game_id)) : null;
+    const venue = r.league === "ncaaf" ? (r.venue || storedVenue || w) : null;
+    const title = venue?.event_title || storedVenue?.event_title;
+    const place = venue ? venueDetails(venue) || (storedVenue && venueDetails(storedVenue)) || (w && venueDetails(w)) : "";
+    const site = [place, venue?.neutral_site ? tr("Sân trung lập") : ""].filter(Boolean).join(" · ");
+    const heading = title || site ? el("div", { class: "wx-venue" },
+      title ? el("b", { text: title }) : null, site ? el("div", { text: site }) : null) : null;
+    if (w?.indoor || (!w && venue?.indoor)) return el("div", { class: "wx" }, heading, el("div", { text: "Sân trong nhà" }),
       el("span", { class: "pill", text: "Không ảnh hưởng" }));
+    if (!w) {
+      const empty = el("span", { class: "news-empty", text: "Chưa có dự báo" });
+      return heading ? el("div", { class: "wx" }, heading, empty) : empty;
+    }
     const parts = [];
     if (w.temp_f !== null && w.temp_f !== undefined) parts.push(`${Math.round(w.temp_f)}°F`);
     if (w.precip_pct !== null && w.precip_pct !== undefined) parts.push(`mưa ${Math.round(w.precip_pct)}%`);
@@ -2384,7 +2394,7 @@ const DATA = /*__DATA__*/null;
         : good ? { t: `Có lợi nhẹ (${bad.join(", ")} → ít điểm)`, c: "win" }
         : { t: `Bất lợi nhẹ (${bad.join(", ")} → ít điểm)`, c: "loss" };
     }
-    return el("div", { class: "wx" }, el("div", { text: parts.join(" · ") || (w.condition || "–") }),
+    return el("div", { class: "wx" }, heading, el("div", { text: parts.join(" · ") || (w.condition || "–") }),
       w.condition && parts.length ? el("div", { class: "muted", text: w.condition }) : null,
       el("span", { class: "pill " + effect.c, text: effect.t }));
   }
@@ -3165,7 +3175,7 @@ const DATA = /*__DATA__*/null;
     if (rankings || standing) blocks.push(detailBlock("Xếp hạng", rankings || standing));
     const venue = game.venue || {};
     const place = venueDetails(venue);
-    if (place || venue.neutral_site) blocks.push(detailBlock(venue.neutral_site ? "Sân trung lập" : "Sân thi đấu", place || tr("Sân trung lập")));
+    if (game.league !== "ncaaf" && (place || venue.neutral_site)) blocks.push(detailBlock(venue.neutral_site ? "Sân trung lập" : "Sân thi đấu", place || tr("Sân trung lập")));
     const context = game.context || {};
     const health = ["away", "home"].flatMap((side) => {
       const team = game[side + "_abbr"], rest = context[side + "_rest_days"], backup = context[side + "_qb_backup"];
@@ -3185,7 +3195,10 @@ const DATA = /*__DATA__*/null;
     contextBlock("Media_ATS", "Chuyên gia chọn spread", atsPicksCell);
     contextBlock("Media_Picks", "Chuyên gia chọn winner", mediaPicksCell);
     contextBlock("Pregame_Playoff", "Playoff", playoffContextCell);
-    if (game.weather && Object.keys(game.weather).length) blocks.push(detailBlock("Thời tiết (giờ đá)", weatherCell(game, game.weather)));
+    if (game.league === "ncaaf" || (game.weather && Object.keys(game.weather).length)) {
+      const weather = game.weather && Object.keys(game.weather).length ? game.weather : null;
+      blocks.push(detailBlock("Thời tiết (giờ đá)", weatherCell(game, weather)));
+    }
     else contextBlock("Weather", "Thời tiết (giờ đá)", weatherCell);
     if (blocks.length) content.append(el("div", { class: "detail-grid" }, ...blocks));
     const technique = fixtureTechnique(game);
