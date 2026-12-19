@@ -72,3 +72,15 @@ def test_college_labels_and_publisher_logos_have_sport_specific_codes():
     assert [(q["side"], q["tickets_pct"], q["money_pct"], q["line"]) for q in rows] == [
         ("away", 64, 60, 1.5), ("home", 36, 40, -1.5)]
     assert fetch_splits([game], NOW, {url: page.replace("/ncaaf/100", "/nba/100")}.__getitem__, league="ncaaf") == []
+
+
+def test_college_card_can_mix_two_team_logo_formats():
+    game = dict(GAME, league="ncaaf", away_abbr="IU", home_abbr="BYU")
+    page = (_card(labels=("IU (-1.5)", "BYU (+1.5)"))
+            .replace("/teamlogos/nfl/100/dal.png", "/teamlogos/ncaaf/100/iu.png")
+            .replace("/teamlogos/nfl/100/sea.png", "https://assets.actionnetwork.com/403115_byu.png"))
+    rows = fetch_splits([game], NOW, lambda _: page, league="ncaaf")
+    assert [(r["side"], r["line"]) for r in rows] == [("away", -1.5), ("home", 1.5)]
+    assert fetch_splits([game], NOW, lambda _: page.replace("assets.actionnetwork.com", "example.org"),
+                        league="ncaaf") == []
+    assert fetch_splits([dict(game, home_abbr="UTAH")], NOW, lambda _: page, league="ncaaf") == []
