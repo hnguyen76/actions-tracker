@@ -149,3 +149,20 @@ def test_slow_weather_stops_at_deadline_and_rotates_to_unattempted_games(tmp_pat
         assert max(Counter(starts).values()) == 1  # Even though old attempts have aged out each hour.
     assert len(stored) == len(games)
     assert set(starts[:4]) == set(range(4))
+
+
+def test_postseason_headline_survives_a_venue_update_and_legacy_schema(tmp_path):
+    c = db.connect(tmp_path / "bowl.db")
+    c.execute("""CREATE TABLE game_venues(game_id INTEGER PRIMARY KEY, venue TEXT,
+        city TEXT, state TEXT, neutral_site INTEGER, updated_at TEXT)""")
+    db.upsert_games(c, [dict(id=1, league="ncaaf", start_time=KICK, home_abbr="BYU", away_abbr="IU")], NOW)
+    comp = {"venue": {"fullName": "LaVell Edwards Stadium", "address": {"city": "Provo", "state": "UT"}},
+            "notes": [{"type": "event", "headline": "College Football Playoff First Round Game"}]}
+    regular = weather.parse_venue({"season": {"type": 2}}, comp)
+    assert "event_title" not in regular
+    playoff = weather.parse_venue({"season": {"type": 3}}, comp)
+    weather.store_venues(c, {1: playoff}, NOW)
+    weather.store_venues(c, {1: regular}, NOW)
+    row = weather.venue_table(c, NOW).iloc[0]
+    assert (row.event_title, row.venue, row.city, row.state) == (
+        "College Football Playoff First Round Game", "LaVell Edwards Stadium", "Provo", "UT")

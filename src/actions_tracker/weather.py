@@ -37,7 +37,12 @@ def parse_venue(event: dict, comp: dict) -> dict:
     w = event.get("weather") or comp.get("weather") or {}
     addr = v.get("address") or {}
     neutral = comp.get("neutralSite")
-    return {"venue": v.get("fullName"), "city": addr.get("city"), "state": addr.get("state"),
+    event_title = None
+    if (event.get("season") or {}).get("type") == 3:
+        event_title = next((note["headline"].strip() for note in comp.get("notes") or []
+                            if note.get("type") == "event" and isinstance(note.get("headline"), str)
+                            and note["headline"].strip()), None)
+    return {**({"event_title": event_title} if event_title else {}), "venue": v.get("fullName"), "city": addr.get("city"), "state": addr.get("state"),
             "neutral_site": neutral if isinstance(neutral, bool) else None,
             "indoor": bool(v.get("indoor")), "condition": w.get("displayValue"),
             "temp_f": w.get("temperature")}
@@ -46,7 +51,9 @@ def parse_venue(event: dict, comp: dict) -> dict:
 def _venue_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS game_venues(
         game_id INTEGER PRIMARY KEY, venue TEXT, city TEXT, state TEXT,
-        neutral_site INTEGER, updated_at TEXT)""")
+        neutral_site INTEGER, updated_at TEXT, event_title TEXT)""")
+    if not any(row[1] == "event_title" for row in conn.execute("PRAGMA table_info(game_venues)")):
+        conn.execute("ALTER TABLE game_venues ADD COLUMN event_title TEXT")
 
 
 def store_venues(conn: sqlite3.Connection, games: dict, now: str) -> int:
@@ -58,10 +65,10 @@ def store_venues(conn: sqlite3.Connection, games: dict, now: str) -> int:
             continue
         neutral = v.get("neutral_site")
         neutral = int(neutral) if isinstance(neutral, bool) else None
-        if not any(v.get(k) for k in ("venue", "city", "state")) and neutral is None:
+        if not any(v.get(k) for k in ("venue", "city", "state", "event_title")) and neutral is None:
             continue
-        conn.execute("""INSERT INTO game_venues(game_id, venue, city, state, neutral_site, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO UPDATE SET
+        conn.execute("""INSERT INTO game_venues(game_id, venue, city, state, neutral_site, updated_at, event_title)
+            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO UPDATE SET
             venue=COALESCE(excluded.venue, game_venues.venue),
             city=COALESCE(excluded.city, game_venues.city),
             state=COALESCE(excluded.state, game_venues.state),
@@ -70,8 +77,9 @@ def store_venues(conn: sqlite3.Connection, games: dict, now: str) -> int:
                 WHEN excluded.venue IS NOT NULL AND game_venues.venue IS NOT NULL
                      AND excluded.venue != game_venues.venue THEN NULL
                 ELSE game_venues.neutral_site END,
-            updated_at=excluded.updated_at""",
-            (gid, v.get("venue"), v.get("city"), v.get("state"), neutral, now))
+            updated_at=excluded.updated_at,
+            event_title=COALESCE(excluded.event_title, game_venues.event_title)""",
+            (gid, v.get("venue"), v.get("city"), v.get("state"), neutral, now, v.get("event_title")))
         done += 1
     conn.commit()
     return done
@@ -83,7 +91,7 @@ def venue_table(conn: sqlite3.Connection, now: str) -> pd.DataFrame:
     rows = conn.execute("SELECT v.* FROM game_venues v JOIN games g ON g.id = v.game_id WHERE g.start_time >= ?",
                         (since,)).fetchall()
     return pd.DataFrame([dict(r) for r in rows],
-                        columns=["game_id", "venue", "city", "state", "neutral_site", "updated_at"])
+                        columns=["game_id", "venue", "city", "state", "neutral_site", "updated_at", "event_title"])
 
 
 def _schema(conn):
