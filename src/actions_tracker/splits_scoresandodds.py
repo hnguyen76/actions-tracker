@@ -11,6 +11,7 @@ from actions_tracker.public_split_teams import board_team_code
 BOARD = "https://www.scoresandodds.com/nfl/consensus-picks"
 PROVIDER = "ScoresAndOdds"
 _MARKETS = {"moneyline": "ml", "spread": "spread", "total": "total"}
+_COLLEGE_ASSET_LOGO = re.compile(r"https://assets\.actionnetwork\.com/\d+_([a-z0-9-]{2,8})\.png", re.I)
 
 
 def _instant(value):
@@ -109,8 +110,14 @@ def fetch_splits(games, now, get_text=None, *, league="nfl"):
         headers = list(card.walk(cls="event-header"))
         if len(markets) != 1 or len(headers) != 1:
             continue
-        logos = [logo_url.search(img.attrs.get("src", ""))
-                 for img in headers[0].walk("img")]
+        logos = []
+        for img in headers[0].walk("img"):
+            src = img.attrs.get("src", "")
+            logo = logo_url.search(src)
+            # ScoresAndOdds can mix both of its team-logo formats in one college game.
+            if logo is None and league == "ncaaf":
+                logo = _COLLEGE_ASSET_LOGO.fullmatch(src)
+            logos.append(logo)
         times = [n.attrs.get("data-value") for n in headers[0].walk() if n.attrs.get("data-role") == "localtime"]
         if len(logos) != 2 or not all(logos) or len(times) != 1:
             continue

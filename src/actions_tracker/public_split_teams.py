@@ -5,7 +5,7 @@ from actions_tracker.player_rankings import NBA_CODES
 
 _ALIASES = {
     "nba": {**NBA_CODES, "WSH": "WAS", "PHO": "PHX", "BRK": "BKN"},
-    "ncaaf": {"NAV": "NAVY", "ARM": "ARMY"},
+    "ncaaf": {"NAV": "NAVY", "ARM": "ARMY", "IND": "IU"},
 }
 
 
