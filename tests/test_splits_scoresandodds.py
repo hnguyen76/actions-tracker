@@ -76,7 +76,7 @@ def test_college_labels_and_publisher_logos_have_sport_specific_codes():
 
 def test_college_card_can_mix_two_team_logo_formats():
     game = dict(GAME, league="ncaaf", away_abbr="IU", home_abbr="BYU")
-    page = (_card(labels=("IU (-1.5)", "BYU (+1.5)"))
+    page = (_card(labels=("IND (-1.5)", "BYU (+1.5)"))
             .replace("/teamlogos/nfl/100/dal.png", "/teamlogos/ncaaf/100/iu.png")
             .replace("/teamlogos/nfl/100/sea.png", "https://assets.actionnetwork.com/403115_byu.png"))
     rows = fetch_splits([game], NOW, lambda _: page, league="ncaaf")
