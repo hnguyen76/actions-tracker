@@ -331,6 +331,10 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .live-analysis > summary { cursor: pointer; overflow-wrap: anywhere; }
 .live-analysis-panel { display: grid; gap: 8px; padding-top: 8px; font-size: 13px; }
 .live-analysis-panel p { margin: 0; }
+.live-analysis-read { display: grid; gap: 4px; }
+.live-analysis-read h4 { margin: 0; font-size: inherit; }
+.live-analysis-read p { line-height: 1.5; }
+.live-analysis-evidence { padding-top: 4px; }
 .live-analysis-panel select { max-width: 100%; }
 .live-analysis-panel table { width: 100%; text-align: start; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
@@ -3439,6 +3443,83 @@ const DATA = /*__DATA__*/null;
     if (entry.phase === "halftime") return time + " · Halftime";
     return [time, entry.period ? "Q" + entry.period : null, entry.clock].filter(Boolean).join(" · ");
   }
+  function liveGameNarrative(current, previous, teams, adjusted) {
+    const [away, home] = teams, final = current.phase === "final";
+    const short = adjusted === null || adjusted === 0 ? null : adjusted < 0 ? "home" : "away";
+    const other = short === "home" ? "away" : "home";
+    const weak = short === "home" ? home : away, strong = short === "home" ? away : home;
+    const weakStats = current.stats?.[short], strongStats = current.stats?.[other];
+    const sections = [];
+    const section = (title, lines) => el("section", { class: "live-analysis-read" },
+      el("h4", { text: title }), ...lines.map((line) => el("p", { text: line })));
+    const rate = (row, key, attempts) => row?.[key] != null && row?.[attempts] > 0 ? row[key] / row[attempts] : null;
+    const shortfall = short && !final && tr("{team} cần ghi nhiều hơn đối thủ ít nhất {points} điểm trong phần còn lại để cover.", {
+      team: weak, points: num(Math.floor(Math.abs(adjusted)) + 1),
+    });
+    if (shortfall) sections.push(section("Spread nói gì?", [shortfall]));
+
+    const reasons = [];
+    if (short && strongStats?.td_drives?.length) reasons.push(tr("{team} đã ghi TD sau các drive dài {distances} yard.", {
+      team: strong, distances: strongStats.td_drives.map((yards) => num(yards)).join(" / "),
+    }));
+    const wThird = weakStats?.third, sThird = strongStats?.third;
+    if (wThird?.[1] > 0 && sThird?.[1] > 0 && wThird[0] / wThird[1] < sThird[0] / sThird[1]) {
+      reasons.push(tr("{team} chuyển đổi third down {own}, thấp hơn {other} của đối thủ, nên khó kéo dài drive.", {
+        team: weak, own: wThird.join("/"), other: sThird.join("/"),
+      }));
+    }
+    if (weakStats?.sacks >= 2 && weakStats.sacks > (strongStats?.sacks ?? 0)) {
+      reasons.push(tr("QB của {team} đã bị sack {count} lần, làm các drive khó duy trì hơn.", {
+        team: weak, count: num(weakStats.sacks),
+      }));
+    }
+    if (weakStats?.turnovers > 0 && strongStats?.turnovers != null && weakStats.turnovers > strongStats.turnovers) {
+      reasons.push(tr("{team} mất bóng {count} lần, nhiều hơn đối thủ.", { team: weak, count: num(weakStats.turnovers) }));
+    }
+    if (reasons.length) sections.push(section("Vì sao thế trận như vậy?", reasons));
+
+    const shifts = [];
+    const [a, h] = current.score;
+    const actualDeficit = short === "home" ? a - h : h - a;
+    const peak = current.flow?.[other];
+    const largestDeficit = peak ? (short === "home" ? peak[0] - peak[1] : peak[1] - peak[0]) : null;
+    if (short && actualDeficit > 0 && largestDeficit > actualDeficit) {
+      shifts.push(tr("{team} đã rút cách biệt từ {before} xuống {now} điểm.", {
+        team: weak, before: num(largestDeficit), now: num(actualDeficit),
+      }));
+    }
+    if (previous) {
+      const aDelta = a - previous.score[0], hDelta = h - previous.score[1];
+      if (aDelta >= 0 && hDelta >= 0 && aDelta !== hDelta) {
+        const side = aDelta > hDelta ? 0 : 1;
+        shifts.push(tr("Từ mốc trước, {team} ghi nhiều hơn đối thủ {points} điểm.", {
+          team: teams[side], points: num(Math.abs(aDelta - hDelta)),
+        }));
+      }
+    }
+    const wEfficiency = rate(weakStats, "yards", "plays"), sEfficiency = rate(strongStats, "yards", "plays");
+    if (short && weakStats?.plays >= 10 && strongStats?.plays >= 10 && wEfficiency !== null && sEfficiency !== null
+        && wEfficiency > 0 && wEfficiency >= sEfficiency * 0.9) {
+      shifts.push(tr("{team} vẫn tạo được {own} yard mỗi play, đối thủ đạt {other}.", {
+        team: weak, own: num(wEfficiency, 1), other: num(sEfficiency, 1),
+      }));
+    } else if (short && weakStats?.td_drives?.length && !final) {
+      shifts.push(tr("{team} đã có drive ghi TD dài {distance} yard để làm cơ sở kéo lại thế trận.", {
+        team: weak, distance: num(weakStats.td_drives.at(-1)),
+      }));
+    }
+    if (shifts.length) sections.push(section("Thế trận có đổi chiều?", shifts));
+
+    if (!final && current.stats) {
+      const watch = weakStats?.sacks >= 2
+        ? tr("Trong hai drive tới, xem {team} có bảo vệ QB tốt hơn và chuyển đổi được third down hay không.", { team: weak })
+        : short && strongStats?.rush > weakStats?.rush
+          ? tr("Trong hai drive tới, xem {team} có hạn chế được đường chạy và buộc đối thủ gặp third down dài hay không.", { team: weak })
+          : tr("So sánh third down và hiệu quả chạy bóng ở hai drive tiếp theo.");
+      sections.push(section("Cần nhìn gì tiếp?", [watch]));
+    }
+    return sections;
+  }
   function liveAnalysisRead(entries, index, away, home) {
     const current = entries[index], previous = entries[index - 1];
     const line = current.spread;
@@ -3454,37 +3535,17 @@ const DATA = /*__DATA__*/null;
         : "{team} đang thấp hơn kỳ vọng của spread trước trận ({points} điểm).",
         { team: trailing, points: num(Math.abs(adjusted), Number.isInteger(adjusted) ? 0 : 1) }) }) :
         adjusted === 0 ? el("p", { text: tr("Cách biệt đang đúng bằng spread trước trận.") }) : null);
-    if (previous) {
-      const [a, h] = current.score.map((score, side) => score - previous.score[side]);
-      const yards = ["away", "home"].map((side) => {
-        const before = previous.stats?.[side]?.yards, after = current.stats?.[side]?.yards;
-        return before == null || after == null ? null : num(after - before);
-      });
-      const delta = yards.every((value) => value !== null) ? ` · ${tr("Yards")} ${yards.join("–")}` : "";
-      view.append(el("p", { text: `${tr("Từ mốc trước")} · ${away} ${a}–${h} ${home}${delta}` }));
-    }
+    view.append(...liveGameNarrative(current, previous, [away, home], adjusted));
     if (!current.stats) return view;
-    for (const [side, team] of [["away", away], ["home", home]]) {
-      const drives = current.stats[side]?.td_drives;
-      if (drives?.length) view.append(el("p", {
-        text: `${team} · ${tr("Drive ghi TD gần nhất")} · ${drives.map((yards) => num(yards)).join(" / ")} yd`,
-      }));
-    }
     const metrics = [["yards", "Yards"], ["rush", "Yards chạy"], ["drives", "Drives"], ["third", "Third down"],
       ["sacks", "Sacks phải chịu"], ["turnovers", "Mất bóng"]];
     const value = (v) => Array.isArray(v) ? v.join("/") : num(v);
-    view.append(el("table", { "aria-label": tr("Thống kê trận") },
+    const table = el("table", { "aria-label": tr("Thống kê trận") },
       el("thead", {}, el("tr", {}, el("th", { scope: "col", text: tr("Chỉ số") }),
         el("th", { scope: "col", text: away }), el("th", { scope: "col", text: home }))),
       el("tbody", {}, ...metrics.map(([key, label]) => el("tr", {}, el("th", { scope: "row", text: tr(label) }),
-        ...["away", "home"].map((side) => el("td", { text: value(current.stats[side]?.[key]) })))))));
-    if (current.phase !== "final") {
-      const pressure = trailing === home ? current.stats.home.sacks : trailing === away ? current.stats.away.sacks : null;
-      const watch = pressure >= 2
-        ? tr("Theo dõi {team} giữ được bóng ở third down khi QB bị gây áp lực.", { team: trailing })
-        : tr("So sánh third down và hiệu quả chạy bóng ở hai drive tiếp theo.");
-      view.append(el("p", { text: watch }));
-    }
+        ...["away", "home"].map((side) => el("td", { text: value(current.stats[side]?.[key]) }))))));
+    view.append(el("details", { class: "live-analysis-evidence" }, el("summary", { text: "Thống kê trận" }), table));
     return view;
   }
   function mountLiveAnalysis(card, entries, away, home) {

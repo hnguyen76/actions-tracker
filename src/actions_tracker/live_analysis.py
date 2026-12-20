@@ -17,6 +17,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS live_analysis (
 )"""
 METRICS = {
     "totalYards": "yards",
+    "totalOffensivePlays": "plays",
     "rushingYards": "rush",
     "totalDrives": "drives",
     "turnovers": "turnovers",
@@ -59,6 +60,22 @@ def _box_score(body, event):
     return teams if any(team["yards"] is not None for team in teams.values()) else None
 
 
+def _scoring_flow(body, score):
+    """Keep the score at each side's biggest lead, using only verified scoring plays."""
+    checkpoints = []
+    for play in body.get("scoringPlays") or []:
+        away, home = _integer(play.get("awayScore")), _integer(play.get("homeScore"))
+        if away is None or home is None or not 0 <= away <= score[0] or not 0 <= home <= score[1]:
+            continue
+        checkpoints.append([away, home])
+    if not checkpoints or checkpoints[-1] != score:
+        return None
+    return {
+        "away": max(checkpoints, key=lambda points: points[0] - points[1]),
+        "home": max(checkpoints, key=lambda points: points[1] - points[0]),
+    }
+
+
 def _spread(conn, game_id):
     row = conn.execute(
         "SELECT line FROM closing_lines WHERE game_id=? AND market='spread' AND side='home'",
@@ -88,18 +105,21 @@ def collect(conn, scored, verified, games, now, get):
             continue
         if last and phase == "live" and last[1] == "live" and current - pd.Timestamp(last[0]) < pd.Timedelta(minutes=10):
             continue
-        stats = None
+        score = [event["away_score"], event["home_score"]]
+        stats, flow = None, None
         try:
             response = get(SUMMARY, params={"event": event["event_id"]}, timeout=5,
                            headers={"User-Agent": "actions-tracker/1.0"})
             if response.status_code == 200:
-                stats = _box_score(response.json(), event)
+                body = response.json()
+                stats = _box_score(body, event)
+                if stats is not None:
+                    flow = _scoring_flow(body, score)
         except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
             pass
         # At final, the scoreboard can still close the history if the box score is delayed.
         if stats is None and phase != "final":
             continue
-        score = [event["away_score"], event["home_score"]]
         previous = json.loads(last[2]) if last else {}
         if phase == "live" and previous.get("score") == score and previous.get("stats") == stats:
             continue
@@ -110,6 +130,8 @@ def collect(conn, scored, verified, games, now, get):
             "spread": previous.get("spread") if last else _spread(conn, game_id),
             "stats": stats,
         }
+        if flow is not None:
+            snapshot["flow"] = flow
         conn.execute("INSERT OR IGNORE INTO live_analysis VALUES (?, ?, ?, ?)",
                      (game_id, now, phase, json.dumps(snapshot, separators=(",", ":"), allow_nan=False)))
     conn.commit()

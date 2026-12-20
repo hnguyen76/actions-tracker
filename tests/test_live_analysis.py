@@ -31,6 +31,10 @@ def test_live_analysis_persists_distinct_updates_halftime_and_final():
                 ]
                 return {"header": {"competitions": [{"competitors": opponents}]},
                         "boxscore": {"teams": statistics},
+                        "scoringPlays": [{"awayScore": 7, "homeScore": 0},
+                                         {"awayScore": 14, "homeScore": 0},
+                                         {"awayScore": 14, "homeScore": 9},
+                                         {"awayScore": 14, "homeScore": 20}],
                         "drives": {"previous": [{"team": {"id": "3"}, "result": "TD", "yards": 70}]}}
 
         return Response()
@@ -57,6 +61,7 @@ def test_live_analysis_persists_distinct_updates_halftime_and_final():
     assert [entry["phase"] for entry in entries] == ["live", "live", "halftime", "final"]
     assert all(entry["spread"] == -3.5 for entry in entries)
     assert entries[0]["stats"]["away"]["td_drives"] == [70]
+    assert entries[0]["flow"]["away"] == [14, 0]
     assert entries[0]["stats"]["home"]["sacks"] == 3
     assert entries[1]["stats"]["home"]["yards"] == 160
     assert entries[-1]["stats"] is None
