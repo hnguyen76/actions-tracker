@@ -3444,7 +3444,104 @@ const DATA = /*__DATA__*/null;
     if (entry.phase === "halftime") return time + " · Halftime";
     return [time, entry.period ? "Q" + entry.period : null, entry.clock].filter(Boolean).join(" · ");
   }
-  function liveGameNarrative(current, previous, teams, adjusted, basketball) {
+  function liveEventChronology(entries, index, teams, basketball) {
+    const current = entries[index], [away, home] = teams;
+    const candidates = entries.slice(index).filter((entry) => entry.timeline?.length);
+    const score = current.score.join("–");
+    if (basketball) {
+      for (const entry of candidates) {
+        const quarters = entry === current ? entry.timeline
+          : current.phase === "halftime" ? entry.timeline.slice(0, 2) : [];
+        const total = quarters.reduce(([a, h], [x, y]) => [a + x, h + y], [0, 0]);
+        if (!quarters.length || total.join("–") !== score) continue;
+        const running = [0, 0];
+        return { paragraphs: [quarters.map(([a, h], quarter) => {
+          const before = running[1] - running[0];
+          running[0] += a; running[1] += h;
+          const periodScore = `${away} ${a}–${h} ${home}`;
+          const mark = quarter >= 4 ? `OT${quarter > 4 ? quarter - 3 : ""}` : `Q${quarter + 1}`;
+          const summary = tr("Tỷ số riêng ở {quarter} là {points}.", {
+            quarter: mark, points: periodScore,
+          });
+          const after = running[1] - running[0];
+          const run = entry.runs?.[quarter + 1];
+          const burst = run ? tr("{team} có chuỗi ghi {points} điểm liên tiếp mà đối thủ không đáp lại.", {
+            team: run.side === "home" ? home : away, points: num(run.points),
+          }) : "";
+          const turn = before * after < 0
+            ? tr("Đây là giai đoạn {team} vượt lên sau khi bị dẫn.", { team: after > 0 ? home : away }) : "";
+          return [summary, burst, turn].filter(Boolean).join(" ");
+        }).join(" ")] };
+      }
+      return { paragraphs: [] };
+    }
+    const seconds = (clock) => {
+      const match = /^(\d{1,2}):(\d{2})(?:\.\d+)?$/.exec(clock || "");
+      return match ? +match[1] * 60 + +match[2] : null;
+    };
+    const end = current.phase === "final" ? null : current.phase === "halftime" ? 2 : current.period;
+    const left = current.phase === "halftime" ? 0 : seconds(current.clock);
+    const describe = (event) => {
+      const team = event.side === "away" ? away : event.side === "home" ? home : "";
+      const distance = event.yards;
+      const kinds = {
+        rush_td: "{player} chạy {yards} yard ghi TD.",
+        pass_td: "{player} góp mặt trong pha chuyền TD {yards} yard.",
+        fg: "{player} đá field goal {yards} yard thành công.",
+      };
+      if (event.score) {
+        if (event.passer && event.player && distance != null) {
+          return tr("{player} bắt đường chuyền TD {yards} yard từ {passer}.", {
+            player: event.player, yards: num(distance), passer: event.passer,
+          });
+        }
+        return kinds[event.kind] && event.player && distance != null
+          ? tr(kinds[event.kind], { player: event.player, yards: num(distance) }) : "";
+      }
+      if (event.kind === "miss") return distance > 0
+        ? tr("{team} tiến được {yards} yard rồi bỏ lỡ cơ hội ghi điểm vì đá hỏng field goal.", { team, yards: num(distance) })
+        : tr("{team} bỏ lỡ cơ hội ghi điểm vì đá hỏng field goal.", { team });
+      return tr("{team} mất bóng trong giai đoạn này.", { team });
+    };
+    for (const entry of candidates) {
+      if (entry !== current && (!end || left === null)) continue;
+      const events = entry.timeline.filter((event) => !end || event.period < end
+        || event.period === end && (left === null || seconds(event.clock) >= left));
+      const lastScore = events.filter((event) => event.score).at(-1)?.score.join("–") || "0–0";
+      if (!events.length || lastScore !== score) continue;
+      const periods = new Map();
+      for (const event of events) {
+        if (!periods.has(event.period)) periods.set(event.period, []);
+        periods.get(event.period).push(event);
+      }
+      let running = [0, 0];
+      const paragraphs = [...periods].map(([period, plays]) => {
+        const mark = period > 4 ? `OT${period > 5 ? period - 4 : ""}` : `Q${period}`;
+        const before = running;
+        running = plays.filter((play) => play.score).at(-1)?.score || before;
+        const [a, h] = running.map((points, side) => points - before[side]);
+        const notable = plays.filter((event) => event.score || event.kind === "miss" || event.kind === "int" || event.kind === "fumble");
+        const scoring = tr("Tỷ số riêng ở {quarter} là {points}.", {
+          quarter: mark, points: `${away} ${a}–${h} ${home}`,
+        });
+        if (a === h) return [scoring, ...notable.slice(-2).map(describe)].filter(Boolean).join(" ");
+        const leader = a > h ? away : home;
+        const leadBefore = a > h ? before[0] - before[1] : before[1] - before[0];
+        const leadAfter = leadBefore + Math.abs(a - h);
+        const read = leadBefore < 0 && leadAfter > 0 ? tr("Đây là giai đoạn {team} vượt lên sau khi bị dẫn.", { team: leader }) : "";
+        const highlights = notable.length > 3 ? [...notable.slice(0, 2), notable.at(-1)] : notable;
+        return [scoring, ...highlights.map(describe), read].filter(Boolean).join(" ");
+      });
+      const scoring = events.filter((event) => event.score);
+      const flow = scoring.length ? Object.fromEntries(["away", "home"].map((side, i) => [
+        side, scoring.reduce((best, event) => event.score[i] - event.score[1 - i] > best[i] - best[1 - i] ? event.score : best, [0, 0]),
+      ])) : null;
+      return { paragraphs, flow };
+    }
+    return { paragraphs: [] };
+  }
+  function liveGameNarrative(entries, index, teams, adjusted, basketball) {
+    const current = entries[index], previous = entries[index - 1];
     const [away, home] = teams, final = current.phase === "final";
     const [a, h] = current.score;
     const spreadSide = adjusted === null || adjusted === 0 ? null : adjusted < 0 ? "home" : "away";
@@ -3458,7 +3555,24 @@ const DATA = /*__DATA__*/null;
     const shortfall = spreadSide && !final && tr("{team} cần ghi nhiều hơn đối thủ ít nhất {points} điểm trong phần còn lại để cover.", {
       team: weak, points: num(Math.floor(Math.abs(adjusted)) + 1),
     });
-    if (shortfall) sections.push(paragraph([shortfall]));
+    const context = [];
+    if (h !== a) {
+      const lead = h > a ? home : away, behind = h > a ? away : home;
+      context.push(tr(final ? "{team} kết thúc trận với cách biệt {points} điểm trước {other}."
+        : "{team} đang dẫn {other} {points} điểm trên bảng tỷ số.", { team: lead, other: behind, points: num(Math.abs(h - a)) }));
+    }
+    if (spreadSide) context.push(tr(final ? "{team} thua theo spread trước trận ({points} điểm)."
+      : "{team} đang thấp hơn kỳ vọng của spread trước trận ({points} điểm).",
+    { team: weak, points: num(Math.abs(adjusted), Number.isInteger(adjusted) ? 0 : 1) }));
+    else if (adjusted === 0) context.push(tr("Cách biệt đang đúng bằng spread trước trận."));
+    if (shortfall) context.push(shortfall);
+    if (context.length) sections.push(paragraph(context));
+    const chronology = liveEventChronology(entries, index, teams, basketball);
+    if (chronology.paragraphs.length) {
+      for (let part = 0; part < chronology.paragraphs.length; part += 2) {
+        sections.push(paragraph(chronology.paragraphs.slice(part, part + 2)));
+      }
+    }
 
     const reasons = [];
     if (short && strongStats?.td_drives?.length) reasons.push(tr("{team} đã ghi TD sau các drive dài {distances} yard.", {
@@ -3475,9 +3589,9 @@ const DATA = /*__DATA__*/null;
     }
     if (weakStats?.sacks >= 2 && weakStats.sacks > (strongStats?.sacks ?? 0)) {
       const qb = weakStats.passing;
-      reasons.push(qb?.attempts > 0
+      reasons.push(qb?.attempts > 0 && qb.sacks > 0
         ? tr("{player} chuyền thành công {passing}, nhưng đã bị sack {count} lần.", {
-          player: qb.name, passing: `${qb.made}/${qb.attempts}`, count: num(weakStats.sacks),
+          player: qb.name, passing: `${qb.made}/${qb.attempts}`, count: num(qb.sacks),
         })
         : tr("QB của {team} đã bị sack {count} lần, làm các drive khó duy trì hơn.", { team: weak, count: num(weakStats.sacks) }));
     }
@@ -3494,11 +3608,21 @@ const DATA = /*__DATA__*/null;
     if (weakStats?.turnovers > 0 && strongStats?.turnovers != null && weakStats.turnovers > strongStats.turnovers) {
       reasons.push(tr("{team} mất bóng {count} lần, nhiều hơn đối thủ.", { team: weak, count: num(weakStats.turnovers) }));
     }
+    if (!basketball && short && weakStats?.yards != null && strongStats?.yards > weakStats.yards) {
+      reasons.unshift(tr("Nhìn vào thế trận, {team} tạo được {own} yard so với {other} của đối thủ.", {
+        team: strong, own: num(strongStats.yards), other: num(weakStats.yards),
+      }));
+    }
+    if (basketball && strongStats?.three?.[0] > weakStats?.three?.[0]) {
+      reasons.push(tr("{team} cũng có lợi thế ở vạch ba điểm, ném vào {own} quả so với {other} của đối thủ.", {
+        team: strong, own: num(strongStats.three[0]), other: num(weakStats.three[0]),
+      }));
+    }
     if (reasons.length) sections.push(paragraph(reasons));
 
     const shifts = [];
     const actualDeficit = short === "home" ? a - h : h - a;
-    const peak = current.flow?.[other];
+    const peak = (current.flow || chronology.flow)?.[other];
     const largestDeficit = peak ? (short === "home" ? peak[0] - peak[1] : peak[1] - peak[0]) : null;
     if (short && actualDeficit > 0 && largestDeficit > actualDeficit) {
       shifts.push(tr("{team} đã rút cách biệt từ {before} xuống {now} điểm.", {
@@ -3525,8 +3649,6 @@ const DATA = /*__DATA__*/null;
         team: weak, distance: num(weakStats.td_drives.at(-1)),
       }));
     }
-    if (shifts.length) sections.push(paragraph(shifts));
-
     if (!final && current.stats) {
       const watch = basketball
         ? tr("Trong vài lượt bóng tới, xem đội đang dưới kỳ vọng có giảm mất bóng và cải thiện chất lượng cú ném hay không.")
@@ -3535,27 +3657,23 @@ const DATA = /*__DATA__*/null;
         : short && strongStats?.rush > weakStats?.rush
           ? tr("Trong hai drive tới, xem {team} có hạn chế được đường chạy và buộc đối thủ gặp third down dài hay không.", { team: weak })
           : tr("So sánh third down và hiệu quả chạy bóng ở hai drive tiếp theo.");
-      sections.push(paragraph([watch]));
+      shifts.push(watch);
+      if (!basketball && weakStats?.sacks >= 2) shifts.push(tr("Nếu {team} duy trì được drive qua những lần third down đó, họ mới tạo thêm cơ hội thu hẹp cách biệt.", { team: weak }));
     }
+    if (shifts.length) sections.push(paragraph(shifts));
     return sections;
   }
   function liveAnalysisRead(entries, index, away, home, league) {
-    const current = entries[index], previous = entries[index - 1];
+    const current = entries[index];
     const line = current.spread;
     const margin = current.score[1] - current.score[0];
     const adjusted = line == null ? null : margin + line;
-    const trailing = adjusted == null || adjusted === 0 ? null : adjusted < 0 ? home : away;
     const lineText = line == null ? tr("Chưa có spread trước trận") :
       `${home} ${line > 0 ? "+" : ""}${num(line, Number.isInteger(line) ? 0 : 1)}`;
     const view = el("div", { class: "live-analysis-panel" },
-      el("strong", { text: `${away} ${current.score[0]}–${current.score[1]} ${home} · ${lineText}` }),
-      trailing ? el("p", { text: tr(current.phase === "final"
-        ? "{team} thua theo spread trước trận ({points} điểm)."
-        : "{team} đang thấp hơn kỳ vọng của spread trước trận ({points} điểm).",
-        { team: trailing, points: num(Math.abs(adjusted), Number.isInteger(adjusted) ? 0 : 1) }) }) :
-        adjusted === 0 ? el("p", { text: tr("Cách biệt đang đúng bằng spread trước trận.") }) : null);
+      el("strong", { text: `${away} ${current.score[0]}–${current.score[1]} ${home} · ${lineText}` }));
     const basketball = league === "nba";
-    view.append(...liveGameNarrative(current, previous, [away, home], adjusted, basketball));
+    view.append(...liveGameNarrative(entries, index, [away, home], adjusted, basketball));
     if (!current.stats) return view;
     const metrics = basketball
       ? [["fg", "Ném rổ thành công/thử"], ["three", "Ném 3 điểm thành công/thử"], ["rebounds", "Rebounds"],
