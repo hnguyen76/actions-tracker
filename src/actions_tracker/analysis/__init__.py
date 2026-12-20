@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from actions_tracker.live_analysis import table as live_analysis_table
 from actions_tracker.analysis.consensus import (consensus_games, consensus_summary, past_plays, pregame_picks, upcoming,
                                                 upcoming_board)
 from actions_tracker.analysis.history import add_season, history_plays, history_summary, history_weekly, load_history
@@ -152,6 +153,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Owner_Bets": ob,
         "Owner_Tickets": ot,
         "Scores": scores,
+        "Live_Analysis": live_analysis_table(conn, now),
         "Weather": weather_table(conn, now),
         "Venues": venue_table(conn, now),
         "Live_Games": live_games_table(conn, now, set(ob["game_id"].dropna().astype(int))),
