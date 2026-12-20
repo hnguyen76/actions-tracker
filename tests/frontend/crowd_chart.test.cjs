@@ -83,8 +83,9 @@ function example() {
 }
 
 function board(initial = example()) {
-  const document = {createElement: tag => new Element(tag)};
-  const ctx = {window:{}, document};
+  const documentEvents = {}, windowEvents = {};
+  const document = {createElement: tag => new Element(tag), addEventListener: (name, fn) => { documentEvents[name] = fn; }};
+  const ctx = {window:{addEventListener: (name, fn) => { windowEvents[name] = fn; }}, document};
   vm.runInNewContext(fs.readFileSync(script, 'utf8'), ctx);
   const host = new Element('section');
   const options = {
@@ -105,7 +106,7 @@ function board(initial = example()) {
   const values = (id,key) => byClass(row(id,key), 'crowd-bar-value').map(el=>el.textContent);
   const range = () => walk(host).find(e=>e.tagName==='INPUT');
   const hour = () => byClass(host, 'crowd-timeline-label')[0].textContent;
-  return {host, options, render, buttons, button, groups, source, metrics, row, values, range, hour};
+  return {host, options, render, documentEvents, windowEvents, buttons, button, groups, source, metrics, row, values, range, hour};
 }
 
 const hours = ['2026-12-07T20:00:00Z', '2026-12-07T21:00:00Z', '2026-12-07T22:00:00Z'];
@@ -353,4 +354,24 @@ test('fixture history keeps its slider visible while loading, missing or retryin
   }
   byClass(host, 'crowd-timeline').flatMap(walk).find(element => element.tagName === 'BUTTON').click();
   assert.equal(attempts, 1);
+});
+
+test('app switching restores a held slider and its first value change redraws the chart', () => {
+  const b = board(withHistory());
+  const range = b.range();
+  range.events.pointerdown();
+  range.value = '1.3';
+  range.events.input();
+  b.documentEvents.visibilitychange();
+  assert.equal(range.step, '1');
+  assert.equal(range.value, '1');
+
+  range.events.pointerdown();
+  b.windowEvents.pagehide();
+  b.windowEvents.pageshow();
+  assert.equal(range.step, '1');
+  range.value = '2';
+  range.events.change();
+  assert.deepEqual(b.values('draftkings', 'tickets_pct'), ['50%', '50%']);
+  assert.equal(b.range(), range);
 });

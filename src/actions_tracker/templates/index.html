@@ -5931,12 +5931,19 @@ const DATA = /*__DATA__*/null;
     node.textContent = dataRefreshing ? tr("Đang quét…") : tr("Quét sau {time}", { time });
   }
   async function refreshData() {
-    if (dataRefreshing) return;
+    if (dataRefreshing || window.CrowdSplits?.isDragging()) return;
+    let deferred = false;
     dataRefreshing = true;
     updateRefreshCountdown();
     try {
       const result = await ActionsDataRefresh.check(fetch, D, SITE_V);
       if (!result) return;
+      // Returning from the background can start a fetch just before the first touch.
+      // Keep the chart and native range mounted until that gesture finishes.
+      if (result.type !== "timestamp" && window.CrowdSplits?.isDragging()) {
+        deferred = true;
+        return;
+      }
       // Preserve the selected tab and query parameters when a new design is published.
       if (result.type === "reload") {
         const published = result.siteVersion;
@@ -5958,7 +5965,7 @@ const DATA = /*__DATA__*/null;
     } catch (e) { /* offline or not published: keep what is shown */ }
     finally {
       dataRefreshing = false;
-      nextDataRefresh = Date.now() + DATA_REFRESH_MS;
+      nextDataRefresh = Date.now() + (deferred ? 1000 : DATA_REFRESH_MS);
       updateRefreshCountdown();
     }
   }
