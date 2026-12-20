@@ -85,7 +85,7 @@ def test_live_run_sends_the_2h_alert_in_the_run_that_saves_halftime(tmp_path, mo
     conn = _database(tmp_path, captured_at="2026-11-29T22:00:00.000Z")   # an earlier, already-old halftime
     conn.close()
 
-    def at_halftime(conn, league, now, get=None, lines=True):          # this run sees the game at halftime
+    def at_halftime(conn, league, now, get=None, lines=True, extra_game_ids=()):  # this run sees the game at halftime
         if league == "nfl":
             conn.execute("UPDATE second_half_snapshots SET captured_at = ?", (now,))
             conn.commit()

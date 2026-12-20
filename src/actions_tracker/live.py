@@ -406,15 +406,19 @@ def _iso(ts) -> str:
     return pd.Timestamp(ts).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def _picked(conn: sqlite3.Connection, league: str, lo: str, hi: str, ungraded: bool) -> list[dict]:
+def _picked(conn: sqlite3.Connection, league: str, lo: str, hi: str, ungraded: bool, extra_game_ids=()) -> list[dict]:
     extra = "AND (status IS NULL OR status != 'complete') " if ungraded else ""
+    tracked = "EXISTS (SELECT 1 FROM picks p WHERE p.game_id = g.id)"
+    owner_ids = tuple(extra_game_ids)
+    if owner_ids:
+        tracked = f"({tracked} OR g.id IN ({','.join('?' for _ in owner_ids)}))"
     rows = conn.execute(
         "SELECT id, start_time, home_name, away_name FROM games g WHERE league = ? AND start_time > ? "
-        f"AND start_time <= ? {extra}AND EXISTS (SELECT 1 FROM picks p WHERE p.game_id = g.id)", (league, lo, hi))
+        f"AND start_time <= ? {extra}AND {tracked}", (league, lo, hi, *owner_ids))
     return [dict(r) for r in rows]
 
 
-def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.get, lines: bool = True) -> dict:
+def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.get, lines: bool = True, extra_game_ids=()) -> dict:
     """Lines for picked games about to start (unless lines=False), scores for picked games that started."""
     _ensure_live_schema(conn)
     conn.execute(ID_SCHEMA)
@@ -422,7 +426,7 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
     _ensure_half_schemas(conn)
     t = pd.Timestamp(now)
     # ungraded only: a final ESPN once missed (or that came before ESPN grading) is still picked up later
-    started = _picked(conn, league, _iso(t - pd.Timedelta(days=BACKFILL_DAYS)), now, ungraded=True)
+    started = _picked(conn, league, _iso(t - pd.Timedelta(days=BACKFILL_DAYS)), now, ungraded=True, extra_game_ids=extra_game_ids)
     upcoming = _picked(conn, league, now, _iso(t + pd.Timedelta(hours=LINE_LEAD_H)), ungraded=False) if lines else []
     counts = {"lines": 0, "priced_of": len(upcoming), "live": 0, "final": 0, "scored_of": len(started),
               "halftime_saved": 0, "half_pregame_saved": 0}
@@ -506,9 +510,8 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
     conn.executemany("UPDATE games SET status = 'complete', home_score = ?, away_score = ? "
                      "WHERE id = ? AND (status IS NULL OR status != 'complete')", finals)
     conn.commit()
-    if league == "nfl":
-        from actions_tracker import live_analysis
-        live_analysis.collect(conn, scored, {gid for gid, _ in ids}, games, now, get)
+    from actions_tracker import live_analysis
+    live_analysis.collect(conn, scored, {gid for gid, _ in ids}, games, now, get, league)
     try:  # Score writes complete before this optional, rate-limited enrichment.
         from actions_tracker.player_rankings import collect_player_rankings
         collect_player_rankings(conn, league, now, get=get)

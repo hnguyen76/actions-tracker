@@ -17,6 +17,7 @@ RESEARCH_TABLE = "Research_Journal"
 RESEARCH_PIN = "2014"
 LAZY_TABLE = "Pregame_Snapshots"
 SPLIT_TIMELINE = "Split_Timeline"
+LIVE_ANALYSIS = "Live_Analysis"
 # The page reads Picks only to count picks/experts for the league and market filters (KPI tiles) and to list expert
 # comments (expertCommentsCell). The full records stay in the database and the Excel report; sending only these
 # fields drops ~1,9 MB that every visit had to parse.
@@ -118,7 +119,8 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
         "generated_at": generated_at,
         "meta": {k: _plain(v) for k, v in (meta or {}).items()},
         "league_status": [{k: _plain(v) for k, v in s.items()} for s in status],
-        "tables": {name: _site_records(name, df) for name, df in tables.items() if name not in (RESEARCH_TABLE, LAZY_TABLE, SPLIT_TIMELINE)},
+        "tables": {name: _site_records(name, df) for name, df in tables.items()
+                   if name not in (RESEARCH_TABLE, LAZY_TABLE, SPLIT_TIMELINE, LIVE_ANALYSIS)},
     }
     chunks = {}
     def add_chunk(prefix, records):
@@ -134,6 +136,16 @@ def build_site(tables: dict[str, pd.DataFrame], status: list[dict], out_dir: Pat
         payload.setdefault("table_files", {})[SPLIT_TIMELINE] = {
             str(row["game_id"]): add_chunk("split-timeline", row["markets"]) for row in timeline
         }
+    if LIVE_ANALYSIS in tables:
+        rows = _records(tables[LIVE_ANALYSIS])
+        stamp = pd.to_datetime(generated_at, utc=True, errors="coerce")
+        cutoff = (stamp - pd.Timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S") if pd.notna(stamp) else ""
+        payload["tables"][LIVE_ANALYSIS] = [row for row in rows if row["entries"][-1]["at"] >= cutoff]
+        old = [row for row in rows if row["entries"][-1]["at"] < cutoff]
+        if old:
+            payload.setdefault("table_files", {})[LIVE_ANALYSIS] = {
+                str(row["game_id"]): add_chunk("live-analysis", row["entries"]) for row in old
+            }
     # The build timestamp alone does not represent a change in any dashboard data.
     content = {key: value for key, value in payload.items() if key != "generated_at"}
     content_json = json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
