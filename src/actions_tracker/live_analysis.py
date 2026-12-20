@@ -1,4 +1,4 @@
-"""Public NFL analysis checkpoints collected by the existing live-score job."""
+"""Public analysis checkpoints collected by the existing live-score job."""
 
 import json
 import math
@@ -7,7 +7,8 @@ import re
 import pandas as pd
 import requests
 
-SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary"
+SPORTS = {"nfl": "football/nfl", "ncaaf": "football/college-football", "nba": "basketball/nba"}
+SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/{sport}/summary"
 SCHEMA = """CREATE TABLE IF NOT EXISTS live_analysis (
     game_id INTEGER NOT NULL,
     captured_at TEXT NOT NULL,
@@ -15,7 +16,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS live_analysis (
     snapshot TEXT NOT NULL,
     PRIMARY KEY (game_id, captured_at, phase)
 )"""
-METRICS = {
+FOOTBALL_METRICS = {
     "totalYards": "yards",
     "totalOffensivePlays": "plays",
     "rushingYards": "rush",
@@ -24,19 +25,60 @@ METRICS = {
     "thirdDownEff": "third",
     "sacksYardsLost": "sacks",
 }
+NBA_METRICS = {
+    "fieldGoalPct": "fg_pct",
+    "threePointFieldGoalPct": "three_pct",
+    "totalRebounds": "rebounds",
+    "offensiveRebounds": "offensive_rebounds",
+    "assists": "assists",
+    "totalTurnovers": "turnovers",
+    "pointsInPaint": "paint",
+}
 
 
 def _integer(value):
     return int(value) if re.fullmatch(r"-?\d{1,6}", str(value)) else None
 
 
-def _box_score(body, event):
+def _passing_line(groups, team_id):
+    for box in groups:
+        if str((box.get("team") or {}).get("id")) != team_id:
+            continue
+        for group in box.get("statistics", []):
+            if group.get("name") != "passing" or "completions/passingAttempts" not in group.get("keys", []):
+                continue
+            index = group["keys"].index("completions/passingAttempts")
+            passing = []
+            for row in group.get("athletes", []):
+                name = (row.get("athlete") or {}).get("displayName")
+                stats = row.get("stats") or []
+                mark = re.fullmatch(r"(\d{1,3})/(\d{1,3})", str(stats[index])) if index < len(stats) else None
+                if isinstance(name, str) and name and mark:
+                    passing.append({"name": name[:60], "made": int(mark[1]), "attempts": int(mark[2])})
+            if passing:
+                return max(passing, key=lambda row: row["attempts"])
+    return None
+
+
+def _touchdown_runs(drives):
+    runs = []
+    for drive in drives:
+        for play in drive.get("plays", []):
+            if play.get("scoringPlay") is True and (play.get("type") or {}).get("text") == "Rushing Touchdown":
+                distance = _integer(play.get("statYardage"))
+                if distance is not None and distance > 0:
+                    runs.append(distance)
+    return runs[-2:]
+
+
+def _box_score(body, event, league="nfl"):
     competitions = (body.get("header") or {}).get("competitions") or []
     competition = competitions[0] if competitions else {}
     opponents = {row.get("homeAway"): row for row in competition.get("competitors", [])}
+    box_score = body.get("boxscore") or {}
     match_stats = {
         str(row["team"]["id"]): {stat.get("name"): stat.get("displayValue") for stat in row.get("statistics", [])}
-        for row in (body.get("boxscore") or {}).get("teams", [])
+        for row in box_score.get("teams", [])
     }
     teams = {}
     drives = (body.get("drives") or {}).get("previous", [])
@@ -47,17 +89,29 @@ def _box_score(body, event):
         raw = match_stats.get(str(opponent.get("id")))
         if not raw:
             return None
+        if league == "nba":
+            numbers = {key: _integer(raw.get(name)) for name, key in NBA_METRICS.items()}
+            for key, name in (("fg", "fieldGoalsMade-fieldGoalsAttempted"),
+                              ("three", "threePointFieldGoalsMade-threePointFieldGoalsAttempted")):
+                made = re.fullmatch(r"(\d{1,3})-(\d{1,3})", str(raw.get(name)))
+                numbers[key] = [int(value) for value in made.groups()] if made else None
+            teams[side] = numbers
+            continue
         numbers = {key: _integer(str(raw.get(name)).split("-", 1)[0] if key == "sacks" else raw.get(name))
-                   for name, key in METRICS.items() if key != "third"}
+                   for name, key in FOOTBALL_METRICS.items() if key != "third"}
         third = re.fullmatch(r"(\d{1,3})-(\d{1,3})", str(raw.get("thirdDownEff")))
         numbers["third"] = [int(value) for value in third.groups()] if third else None
-        numbers["td_drives"] = [
-            yards for drive in drives
+        touchdown_drives = [
+            drive for drive in drives
             if str((drive.get("team") or {}).get("id")) == str(opponent.get("id"))
-            and drive.get("result") == "TD" and (yards := _integer(drive.get("yards"))) is not None
+            and drive.get("result") == "TD"
         ][-2:]
+        numbers["td_drives"] = [yards for drive in touchdown_drives if (yards := _integer(drive.get("yards"))) is not None]
+        numbers["td_runs"] = _touchdown_runs(touchdown_drives)
+        numbers["passing"] = _passing_line(box_score.get("players", []), str(opponent.get("id")))
         teams[side] = numbers
-    return teams if any(team["yards"] is not None for team in teams.values()) else None
+    return teams if any(value is not None for team in teams.values()
+                        for key, value in team.items() if key not in ("td_drives", "td_runs")) else None
 
 
 def _scoring_flow(body, score):
@@ -84,7 +138,7 @@ def _spread(conn, game_id):
     return row[0] if row and row[0] is not None and math.isfinite(row[0]) else None
 
 
-def collect(conn, scored, verified, games, now, get):
+def collect(conn, scored, verified, games, now, get, league="nfl"):
     """Save opening/live/halftime/final reads with a ten-minute cadence during play."""
     conn.execute(SCHEMA)
     current = pd.Timestamp(now)
@@ -108,11 +162,11 @@ def collect(conn, scored, verified, games, now, get):
         score = [event["away_score"], event["home_score"]]
         stats, flow = None, None
         try:
-            response = get(SUMMARY, params={"event": event["event_id"]}, timeout=5,
+            response = get(SUMMARY.format(sport=SPORTS[league]), params={"event": event["event_id"]}, timeout=5,
                            headers={"User-Agent": "actions-tracker/1.0"})
             if response.status_code == 200:
                 body = response.json()
-                stats = _box_score(body, event)
+                stats = _box_score(body, event, league)
                 if stats is not None:
                     flow = _scoring_flow(body, score)
         except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
@@ -137,12 +191,12 @@ def collect(conn, scored, verified, games, now, get):
     conn.commit()
 
 
-def table(conn, now):
-    """Expose only recent games in the dashboard payload. Keep the history in SQLite."""
+def table(conn, now=None):
+    """Group saved snapshots by game for current and archived views."""
     columns = ["game_id", "entries"]
     if conn.execute("SELECT 1 FROM sqlite_master WHERE name='live_analysis'").fetchone() is None:
         return pd.DataFrame(columns=columns)
-    cutoff = (pd.Timestamp(now) - pd.Timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S")
+    cutoff = (pd.Timestamp(now) - pd.Timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S") if now else ""
     games = {}
     for game_id, captured, phase, raw in conn.execute(
         "SELECT game_id, captured_at, phase, snapshot FROM live_analysis WHERE captured_at>=? ORDER BY captured_at, phase",

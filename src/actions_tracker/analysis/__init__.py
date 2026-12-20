@@ -153,7 +153,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Owner_Bets": ob,
         "Owner_Tickets": ot,
         "Scores": scores,
-        "Live_Analysis": live_analysis_table(conn, now),
+        "Live_Analysis": live_analysis_table(conn),
         "Weather": weather_table(conn, now),
         "Venues": venue_table(conn, now),
         "Live_Games": live_games_table(conn, now, set(ob["game_id"].dropna().astype(int))),

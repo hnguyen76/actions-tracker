@@ -574,11 +574,17 @@ def live_scores(db_path: Path, site_dir: Path, leagues: list[str], now: str, get
     """Light run for games in progress: ESPN scores only (no Action Network, no lines), then rebuild the site.
     Does nothing (and makes no request) when no picked game is being played."""
     from actions_tracker import live
+    from actions_tracker.analysis.owner_bets import owner_bets
     conn = db.connect(db_path)
+    try:
+        tracked = owner_bets(conn, Path(db_path).parent / "owner_bets.json")
+        owner_ids = set(tracked["game_id"].dropna().astype(int))
+    except (OSError, ValueError):
+        owner_ids = set()
     changed, playoff_changed = 0, 0
     for league in leagues:
         try:
-            c = live.collect_espn(conn, league, now, get=get or requests.get, lines=False)
+            c = live.collect_espn(conn, league, now, get=get or requests.get, lines=False, extra_game_ids=owner_ids)
         except live.LiveError as e:
             print(f"[{league}] diem live: loi {e}")
             continue
