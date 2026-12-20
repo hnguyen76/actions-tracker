@@ -191,23 +191,20 @@
 .asb-bets { display: grid; gap: 8px; margin-top: 12px; }
 .asb-bets .asb-bet { margin-top: 0; }
 
-/* big-play alert (big-play.js): full screen, tap anywhere to dismiss; green helps the bet side, red hurts it */
-.bp-overlay { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 24px; cursor: pointer;
-  background: radial-gradient(circle at 50% 45%, rgb(10 14 26 / 72%), rgb(4 6 12 / 92%)); animation: bp-in .25s ease-out;
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  -webkit-tap-highlight-color: transparent; }
+/* Big-play cards stack above the page and each can be dismissed by tapping it. */
+.bp-overlay { position: relative; overflow: hidden; border-radius: 18px; animation: bp-in .25s ease-out; }
 .bp-good { --bp-tone: #2fd27a; }
 .bp-bad { --bp-tone: #ff5a5f; }
 .bp-neutral { --bp-tone: #ffd34d; }
 .bp-overlay::before { content: ""; position: absolute; inset: 0; background: var(--bp-tone); opacity: 0; pointer-events: none;
   animation: bp-flash .8s ease-out; }
 .bp-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.bp-card { position: relative; min-width: min(320px, 86vw); max-width: 92vw; padding: 22px 26px 16px; border-radius: 18px; text-align: center;
+.bp-card { position: relative; min-width: min(300px, 82vw); max-width: 92vw; padding: 12px 18px; border-radius: 18px; text-align: center;
   background: rgb(13 17 29 / 97%); border: 2px solid var(--bp-tone);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--bp-tone) 18%, transparent), 0 18px 50px rgb(0 0 0 / 55%);
   animation: bp-pop .45s cubic-bezier(.2, 1.4, .4, 1); }
 .bp-bad .bp-card { animation: bp-pop .45s cubic-bezier(.2, 1.4, .4, 1), bp-shake .5s .45s; }
-.bp-kind { color: #fff; font-size: clamp(30px, 9vw, 64px); font-weight: 900; line-height: 1; letter-spacing: .04em;
+.bp-kind { color: #fff; font-size: clamp(22px, 6vw, 40px); font-weight: 900; line-height: 1; letter-spacing: .04em;
   text-shadow: 0 0 18px var(--bp-tone); }
 .bp-team { margin-top: 10px; color: var(--bp-tone); font-size: clamp(18px, 5vw, 28px); font-weight: 800; }
 .bp-score { margin-top: 8px; color: rgb(255 255 255 / 86%); font-size: 17px; font-variant-numeric: tabular-nums; }
@@ -218,14 +215,16 @@
 @keyframes bp-flash { from { opacity: .45; } to { opacity: 0; } }
 @keyframes bp-pop { from { transform: scale(.6); opacity: 0; } }
 @keyframes bp-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
-/* small top lines (red zone 3 s, catch-up 6 s) stacked in one tray; they never block taps */
+/* Outside of the dismissible score cards, taps still reach the page. */
 .bp-tray { position: fixed; z-index: 9998; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 0; right: 0; display: flex;
-  flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+  flex-direction: column; align-items: center; gap: 6px; pointer-events: none; max-height: calc(100dvh - 24px); overflow-y: auto; }
+.bp-tray > * { flex-shrink: 0; }
+.bp-score-popup { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .bp-toast { width: max-content; max-width: 92vw; padding: 8px 16px; border-radius: 999px; color: #fff; background: #d32f2f;
   font-size: 14px; letter-spacing: .02em; box-shadow: 0 6px 18px rgb(0 0 0 / 40%); animation: bp-toast 3s ease forwards; }
 /* catch-up after a gap: "TD  PIT 11 – 31 CIN", the changed number flashing */
 .bp-catchup { display: grid; gap: 4px; border-radius: 14px; background: rgb(18 23 35 / 96%); border: 1px solid rgb(255 255 255 / 12%);
-  font-size: 15px; font-variant-numeric: tabular-nums; animation-duration: 6s; }
+  font-size: 15px; font-variant-numeric: tabular-nums; animation: bp-in .25s ease-out; }
 .bp-line { display: block; white-space: nowrap; }
 .bp-tag { margin-right: 10px; color: #ffcc1f; }
 .bp-num { font-weight: 800; }
