@@ -100,6 +100,26 @@ test('neutral venue is shown only when confirmed and updates on the live card', 
   h.api.render(h.host, [game({neutral_site: false, venue: 'Ford Field'})]);
   assert.equal(h.nodes('asb-neutral-venue').length, 0);
 });
+test('TV schedule appears on a compact live card when ESPN sends networks', () => {
+  const i18n = createI18n({}); i18n.setLocale('en');
+  const h = harness(i18n);
+  h.api.render(h.host, [game({ collapsed: true })]);
+  const card = h.nodes('asb-card')[0];
+  assert.equal(h.nodes('asb-broadcast').length, 0);
+  const situation = h.api.parseSituation({ competitions: [{
+    broadcasts: [{ names: [' CBS ', 'Paramount+'] }, { names: ['cbs', null] }],
+    geoBroadcasts: [{ type: { shortName: 'Radio' }, media: { shortName: 'ESPN Radio' } }],
+    broadcast: 'CBS',
+  }] });
+  h.api.render(h.host, [game({ collapsed: true, situation })]);
+  assert.equal(h.nodes('asb-card')[0], card);
+  assert.equal(h.nodes('asb-broadcast')[0].textContent, 'Broadcast · CBS / Paramount+');
+  const fallback = h.api.parseSituation({ competitions: [{ broadcast: 'ESPN' }] });
+  h.api.render(h.host, [game({ collapsed: false, situation: fallback })]);
+  assert.equal(h.nodes('asb-broadcast')[0].textContent, 'Broadcast · ESPN');
+  h.api.render(h.host, [game({ state: 'final', situation })]);
+  assert.equal(h.nodes('asb-broadcast').length, 0);
+});
 test('ordinary game clock, final and third-quarter status never become a countdown', () => {
   const h = harness();
   h.api.render(h.host, [game({ detail: '5:47 - 2nd', situation: { period: 2, clock: '5:47', halftime_ends_at: new Date(BASE + 10000).toISOString() } })]);
