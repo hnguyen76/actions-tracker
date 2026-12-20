@@ -15,6 +15,7 @@ function element(tag, attrs = {}, ...children) {
     get textContent() { return [attrs.text, ...this.children.map(child => child.textContent || child)].filter(Boolean).join(' '); },
     append(...items) { this.children.push(...items.filter(Boolean)); },
     replaceChildren(...items) { this.children = items; },
+    setAttribute(name, value) { attrs[name] = value; },
     addEventListener(type, fn) { this.listeners[type] = fn; },
   };
 }
@@ -37,7 +38,7 @@ function dashboard(sources = {}) {
     matchNewsCell() {}, atsPicksCell() {}, mediaPicksCell() {}, playoffContextCell() {}, weatherCell() {},
     ...sources,
   };
-  const api = vm.runInNewContext(schedule + '\n({renderTodayFixtures, fixtureScore, fixtureExpertText, historicalMarkets})', context);
+  const api = vm.runInNewContext(schedule + '\n({renderTodayFixtures, fixtureScore, fixtureExpertText, historicalMarkets, fixtureHistory})', context);
   return { api, list, host, charts };
 }
 
@@ -122,4 +123,34 @@ test("five-game history grades the chosen team's closing spread and displays the
   assert.equal(api.historicalMarkets(summary, event, "away").spread, "-1.5 L");
   competition.status.type.completed = false;
   assert.equal(api.historicalMarkets(summary, event, "home").spread, undefined);
+});
+
+test("five-game tabs follow the fixture's away-at-home order and load the selected team's results", async () => {
+  const matchup = {
+    header: { competitions: [{ competitors: [
+      { homeAway: "home", team: { id: "9" } }, { homeAway: "away", team: { id: "15" } },
+    ] }] },
+    lastFiveGames: [
+      { team: { id: "9" }, events: [{ id: "903", gameDate: "2026-12-06T19:00:00Z",
+        atVs: "vs", opponent: { abbreviation: "BUF" }, gameResult: "L", score: "37-40",
+        homeTeamId: "9", awayTeamId: "2", homeTeamScore: "37", awayTeamScore: "40" }] },
+      { team: { id: "15" }, events: [{ id: "904", gameDate: "2026-12-06T19:00:00Z",
+        atVs: "@", opponent: { abbreviation: "NYJ" }, gameResult: "W", score: "24-14",
+        homeTeamId: "20", awayTeamId: "15", homeTeamScore: "14", awayTeamScore: "24" }] },
+    ],
+  };
+  const { api } = dashboard({ AbortController, setTimeout, clearTimeout, localeTag: () => "en-US",
+    fetch: async (url) => ({ ok: true, json: async () => url.endsWith("=800") ? matchup : {} }),
+  });
+  const history = api.fixtureHistory(game(1, "nfl", "2026-12-08T22:00:00Z",
+    { espn_event_id: "800", away_name: "Miami Dolphins", home_name: "Green Bay Packers" }));
+  const [, tabs, results] = history.panel.children;
+  assert.deepEqual(tabs.children.map((button) => button.attrs.text), ["Miami Dolphins", "Green Bay Packers"]);
+  await history.draw();
+  assert.equal(tabs.children[0].attrs["aria-pressed"], "true");
+  assert.match(results.textContent, /@NYJ W 24-14/);
+  tabs.children[1].listeners.click();
+  await new Promise(setImmediate);
+  assert.equal(tabs.children[1].attrs["aria-pressed"], "true");
+  assert.match(results.textContent, /BUF L 37-40/);
 });
