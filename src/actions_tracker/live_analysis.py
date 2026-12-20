@@ -48,13 +48,15 @@ def _passing_line(groups, team_id):
             if group.get("name") != "passing" or "completions/passingAttempts" not in group.get("keys", []):
                 continue
             index = group["keys"].index("completions/passingAttempts")
+            sacks_index = group["keys"].index("sacks-sackYardsLost") if "sacks-sackYardsLost" in group["keys"] else None
             passing = []
             for row in group.get("athletes", []):
                 name = (row.get("athlete") or {}).get("displayName")
                 stats = row.get("stats") or []
                 mark = re.fullmatch(r"(\d{1,3})/(\d{1,3})", str(stats[index])) if index < len(stats) else None
                 if isinstance(name, str) and name and mark:
-                    passing.append({"name": name[:60], "made": int(mark[1]), "attempts": int(mark[2])})
+                    sacks = _integer(str(stats[sacks_index]).split("-", 1)[0]) if sacks_index is not None and sacks_index < len(stats) else None
+                    passing.append({"name": name[:60], "made": int(mark[1]), "attempts": int(mark[2]), "sacks": sacks})
             if passing:
                 return max(passing, key=lambda row: row["attempts"])
     return None
@@ -130,6 +132,91 @@ def _scoring_flow(body, score):
     }
 
 
+_SCORE_TYPES = {"Rushing Touchdown": "rush_td", "Passing Touchdown": "pass_td", "Field Goal Good": "fg"}
+_EMPTY_DRIVES = {"MISSED FG": "miss", "INT": "int", "INTERCEPTION": "int",
+                 "FUMBLE": "fumble", "LOST FUMBLE": "fumble", "DOWNS": "downs"}
+
+
+def _time_in_period(clock):
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?:\.\d+)?", str(clock))
+    return int(match[1]) * 60 + int(match[2]) if match else None
+
+
+def _football_events(body, score):
+    competition = body["header"]["competitions"][0]
+    sides = {str(row.get("id")): row.get("homeAway") for row in competition["competitors"]}
+    events = []
+    for play in body.get("scoringPlays") or []:
+        points = [_integer(play.get(key)) for key in ("awayScore", "homeScore")]
+        if any(value is None or not 0 <= value <= limit for value, limit in zip(points, score)):
+            continue
+        kind = _SCORE_TYPES.get((play.get("type") or {}).get("text"), "score")
+        side = sides.get(str((play.get("team") or {}).get("id")))
+        period = _integer((play.get("period") or {}).get("number"))
+        clock = (play.get("clock") or {}).get("displayValue")
+        if not period or _time_in_period(clock) is None:
+            continue
+        event = {"kind": kind, "side": side, "period": period, "clock": clock, "score": points}
+        detail = re.match(r"^(.{1,60}?) (\d{1,3}) (?:Yd|Yard)", str(play.get("text") or ""))
+        if detail and kind in _SCORE_TYPES.values():
+            event.update(player=detail[1], yards=int(detail[2]))
+            passer = re.search(r"\bpass from ([^()]{1,60})(?:\(|$)", str(play.get("text") or ""), re.I)
+            if kind == "pass_td" and passer:
+                event["passer"] = passer[1].strip()
+        events.append(event)
+    if score != [0, 0] and (not events or events[-1]["score"] != score):
+        return []
+    for drive in (body.get("drives") or {}).get("previous", []):
+        kind = _EMPTY_DRIVES.get(drive.get("result"))
+        side = sides.get(str((drive.get("team") or {}).get("id")))
+        end = drive.get("end") or {}
+        period = _integer((end.get("period") or {}).get("number"))
+        clock = (end.get("clock") or {}).get("displayValue")
+        if not kind or side not in ("home", "away") or not period or _time_in_period(clock) is None:
+            continue
+        events.append({"kind": kind, "side": side, "period": period, "clock": clock,
+                       "yards": _integer(drive.get("yards"))})
+    return sorted(events, key=lambda event: (event["period"], -_time_in_period(event["clock"])))
+
+
+def _basketball_periods(body, score):
+    competition = body["header"]["competitions"][0]
+    sides = {row.get("homeAway"): [_integer(item.get("displayValue")) for item in (row.get("linescores") or [])]
+             for row in competition["competitors"]}
+    away, home = sides.get("away", []), sides.get("home", [])
+    if not away or len(away) != len(home) or None in away + home or [sum(away), sum(home)] != score:
+        return []
+    return [list(pair) for pair in zip(away, home)]
+
+
+def _basketball_runs(body, score):
+    """Largest uninterrupted scoring run in each quarter."""
+    points = [0, 0]
+    last_side, last_period, streak = None, None, 0
+    runs = {}
+    for play in body.get("plays") or []:
+        if play.get("scoringPlay") is not True:
+            continue
+        current = [_integer(play.get(key)) for key in ("awayScore", "homeScore")]
+        period = _integer((play.get("period") or {}).get("number"))
+        if not period or any(value is None or not before <= value <= limit
+                             for value, before, limit in zip(current, points, score)):
+            continue
+        delta = [value - before for value, before in zip(current, points)]
+        points = current
+        if not any(delta):
+            continue
+        if min(delta) > 0 or max(delta) > 4:
+            last_side, last_period, streak = None, None, 0
+            continue
+        side = "away" if delta[0] else "home"
+        streak = streak + max(delta) if (side, period) == (last_side, last_period) else max(delta)
+        last_side, last_period = side, period
+        if streak >= 7 and streak > runs.get(str(period), {}).get("points", 0):
+            runs[str(period)] = {"side": side, "points": streak}
+    return runs if points == score else {}
+
+
 def _spread(conn, game_id):
     row = conn.execute(
         "SELECT line FROM closing_lines WHERE game_id=? AND market='spread' AND side='home'",
@@ -160,7 +247,7 @@ def collect(conn, scored, verified, games, now, get, league="nfl"):
         if last and phase == "live" and last[1] == "live" and current - pd.Timestamp(last[0]) < pd.Timedelta(minutes=10):
             continue
         score = [event["away_score"], event["home_score"]]
-        stats, flow = None, None
+        stats, flow, timeline, runs = None, None, [], {}
         try:
             response = get(SUMMARY.format(sport=SPORTS[league]), params={"event": event["event_id"]}, timeout=5,
                            headers={"User-Agent": "actions-tracker/1.0"})
@@ -169,6 +256,9 @@ def collect(conn, scored, verified, games, now, get, league="nfl"):
                 stats = _box_score(body, event, league)
                 if stats is not None:
                     flow = _scoring_flow(body, score)
+                    timeline = _basketball_periods(body, score) if league == "nba" else _football_events(body, score)
+                    if league == "nba" and timeline:
+                        runs = _basketball_runs(body, score)
         except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
             pass
         # At final, the scoreboard can still close the history if the box score is delayed.
@@ -186,6 +276,10 @@ def collect(conn, scored, verified, games, now, get, league="nfl"):
         }
         if flow is not None:
             snapshot["flow"] = flow
+        if timeline:
+            snapshot["timeline"] = timeline
+        if runs:
+            snapshot["runs"] = runs
         conn.execute("INSERT OR IGNORE INTO live_analysis VALUES (?, ?, ?, ?)",
                      (game_id, now, phase, json.dumps(snapshot, separators=(",", ":"), allow_nan=False)))
     conn.commit()

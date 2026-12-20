@@ -103,3 +103,47 @@ def test_historical_live_analysis_is_exported_as_a_separate_file(tmp_path):
     data = json.loads((tmp_path / "snapshot-data.json").read_text())
     assert data["tables"]["Live_Analysis"] == [{"game_id": 2, "entries": live}]
     assert json.loads((tmp_path / data["table_files"]["Live_Analysis"]["1"]).read_text()) == saved
+
+
+def test_football_chronology_keeps_major_scoring_and_empty_drives_in_order():
+    competition = {"competitors": [{"id": "3", "homeAway": "away"}, {"id": "2", "homeAway": "home"}]}
+
+    def scoring(period, clock, score, name, detail, side):
+        return {"period": {"number": period}, "clock": {"displayValue": clock},
+                "awayScore": score[0], "homeScore": score[1],
+                "type": {"text": name}, "text": detail, "team": {"id": side}}
+
+    data = {"header": {"competitions": [competition]}, "scoringPlays": [
+        scoring(1, "11:20", [7, 0], "Rushing Touchdown", "Kyle Monangai 18 Yd Rush (Kick)", "3"),
+        scoring(1, "2:10", [7, 6], "Passing Touchdown", "DJ Moore 22 Yd pass from Josh Allen (Kick)", "2"),
+        scoring(2, "10:43", [7, 9], "Field Goal Good", "Tyler Bass 37 Yd Field Goal", "2"),
+    ], "drives": {"previous": [
+        {"team": {"id": "3"}, "yards": 56, "result": "MISSED FG",
+         "end": {"period": {"number": 2}, "clock": {"displayValue": "0:29"}}},
+    ]}}
+    events = live_analysis._football_events(data, [7, 9])
+    assert [event["kind"] for event in events] == ["rush_td", "pass_td", "fg", "miss"]
+    assert (events[1]["player"], events[1]["passer"], events[1]["yards"]) == ("DJ Moore", "Josh Allen", 22)
+    assert events[-1]["yards"] == 56
+    assert live_analysis._football_events(data, [7, 12]) == []
+
+
+def test_nba_chronology_rejects_stale_period_scores():
+    body = {"header": {"competitions": [{"competitors": [
+        {"homeAway": "home", "linescores": [{"displayValue": "26"}, {"displayValue": "25"}]},
+        {"homeAway": "away", "linescores": [{"displayValue": "28"}, {"displayValue": "21"}]},
+    ]}]}}
+    assert live_analysis._basketball_periods(body, [49, 51]) == [[28, 26], [21, 25]]
+    assert live_analysis._basketball_periods(body, [49, 52]) == []
+
+
+def test_nba_scoring_runs_do_not_cross_quarters_or_use_an_incomplete_score():
+    events = [
+        {"scoringPlay": True, "period": {"number": quarter}, "awayScore": away, "homeScore": home}
+        for quarter, away, home in [(1, 0, 3), (1, 0, 6), (1, 0, 8), (1, 2, 8),
+                                    (1, 4, 8), (2, 7, 8), (2, 10, 8), (2, 12, 8)]
+    ]
+    assert live_analysis._basketball_runs({"plays": events}, [12, 8]) == {
+        "1": {"side": "home", "points": 8}, "2": {"side": "away", "points": 8},
+    }
+    assert live_analysis._basketball_runs({"plays": events}, [14, 8]) == {}
