@@ -53,7 +53,7 @@ def test_kickoff_scan_uses_entire_schedule_and_discards_in_play_observations(tmp
         outside_window.append(args)
         return 0
 
-    assert refresh_kickoff_splits(conn, tmp_path, ["nba"], earlier, draftkings_fetch=unexpected,
+    assert refresh_kickoff_splits(conn, tmp_path, ["nba"], "2026-12-09T02:09:00Z", draftkings_fetch=unexpected,
                                   yahoo_collect=unexpected, boards_collect=unexpected) == 0
     assert not outside_window
     conn.close()
