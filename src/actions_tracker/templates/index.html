@@ -3381,7 +3381,7 @@ const DATA = /*__DATA__*/null;
       const half = halftimePerformanceForScore(score, browserLive.scores.get(Number(group.game_id)));
       const extra = score && window.ActionsSecondHalf ? ActionsSecondHalf.withESPNHalftime(
         { ...score, game_id: group.game_id }, browserLive.scores.get(Number(group.game_id))) : score;
-      const base = { ...group, ...games.get(Number(group.game_id)), ...extra,
+      const base = { ...group, ...games.get(Number(group.game_id)), ...withBroadcastFallback(extra, score),
         ...(half || {}),
         neutral_site: venue ? true : null, venue: venue && venue.venue,
         venue_city: venue && venue.city, venue_state: venue && venue.state };
@@ -4501,7 +4501,7 @@ const DATA = /*__DATA__*/null;
       const baseGame = waitingForScore ? {
         ...g, ...(score || {}), state: "waiting", detail: tr("Đang cập nhật"), away_score: null, home_score: null,
       } : { ...g, ...score };
-      const game = A ? A.withESPNHalftime(baseGame, browserLive.scores.get(Number(g.game_id))) : baseGame;
+      const game = A ? withBroadcastFallback(A.withESPNHalftime(baseGame, browserLive.scores.get(Number(g.game_id))), baseGame) : baseGame;
       const snapshot = snapshots.get(Number(g.game_id)) || null;
       const resolved = A ? A.withLockedLines(game, snapshot) : game;
       const decision = A ? A.decide(resolved) : null;
@@ -4809,13 +4809,20 @@ const DATA = /*__DATA__*/null;
     else return null;
     return m > 0 ? "win" : m < 0 ? "loss" : "push";
   };
+  const withBroadcastFallback = (score, fallback) => {
+    const broadcasts = fallback?.situation?.broadcasts;
+    return score && !score.situation?.broadcasts?.length && broadcasts?.length
+      ? { ...score, situation: { ...score.situation, broadcasts } } : score;
+  };
   const scoreOf = (r) => {
     if (!scoreMap) scoreMap = new Map(T("Scores").map((x) => [Number(x.game_id), x]));
     const stored = scoreMap.get(Number(r.game_id)), fresh = browserLive.scores.get(Number(r.game_id));
     // A verified private WagerHub snapshot is primary for eight minutes. Browser ESPN polling remains the fallback.
-    if (stored && stored.source === "WagerHub" && Date.now() - Date.parse(stored.updated_at) <= 8 * 60000) return stored;
-    if (!fresh || stored && (stored.graded || Date.parse(stored.updated_at) > Date.parse(fresh.updated_at))) return stored;
-    return fresh;
+    if (stored && stored.source === "WagerHub" && Date.now() - Date.parse(stored.updated_at) <= 8 * 60000)
+      return withBroadcastFallback(stored, fresh);
+    if (!fresh || stored && (stored.graded || Date.parse(stored.updated_at) > Date.parse(fresh.updated_at)))
+      return withBroadcastFallback(stored, fresh);
+    return withBroadcastFallback(fresh, stored);
   };
   const DG_LABEL = { "T2-6": "Mon–Fri · theo đám đông", "T7-CN": "Sat–Sun · đánh ngược", ALL: "Cả tuần" };
   function mineCard() {
@@ -5898,7 +5905,7 @@ const DATA = /*__DATA__*/null;
           if (before && Date.parse(before.updated_at) > Date.parse(s.updated_at)) continue;
           // A fast score is intentionally sparse. A later ESPN enrichment can also be sparse during a
           // transient odds/summary failure; merge every live update so the last valid odds/graphic survives.
-          const next = before && s.state === "live" ? { ...before, ...s } : s;
+          const next = before && s.state === "live" ? withBroadcastFallback({ ...before, ...s }, before) : s;
           if (!before || fingerprint(before) !== fingerprint(next)) localChange = true;
           browserLive.scores.set(s.game_id, next);
         }

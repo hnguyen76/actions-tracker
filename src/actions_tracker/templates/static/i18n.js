@@ -645,6 +645,7 @@
     "{units} ({missing} pick thiếu unit)": ["{units} ({missing} picks missing units)", "{units}（{missing} 个投注缺少单位）", "{units} ({missing} picks sin unidades)", "{units} ({missing} पिक्स में यूनिट नहीं)", "{units} ({missing}개 픽의 유닛 누락)"],
     "chưa có unit": ["units unavailable", "暂无单位数据", "unidades no disponibles", "यूनिट उपलब्ध नहीं", "유닛 정보 없음"],
     "Sân trung lập": ["Neutral", "中立场地", "Sede neutral", "तटस्थ मैदान", "중립 경기장"],
+    "Kênh phát sóng · {channels}": ["Broadcast · {channels}", "播出频道 · {channels}", "Transmisión · {channels}", "प्रसारण · {channels}", "중계 채널 · {channels}"],
     "So sánh cầu thủ · ESPN top 10 theo chỉ số": ["Player comparison · ESPN top 10 by statistic", "球员对比 · ESPN 单项前十", "Comparación de jugadores · top 10 de ESPN por estadística", "खिलाड़ी तुलना · आँकड़े के अनुसार ESPN शीर्ष 10", "선수 비교 · ESPN 기록별 상위 10명"],
     "Mùa {season} · cập nhật {updated}": ["Season {season} · updated {updated}", "{season} 赛季 · 更新 {updated}", "Temporada {season} · actualizado {updated}", "सीज़न {season} · अपडेट {updated}", "{season} 시즌 · 업데이트 {updated}"],
     "{team} · bên pick": ["{team} · pick side", "{team} · 选中方", "{team} · lado elegido", "{team} · चुना पक्ष", "{team} · 선택한 팀"],

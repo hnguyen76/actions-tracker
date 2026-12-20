@@ -194,6 +194,20 @@ def _period_scores(competitor):
     return [values.get(period) for period in range(1, max(values) + 1)] if values else None
 
 
+def _broadcast_names(comp: dict) -> list[str]:
+    groups = comp.get("broadcasts")
+    names = {}
+    if isinstance(groups, list):
+        for group in groups:
+            if not isinstance(group, dict) or not isinstance(group.get("names"), list):
+                continue
+            for value in group["names"]:
+                if name := _text(value):
+                    names.setdefault(name.lower(), name)
+    fallback = _text(comp.get("broadcast"))
+    return list(names.values()) or ([fallback] if fallback else [])
+
+
 def parse_situation(event: dict, competition: dict | None = None) -> dict | None:
     """Only explicit scoreboard situation fields; missing quarters stay missing instead of becoming zero."""
     comp = competition if competition is not None else (event.get("competitions") or [{}])[0]
@@ -215,6 +229,8 @@ def parse_situation(event: dict, competition: dict | None = None) -> dict | None
            "period": period if period is not None and 1 <= period <= 20 else None, "clock": _text(status.get("displayClock")),
            "away_period_scores": _period_scores(away), "home_period_scores": _period_scores(home),
            "away_espn_id": away_id, "home_espn_id": home_id}
+    if broadcasts := _broadcast_names(comp):
+        out["broadcasts"] = broadcasts
     return out if any(v is not None for k, v in out.items() if not k.endswith("_espn_id")) else None
 
 

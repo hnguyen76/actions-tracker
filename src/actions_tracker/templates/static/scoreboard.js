@@ -38,6 +38,18 @@
     return scores.length ? scores : null;
   };
 
+  function broadcastNames(comp) {
+    const names = new Map();
+    for (const group of Array.isArray(comp.broadcasts) ? comp.broadcasts : []) {
+      for (const value of Array.isArray(group?.names) ? group.names : []) {
+        const name = text(value);
+        if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+      }
+    }
+    const fallback = text(comp.broadcast);
+    return names.size ? [...names.values()] : fallback ? [fallback] : [];
+  }
+
   function parseSituation(event) {
     const comp = event && Array.isArray(event.competitions) ? event.competitions[0] || {} : {};
     const competitors = Array.isArray(comp.competitors) ? comp.competitors.filter((c) => c && typeof c === "object") : [];
@@ -67,7 +79,9 @@
       away_logo: teamLogo(away),
       home_logo: teamLogo(home),
     };
-    return result.is_halftime || [result.possession, result.possession_text, result.down_distance, result.red_zone, result.period, result.clock, result.away_period_scores, result.home_period_scores]
+    const broadcasts = broadcastNames(comp);
+    if (broadcasts.length) result.broadcasts = broadcasts;
+    return broadcasts.length || result.is_halftime || [result.possession, result.possession_text, result.down_distance, result.red_zone, result.period, result.clock, result.away_period_scores, result.home_period_scores]
       .some((value) => value !== null) ? result : null;
   }
 
@@ -604,6 +618,11 @@
       meta.append(toggle);
     }
     card.append(meta);
+    if (!final && Array.isArray(situation.broadcasts) && situation.broadcasts.length) {
+      card.append(node("div", "asb-broadcast", tr("Kênh phát sóng · {channels}", {
+        channels: situation.broadcasts.join(" / "),
+      })));
+    }
     if (neutral && !compact) {
       card.append(node("div", "asb-neutral-venue", [tr("Sân trung lập"), venue].filter(Boolean).join(" · ")));
     }
@@ -727,8 +746,9 @@
     current.dataset.gameId = fresh.dataset.gameId;
     const label = typeof fresh.getAttribute === "function" ? fresh.getAttribute("aria-label") : fresh.attributes["aria-label"];
     if (label) current.setAttribute("aria-label", label);
-    const order = ["asb-meta", "asb-neutral-venue", "asb-main", "asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
+    const order = ["asb-meta", "asb-broadcast", "asb-neutral-venue", "asb-main", "asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
     patchBlock(current, fresh, "asb-meta", order, "live-card-pregame");
+    patchBlock(current, fresh, "asb-broadcast", order, "live-card-pregame");
     patchBlock(current, fresh, "asb-neutral-venue", order, "live-card-pregame");
     let main = directChild(current, "asb-main"), freshMain = directChild(fresh, "asb-main");
     if (!main || !freshMain) main = patchBlock(current, fresh, "asb-main", order, "live-card-pregame");

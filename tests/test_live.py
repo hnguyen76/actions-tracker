@@ -368,12 +368,18 @@ def test_situation_persists_exports_and_clears_when_next_snapshot_omits_it(tmp_p
         status_code = 200
 
         def json(self):
-            return _situation_board()
+            board = _situation_board()
+            board["events"][0]["competitions"][0]["broadcasts"] = [
+                {"market": "national", "names": [" CBS ", "Paramount+"]},
+                {"market": "home", "names": ["cbs", None]},
+            ]
+            return board
 
     live.collect_espn(c, "ncaaf", NOW, get=lambda *a, **k: R())
     scores = live.scores_table(c, NOW)
     situation = scores.set_index("game_id").loc[1, "situation"]
     assert situation["possession"] == "away" and situation["away_period_scores"] == [3, None, 0]
+    assert situation["broadcasts"] == ["CBS", "Paramount+"]
     page = build_site({"Scores": scores}, [], tmp_path / "site", None, NOW).read_text("utf-8")
     data = json.loads(page.split("const DATA = ", 1)[1].split(";\n", 1)[0])
     assert data["tables"]["Scores"][0]["situation"] == situation
