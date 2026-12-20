@@ -506,6 +506,9 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
     conn.executemany("UPDATE games SET status = 'complete', home_score = ?, away_score = ? "
                      "WHERE id = ? AND (status IS NULL OR status != 'complete')", finals)
     conn.commit()
+    if league == "nfl":
+        from actions_tracker import live_analysis
+        live_analysis.collect(conn, scored, {gid for gid, _ in ids}, games, now, get)
     try:  # Score writes complete before this optional, rate-limited enrichment.
         from actions_tracker.player_rankings import collect_player_rankings
         collect_player_rankings(conn, league, now, get=get)

@@ -327,6 +327,12 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .live-card-pregame[open] > summary { margin-bottom: 10px; }
 .live-card-pregame[open] > summary::after { transform: rotate(180deg); }
 .live-card-pregame .detail-grid { border-top: 0; padding-top: 0; }
+.live-analysis { border-top: 1px solid var(--border); padding: 12px 16px; }
+.live-analysis > summary { cursor: pointer; overflow-wrap: anywhere; }
+.live-analysis-panel { display: grid; gap: 8px; padding-top: 8px; font-size: 13px; }
+.live-analysis-panel p { margin: 0; }
+.live-analysis-panel select { max-width: 100%; }
+.live-analysis-panel table { width: 100%; text-align: start; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
 .wx { display: grid; gap: 4px; font-size: 13.5px; }
 .wx .pill { justify-self: start; white-space: normal; }
@@ -3425,6 +3431,86 @@ const DATA = /*__DATA__*/null;
     renderLiveScoreboards(rawFilter(liveInPlayRows()));
     if (compact && !browserLive.busy) refreshLiveScores();   // fetch the opened game's graphics now
   }
+  function liveAnalysisTime(entry) {
+    const time = new Date(entry.at).toLocaleTimeString(localeTag(), {
+      timeZone: "America/New_York", hour: "2-digit", minute: "2-digit",
+    }) + " ET";
+    if (entry.phase === "final") return time + " · " + tr("Hết trận");
+    if (entry.phase === "halftime") return time + " · Halftime";
+    return [time, entry.period ? "Q" + entry.period : null, entry.clock].filter(Boolean).join(" · ");
+  }
+  function liveAnalysisRead(entries, index, away, home) {
+    const current = entries[index], previous = entries[index - 1];
+    const line = current.spread;
+    const margin = current.score[1] - current.score[0];
+    const adjusted = line == null ? null : margin + line;
+    const trailing = adjusted == null || adjusted === 0 ? null : adjusted < 0 ? home : away;
+    const lineText = line == null ? tr("Chưa có spread trước trận") :
+      `${home} ${line > 0 ? "+" : ""}${num(line, Number.isInteger(line) ? 0 : 1)}`;
+    const view = el("div", { class: "live-analysis-panel" },
+      el("strong", { text: `${away} ${current.score[0]}–${current.score[1]} ${home} · ${lineText}` }),
+      trailing ? el("p", { text: tr(current.phase === "final"
+        ? "{team} thua theo spread trước trận ({points} điểm)."
+        : "{team} đang thấp hơn kỳ vọng của spread trước trận ({points} điểm).",
+        { team: trailing, points: num(Math.abs(adjusted), Number.isInteger(adjusted) ? 0 : 1) }) }) :
+        adjusted === 0 ? el("p", { text: tr("Cách biệt đang đúng bằng spread trước trận.") }) : null);
+    if (previous) {
+      const [a, h] = current.score.map((score, side) => score - previous.score[side]);
+      const yards = ["away", "home"].map((side) => {
+        const before = previous.stats?.[side]?.yards, after = current.stats?.[side]?.yards;
+        return before == null || after == null ? null : num(after - before);
+      });
+      const delta = yards.every((value) => value !== null) ? ` · ${tr("Yards")} ${yards.join("–")}` : "";
+      view.append(el("p", { text: `${tr("Từ mốc trước")} · ${away} ${a}–${h} ${home}${delta}` }));
+    }
+    if (!current.stats) return view;
+    for (const [side, team] of [["away", away], ["home", home]]) {
+      const drives = current.stats[side]?.td_drives;
+      if (drives?.length) view.append(el("p", {
+        text: `${team} · ${tr("Drive ghi TD gần nhất")} · ${drives.map((yards) => num(yards)).join(" / ")} yd`,
+      }));
+    }
+    const metrics = [["yards", "Yards"], ["rush", "Yards chạy"], ["drives", "Drives"], ["third", "Third down"],
+      ["sacks", "Sacks phải chịu"], ["turnovers", "Mất bóng"]];
+    const value = (v) => Array.isArray(v) ? v.join("/") : num(v);
+    view.append(el("table", { "aria-label": tr("Thống kê trận") },
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: tr("Chỉ số") }),
+        el("th", { scope: "col", text: away }), el("th", { scope: "col", text: home }))),
+      el("tbody", {}, ...metrics.map(([key, label]) => el("tr", {}, el("th", { scope: "row", text: tr(label) }),
+        ...["away", "home"].map((side) => el("td", { text: value(current.stats[side]?.[key]) })))))));
+    if (current.phase !== "final") {
+      const pressure = trailing === home ? current.stats.home.sacks : trailing === away ? current.stats.away.sacks : null;
+      const watch = pressure >= 2
+        ? tr("Theo dõi {team} giữ được bóng ở third down khi QB bị gây áp lực.", { team: trailing })
+        : tr("So sánh third down và hiệu quả chạy bóng ở hai drive tiếp theo.");
+      view.append(el("p", { text: watch }));
+    }
+    return view;
+  }
+  function mountLiveAnalysis(card, entries, away, home) {
+    if (!entries?.length) return;
+    const latest = entries.length - 1;
+    const version = localeTag() + "|" + entries[latest].at + "|" + entries[latest].phase;
+    let panel = card.querySelector(":scope > .live-analysis");
+    if (panel?.dataset.version === version) return;
+    const label = el("summary", { text: tr("Phân tích live") + " · " + liveAnalysisTime(entries[latest]) });
+    const select = el("select", { "aria-label": tr("Mốc phân tích") },
+      ...entries.map((entry, index) => el("option", { value: String(index), text: liveAnalysisTime(entry) })));
+    const previous = panel?.querySelector("select");
+    select.value = previous && previous.selectedIndex < previous.options.length - 1 ? previous.value : String(latest);
+    const read = el("div", {});
+    const update = () => read.replaceChildren(liveAnalysisRead(entries, Number(select.value), away, home));
+    select.addEventListener("change", update);
+    const content = el("div", { class: "live-analysis-panel" }, entries.length > 1 ? select : null, read);
+    if (!panel) {
+      panel = el("details", { class: "live-analysis" });
+      card.append(panel);
+    }
+    panel.dataset.version = version;
+    panel.replaceChildren(label, content);
+    panel.ontoggle = () => { if (panel.open && !read.firstChild) update(); };
+    if (panel.open) update();
+  }
   function renderLiveScoreboards(rows) {
     if (window.ActionsScoreboard) {
       const cards = liveCards(rows);
@@ -3435,9 +3521,11 @@ const DATA = /*__DATA__*/null;
       }
       const games = [...cards.values()].map((game) => ({ ...game, collapsed: !liveGraphicsOpen(game) }));
       ActionsScoreboard.render(scoreHost, games);
+      const analysis = new Map(T("Live_Analysis").map((row) => [Number(row.game_id), row.entries]));
       for (const game of games) {
-        if (game.collapsed) continue;   // the pregame block joins a card when it is opened
         const card = [...scoreHost.querySelectorAll(".asb-card")].find((node) => Number(node.dataset.gameId) === Number(game.game_id));
+        if (card) mountLiveAnalysis(card, analysis.get(Number(game.game_id)), game.away_abbr, game.home_abbr);
+        if (game.collapsed) continue;   // the pregame block joins a card when it is opened
         // closed by default to keep the live card short; the viewer opens it when needed (kept open across live updates)
         if (card && !card.querySelector(".live-card-pregame")) card.append(el("details", { class: "live-card-pregame" },
           el("summary", { class: "detail-h live-pregame-summary", "aria-label": "Thông tin trước trận", title: "Thông tin trước trận" },
@@ -3529,6 +3617,13 @@ const DATA = /*__DATA__*/null;
       if (!games.has(key)) games.set(key, []);
       games.get(key).push(r);
     }
+    const liveAnalysis = new Map(T("Live_Analysis").map((row) => [Number(row.game_id), row.entries]));
+    for (const game of T("Today_Games")) {
+      const key = String(game.game_id);
+      if (game.et_date === today && !games.has(key) && liveAnalysis.get(Number(key))?.at(-1)?.phase === "final") {
+        games.set(key, []);
+      }
+    }
     document.getElementById("today-results-title").textContent = tr("Kết quả hôm nay · {games} trận · {tickets} vé",
       { games: games.size, tickets: tickets.length });
     const wins = gradedMethod.filter((r) => r.result === "win").length;
@@ -3542,7 +3637,8 @@ const DATA = /*__DATA__*/null;
     host.replaceChildren();
     host.append(...tickets.map((ticket) => ownerTicketCard(ticket)));
     for (const [key, plays] of games) {
-      const r = plays[0], score = scoreOf(r);
+      const r = plays[0] || T("Today_Games").find((game) => String(game.game_id) === key);
+      const score = scoreOf(r);
       const [away, home] = String(r.match || "?@?").split("@");
       const scoreText = score ? `${num(score.away_score)}–${num(score.home_score)}` : "–";
       const details = el("details", { class: "today-result", "data-game-id": key });
@@ -3561,6 +3657,7 @@ const DATA = /*__DATA__*/null;
         game_id: r.game_id, league: r.league, away_abbr: away, home_abbr: home, away_name: away, home_name: home }]);
       else scoreHost.append(el("div", { class: "empty", text: "Chưa có box score." }));
       body.append(scoreHost);
+      mountLiveAnalysis(body, liveAnalysis.get(Number(r.game_id)), away, home);
       for (const p of plays) {
         const owner = isOwnerBet(p);
         const title = owner
