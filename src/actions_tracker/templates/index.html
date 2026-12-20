@@ -3004,7 +3004,7 @@ const DATA = /*__DATA__*/null;
     const note = el("small", { class: "fixture-history-note", text: "W = thắng · L = thua · P = hòa kèo" });
     const panel = el("section", { class: "fixture-history" }, el("h4", { text: "5 trận gần nhất" }), tabs, region, note);
     let selection = 0, revision = 0;
-    const sides = ["home", "away"];
+    const sides = ["away", "home"];
     const buttons = sides.map((side, i) => {
       const button = el("button", { type: "button", text: game[side + "_name"] || game[side + "_abbr"], "aria-pressed": String(i === selection) });
       button.addEventListener("click", () => { selection = i; void draw(); });
