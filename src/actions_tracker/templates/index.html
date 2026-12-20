@@ -3446,14 +3446,16 @@ const DATA = /*__DATA__*/null;
   }
   function liveGameNarrative(current, previous, teams, adjusted, basketball) {
     const [away, home] = teams, final = current.phase === "final";
-    const short = adjusted === null || adjusted === 0 ? null : adjusted < 0 ? "home" : "away";
+    const [a, h] = current.score;
+    const spreadSide = adjusted === null || adjusted === 0 ? null : adjusted < 0 ? "home" : "away";
+    const short = spreadSide || (h === a ? null : h < a ? "home" : "away");
     const other = short === "home" ? "away" : "home";
     const weak = short === "home" ? home : away, strong = short === "home" ? away : home;
     const weakStats = current.stats?.[short], strongStats = current.stats?.[other];
     const sections = [];
     const paragraph = (lines) => el("p", { text: lines.join(" ") });
     const rate = (row, key, attempts) => row?.[key] != null && row?.[attempts] > 0 ? row[key] / row[attempts] : null;
-    const shortfall = short && !final && tr("{team} cần ghi nhiều hơn đối thủ ít nhất {points} điểm trong phần còn lại để cover.", {
+    const shortfall = spreadSide && !final && tr("{team} cần ghi nhiều hơn đối thủ ít nhất {points} điểm trong phần còn lại để cover.", {
       team: weak, points: num(Math.floor(Math.abs(adjusted)) + 1),
     });
     if (shortfall) sections.push(paragraph([shortfall]));
@@ -3495,7 +3497,6 @@ const DATA = /*__DATA__*/null;
     if (reasons.length) sections.push(paragraph(reasons));
 
     const shifts = [];
-    const [a, h] = current.score;
     const actualDeficit = short === "home" ? a - h : h - a;
     const peak = current.flow?.[other];
     const largestDeficit = peak ? (short === "home" ? peak[0] - peak[1] : peak[1] - peak[0]) : null;
