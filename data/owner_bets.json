@@ -151,6 +151,70 @@
           "basis": "Pregame · Reverse action"
         }
       ]
+    },
+    {
+      "ticket_id": "2026-12-20-parlay-5",
+      "ticket_type": "parlay",
+      "ticket_label": "Parlay 5 đội",
+      "risk_usd": 25.0,
+      "to_win_usd": 579.72,
+      "legs": [
+        {"game_id": 291040, "market": "spread", "bet_side": "away", "line": 2.5, "odds": -105},
+        {"game_id": 291042, "market": "spread", "bet_side": "home", "line": 4.0, "odds": -105},
+        {"game_id": 291044, "market": "spread", "bet_side": "away", "line": 6.5, "odds": -105},
+        {"game_id": 291045, "market": "spread", "bet_side": "away", "line": 14.0, "odds": -105},
+        {"game_id": 291047, "market": "spread", "bet_side": "away", "line": 2.0, "odds": 100}
+      ]
+    },
+    {
+      "ticket_id": "2026-12-20-ind-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 25.0,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291047, "market": "spread", "bet_side": "away", "line": 2.0, "odds": 100}
+      ]
+    },
+    {
+      "ticket_id": "2026-12-20-mia-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291045, "market": "spread", "bet_side": "away", "line": 14.0, "odds": -105}
+      ]
+    },
+    {
+      "ticket_id": "2026-12-20-no-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291044, "market": "spread", "bet_side": "away", "line": 6.5, "odds": -105}
+      ]
+    },
+    {
+      "ticket_id": "2026-12-20-car-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291042, "market": "spread", "bet_side": "home", "line": 4.0, "odds": -105}
+      ]
+    },
+    {
+      "ticket_id": "2026-12-20-jac-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291046, "market": "spread", "bet_side": "away", "line": 4.0, "odds": -105}
+      ]
     }
   ]
 }
