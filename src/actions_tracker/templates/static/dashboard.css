@@ -1115,7 +1115,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 
 .crowd-timeline { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
 .crowd-timeline-label { display: grid; gap: 6px; color: var(--ink-2); font-size: 13px; }
-.crowd-timeline input[type="range"] { width: 100%; accent-color: var(--accent); }
+.crowd-timeline input[type="range"] { width: 100%; accent-color: var(--accent); touch-action: pan-y; }
 .crowd-forecast { margin-top: 6px; }
 .crowd-forecast-source { border-top: 1px dashed var(--border-strong); padding: 6px 0; overflow-wrap: anywhere; }
 .crowd-forecast-track { height: 14px; position: relative; margin-block: 4px; border-radius: 6px; background: var(--surface-2); }

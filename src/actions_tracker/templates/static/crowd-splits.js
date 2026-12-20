@@ -14,6 +14,18 @@
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   });
 
+  let activeDrag = null;
+  function releaseHistoryDrag() {
+    if (!activeDrag) return;
+    const { release } = activeDrag;
+    activeDrag = null;
+    release();
+  }
+  document.addEventListener("visibilitychange", releaseHistoryDrag);
+  for (const name of ["blur", "pagehide", "pageshow", "pointerup", "pointercancel"]) {
+    window.addEventListener(name, releaseHistoryDrag);
+  }
+
   function node(tag, cls, text) {
     const item = document.createElement(tag);
     if (cls) item.className = cls;
@@ -297,21 +309,34 @@
     if (times.length) {
       const nearest = () => Math.round(Number(range.value));
       // A held thumb follows the finger between hours; the chart shows the nearest hour while it moves.
-      range.addEventListener("pointerdown", () => { range.step = "any"; });
-      range.addEventListener("input", () => {
+      const syncHour = () => {
         const hour = times[nearest()] || null;
         if (hour === opts.selection.hour) return;
         opts.selection.hour = hour;
         words.textContent = title(hour);
         range.setAttribute("aria-valuetext", words.textContent);
         redraw();
-      });
-      // Released: the thumb rests on that hour, and keys move a whole hour again.
-      const rest = () => {
-        range.step = "1";
-        range.value = String(nearest());
       };
-      for (const name of ["change", "pointerup", "pointercancel"]) range.addEventListener(name, rest);
+      const snap = () => {
+        const index = times.indexOf(opts.selection.hour);
+        range.step = "1";
+        range.value = String(index < 0 ? times.length : index);
+      };
+      const finish = () => {
+        if (activeDrag?.range === range) releaseHistoryDrag();
+        else snap();
+      };
+      range.addEventListener("pointerdown", () => {
+        releaseHistoryDrag();
+        activeDrag = { range, release: snap };
+        range.step = "any";
+      });
+      range.addEventListener("input", syncHour);
+      // Some touch browsers deliver the new value only at the end of the gesture.
+      range.addEventListener("change", () => { syncHour(); finish(); });
+      for (const name of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
+        range.addEventListener(name, finish);
+      }
     }
     caption.append(words, range);
     wrap.append(caption);
@@ -492,5 +517,5 @@
     host.replaceChildren(root);
   }
 
-  window.CrowdSplits = { render };
+  window.CrowdSplits = { render, isDragging: () => Boolean(activeDrag?.range.isConnected) };
 })();
