@@ -62,6 +62,7 @@ function fakeDom() {
     set textContent(v) { this.ownText = String(v); this.children = []; }
     get textContent() { return this.ownText + this.children.map((c) => c.textContent).join(''); }
     append(...items) { for (const i of items) { i.parentNode = this; this.children.push(i); } }
+    prepend(...items) { for (const i of items) i.parentNode = this; this.children.unshift(...items); }
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((c) => c !== this); this.parentNode = null; }
     setAttribute(k, v) { this.attributes[k] = String(v); }
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
@@ -115,20 +116,18 @@ test('observe: generated alert copy uses the selected locale immediately', () =>
   assert.doesNotMatch(copy, /Bạn đặt|Chạm để tắt/);
 });
 
-test('observe: alerts queue one at a time; a turnover against the bet side is shown in the bad tone', () => {
+test('observe: a new alert stacks above the earlier score and tapping closes only that alert', () => {
   const { env, api } = page({ state: 'loss', pick: 'CIN -4,5' });
   api.observe([live()]);
   api.observe([live({ home_score: 17, drive: { big_plays: [{ id: '7', kind: 'interception', side: 'away', text: null }] } })]);
-  let shown = env.find('bp-overlay');
-  assert.equal(shown.length, 1);
-  assert.match(shown[0].textContent, /FIELD GOAL/);
-  env.click(shown[0]);
-  shown = env.find('bp-overlay');
-  assert.equal(shown.length, 1);
-  assert.match(shown[0].textContent, /INTERCEPTION/);
-  assert.match(shown[0].textContent, /PIT cướp banh/);
-  assert.ok(shown[0].classList.contains('bp-bad'));
-  env.click(shown[0]);
+  const [newest, earlier] = env.find('bp-tray')[0].children;
+  assert.match(earlier.textContent, /FIELD GOAL/);
+  assert.match(newest.textContent, /INTERCEPTION/);
+  assert.match(newest.textContent, /PIT cướp banh/);
+  assert.ok(newest.classList.contains('bp-bad'));
+  env.click(newest);
+  assert.deepEqual(env.find('bp-overlay'), [earlier]);
+  env.click(earlier);
   assert.equal(env.find('bp-overlay').length, 0);
 });
 
@@ -234,10 +233,35 @@ test('observe: back after a gap, a short top line with the new score; the change
   assert.ok(flash[0].classList.contains('bp-up-bad'));   // PIT scored, the bet is CIN
   assert.equal(env.find('bp-overlay').length, 0);
   assert.equal(vib.length, 0);
-  const [hide, ms] = timers.find(([, d]) => d === 6000) || [];
-  assert.equal(ms, 6000);
+  const [hide, ms] = timers.find(([, d]) => d === 15000) || [];
+  assert.equal(ms, 15000);
   hide();
   assert.equal(env.find('bp-toast').length, 0);
+});
+
+test('ordinary scores in different games each expire fifteen seconds after appearing', () => {
+  const env = fakeDom(), timeouts = new Map();
+  let now = 0, nextId = 0;
+  const api = load({ document: env.document, matchMedia: () => ({ matches: true }),
+    setTimeout(fn, ms) { timeouts.set(++nextId, { fn, at: now + ms }); return nextId; },
+    clearTimeout(id) { timeouts.delete(id); } });
+  const advance = (target) => {
+    now = target;
+    for (const timeout of [...timeouts.values()]) if (timeout.at <= now) timeout.fn();
+  };
+  api.announce({ kind: 'touchdown', side: 'home' }, live({ home_score: 21 }));
+  advance(5000);
+  api.announce({ kind: 'field_goal', side: 'away' }, live({ game_id: 2, away_abbr: 'BUF', home_abbr: 'CHI', away_score: 17 }));
+  assert.match(env.find('bp-tray')[0].children[0].textContent, /BUF/);
+  advance(14999);
+  assert.equal(env.find('bp-overlay').length, 2);
+  advance(15000);
+  assert.equal(env.find('bp-overlay').length, 1);
+  assert.match(env.find('bp-overlay')[0].textContent, /BUF/);
+  advance(19999);
+  assert.equal(env.find('bp-overlay').length, 1);
+  advance(20000);
+  assert.equal(env.find('bp-overlay').length, 0);
 });
 
 test('observe: an NBA catch-up score does not use the football FG label', () => {

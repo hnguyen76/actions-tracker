@@ -68,8 +68,8 @@
     return events;
   }
 
-  // ---------- the alert: full-screen overlay, fireworks in the team colour, chime, vibration ----------
-  const SHOW_MS = 4000;
+  // Big plays and catch-up scores share a stack, with a separate timer for each popup.
+  const SCORE_MS = 15000;
   const LABEL = { touchdown: "TOUCHDOWN", field_goal: "FIELD GOAL", field_goal_missed: "FIELD GOAL MISSED",
     interception: "INTERCEPTION", fumble_lost: "FUMBLE" };
   const other = (side) => (side === "home" ? "away" : "home");
@@ -97,7 +97,7 @@
   function fireworks(canvas, color) {
     const ctx = canvas.getContext && canvas.getContext("2d"), raf = root.requestAnimationFrame;
     if (!ctx || !raf) return () => {};
-    const dpr = Math.min(2, root.devicePixelRatio || 1), w = root.innerWidth || 400, h = root.innerHeight || 700;
+    const dpr = Math.min(2, root.devicePixelRatio || 1), w = canvas.clientWidth || 300, h = canvas.clientHeight || 150;
     canvas.width = w * dpr; canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const rgb = /^#[0-9a-f]{6}$/i.test(color) ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) : [255, 211, 77];
@@ -125,7 +125,7 @@
         ctx.beginPath(); ctx.arc(s.x, s.y, 2.3, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = 1;
-      raf(tick);
+      if (elapsed < 170 || sparks.length) raf(tick);
     };
     raf(tick);
     return () => { running = false; };
@@ -164,74 +164,71 @@
     if (nav && typeof nav.vibrate === "function") nav.vibrate([180, 80, 180]);
   }
 
-  const queue = [];
-  let current = null;
-  function show(event, card) {
+  function announce(event, card) {
     const mood = tone(event, card);
-    const overlay = el("div", `bp-overlay bp-${event.kind} ${mood}`);
-    overlay.setAttribute("role", "alert");
-    const calm = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let stop = () => {};
-    if (!calm) {
-      const canvas = el("canvas", "bp-fx");
-      overlay.append(canvas);
-      const situation = card.situation || {};
-      stop = fireworks(canvas, situation[event.side + "_color"] || "#ffd34d");
-    }
+    const overlay = scorePopup(`bp-overlay bp-${event.kind} ${mood}`, () => stop());
     const box = el("div", "bp-card");
+    box.setAttribute("role", "alert");
     box.append(el("div", "bp-kind", tr(LABEL[event.kind] || event.kind)), el("div", "bp-team", who(event, card)),
       el("div", "bp-score", `${abbr(card, "away")} ${card.away_score} – ${card.home_score} ${abbr(card, "home")}`));
     const bet = betLine(card);
     if (bet) box.append(el("div", "bp-bet", bet));
     box.append(el("div", "bp-hint", tr("Chạm để tắt")));
     overlay.append(box);
-    let timer = null;
-    const close = () => {
-      if (current !== overlay) return;
-      stop(); root.clearTimeout(timer); overlay.remove(); current = null; next();
-    };
-    overlay.addEventListener("click", close);
-    root.document.body.append(overlay);
-    current = overlay;
-    timer = root.setTimeout(close, SHOW_MS);
+    const calm = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!calm) {
+      const canvas = el("canvas", "bp-fx");
+      overlay.prepend(canvas);
+      const situation = card.situation || {};
+      stop = fireworks(canvas, situation[event.side + "_color"] || "#ffd34d");
+    }
     chime(mood !== "bp-bad");
     buzz();
   }
-  function next() {
-    if (current || !queue.length) return;
-    const [event, card] = queue.shift();
-    show(event, card);
-  }
-  // queue one alert (also handy to preview the look from the console)
-  function announce(event, card) { queue.push([event, card]); next(); }
 
-  // red zone: one small line at the top for 3 s (no sound, no vibration, never blocks the page)
-  const TOAST_MS = 3000, CATCH_UP_MS = 6000;
-  // small top lines (red zone, catch-up) stack in one tray instead of covering each other
+  // Red-zone notices retain their short timeout. Score notifications are dismissible independently.
+  const TOAST_MS = 3000;
   let tray = null;
-  const topLine = (cls, ms, previous) => {
+  const popupTray = () => {
     if (!tray || !tray.parentNode) { tray = el("div", "bp-tray"); root.document.body.append(tray); }
-    if (previous) previous.remove();
-    const node = el("div", cls);
-    node.setAttribute("role", "status");
-    tray.append(node);
-    root.setTimeout(() => node.remove(), ms);
-    return node;
+    return tray;
   };
+  function scorePopup(cls, onClose) {
+    const node = el("div", cls + " bp-score-popup");
+    node.setAttribute("role", "button");
+    node.setAttribute("tabindex", "0");
+    const close = () => {
+      root.clearTimeout(timer);
+      if (onClose) onClose();
+      node.remove();
+    };
+    node.addEventListener("click", close);
+    node.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); node.click(); }
+    });
+    popupTray().prepend(node);
+    const timer = root.setTimeout(close, SCORE_MS);
+    return node;
+  }
   let toastNode = null;
   function toast(event, card) {
     const situation = card.situation || {};
     const parts = [event.side ? abbr(card, event.side) : null, situation.down_distance, situation.possession_text].filter(Boolean);
-    toastNode = topLine("bp-toast", TOAST_MS, toastNode);
+    if (toastNode) toastNode.remove();
+    const node = el("div", "bp-toast");
+    node.setAttribute("role", "status");
+    popupTray().append(node);
+    root.setTimeout(() => node.remove(), TOAST_MS);
+    toastNode = node;
     toastNode.append(el("b", "", tr("RED ZONE")), el("span", "", parts.length ? " · " + parts.join(" · ") : ""));
   }
   // "TD  PIT 11 – 31 CIN": the new score after a gap, the changed number flashing (green helps the bet, red hurts it)
-  let catchNode = null;
   function catchUp(items) {
-    if (!items.length) return;
-    catchNode = topLine("bp-toast bp-catchup", CATCH_UP_MS, catchNode);
     for (const [event, card] of items) {
+      const catchNode = scorePopup("bp-toast bp-catchup");
       const line = el("div", "bp-line");
+      line.setAttribute("role", "status");
       const one = event.away && !event.home ? event.away : event.home && !event.away ? event.home : 0;
       const tag = String(card.league || "").toLowerCase() === "nba" ? ""
         : one >= 6 && one <= 8 ? "TD" : one === 3 ? "FG" : "";
