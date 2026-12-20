@@ -215,6 +215,26 @@
       "legs": [
         {"game_id": 291046, "market": "spread", "bet_side": "away", "line": 4.0, "odds": -105}
       ]
+    },
+    {
+      "ticket_id": "2026-12-20-nyg-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291041, "market": "spread", "bet_side": "home", "line": -2.5, "odds": -105}
+      ]
+    },
+    {
+      "ticket_id": "2026-12-20-atl-straight",
+      "ticket_type": "straight",
+      "ticket_label": "Straight",
+      "risk_usd": 26.25,
+      "to_win_usd": 25.0,
+      "legs": [
+        {"game_id": 291043, "market": "spread", "bet_side": "away", "line": 5.5, "odds": -105}
+      ]
     }
   ]
 }
