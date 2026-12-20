@@ -10,6 +10,7 @@ import pandas as pd
 
 from actions_tracker.analysis.draftkings import latest_market_splits
 from actions_tracker.analysis.fliff import latest_fliff_splits
+from actions_tracker.config import KICKOFF_SPLIT_MINUTES
 from actions_tracker.prediction_markets import SOURCES as PREDICTION_SOURCES, latest_prediction_splits
 
 HORIZONS = (60, 30, 15)
@@ -184,6 +185,12 @@ def split_timeline(fixtures, archives, as_of):
         first = readings[0][0]
         if first == first_hour:
             points.insert(0, [first.isoformat(), dict(readings[1][first], captured_at=first.isoformat())])
+        # Keep the real observation times after T−10 instead of waiting for another hourly tick.
+        last_start = start - timedelta(minutes=KICKOFF_SPLIT_MINUTES)
+        final_times = [stamp for stamp in readings[0] if last_start <= stamp <= latest_at]
+        if final_times:
+            points = [point for point in points if _stamp(point[0]) < last_start]
+            points.extend([stamp.isoformat(), dict(readings[1][stamp], captured_at=stamp.isoformat())] for stamp in final_times)
         if points:
             board["history"][source] = points
         line = "implied_pct" if market == "ml" else "line"

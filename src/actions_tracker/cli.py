@@ -638,6 +638,20 @@ def live_scores(db_path: Path, site_dir: Path, leagues: list[str], now: str, get
     return 0
 
 
+def refresh_kickoff_site(db_path: Path, site_dir: Path, leagues: list[str]) -> int:
+    from actions_tracker.kickoff_splits import refresh_kickoff_splits
+    conn = db.connect(db_path)
+    try:
+        refreshed = refresh_kickoff_splits(conn, db_path.parent, leagues, utc_now())
+    finally:
+        conn.close()
+    if refreshed:
+        print(f"[Bet split] Đã cập nhật hoặc xác nhận {refreshed} bảng tỷ lệ trong 10 phút trước giờ đấu.")
+        published_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return rebuild_site(db_path, site_dir, published_at)
+    return 0
+
+
 def rebuild_site(db_path: Path, site_dir: Path, now: str) -> int:
     """Rebuild the static site from the existing database without making any network request."""
     conn = db.connect(db_path)
@@ -710,6 +724,10 @@ def main(argv: list[str] | None = None) -> int:
     lv.add_argument("--leagues", default=",".join(k for k, on in LEAGUES.items() if on))
     lv.add_argument("--db", default="data/actions.db")
     lv.add_argument("--site", default="site")
+    ks = sub.add_parser("kickoff-splits", help="refresh public splits within ten minutes of a scheduled kickoff")
+    ks.add_argument("--leagues", default=",".join(k for k, on in LEAGUES.items() if on))
+    ks.add_argument("--db", default="data/actions.db")
+    ks.add_argument("--site", default="site")
     b = sub.add_parser("build", help="rebuild the dashboard from the current database without network access")
     b.add_argument("--db", default="data/actions.db")
     b.add_argument("--site", default="site")
@@ -772,6 +790,9 @@ def main(argv: list[str] | None = None) -> int:
         return max(codes, default=0)
     if args.cmd == "build":
         return rebuild_site(Path(args.db), Path(args.site), utc_now())
+    if args.cmd == "kickoff-splits":
+        leagues = [league.strip() for league in args.leagues.split(",") if league.strip()]
+        return refresh_kickoff_site(Path(args.db), Path(args.site), leagues)
     if args.cmd == "live":
         from actions_tracker.alerts import load_telegram
         return live_scores(Path(args.db), Path(args.site), [x.strip() for x in args.leagues.split(",") if x.strip()],

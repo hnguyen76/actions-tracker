@@ -6265,10 +6265,21 @@ const DATA = /*__DATA__*/null;
     }
   }
 
-  // Check for new picks and settled statistics every 3 minutes.
+  // Check the manifest more often when the public boards are being refreshed before kickoff.
   const SITE_V = "__STATIC_V__";  // this page's version (build_site.site_version)
   const DATA_REFRESH_MS = 180000;
-  let nextDataRefresh = Date.now() + DATA_REFRESH_MS;
+  const KICKOFF_SPLIT_MS = 600000;
+  function dataRefreshDelay(now = Date.now()) {
+    let delay = DATA_REFRESH_MS;
+    for (const game of T("Today_Games")) {
+      const start = Date.parse(game.start_time);
+      if ((game.state || game.status) !== "scheduled" || !(start > now)) continue;
+      const untilWindow = start - now - KICKOFF_SPLIT_MS;
+      delay = Math.min(delay, untilWindow <= 0 ? 60000 : untilWindow);
+    }
+    return delay;
+  }
+  let nextDataRefresh = Date.now() + dataRefreshDelay();
   let dataRefreshing = false;
   function updateRefreshCountdown() {
     const node = document.getElementById("refresh-countdown");
@@ -6311,7 +6322,7 @@ const DATA = /*__DATA__*/null;
     } catch (e) { /* offline or not published: keep what is shown */ }
     finally {
       dataRefreshing = false;
-      nextDataRefresh = Date.now() + (deferred ? 1000 : DATA_REFRESH_MS);
+      nextDataRefresh = Date.now() + (deferred ? 1000 : dataRefreshDelay());
       updateRefreshCountdown();
     }
   }

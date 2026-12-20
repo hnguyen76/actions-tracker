@@ -48,3 +48,18 @@ def test_forecast_requires_earlier_samples_and_beats_no_change_on_holdout():
     assert model["mae"] < model["baseline_mae"]
     constant = [(close, mark, features, 0) for close, mark, features, _ in samples]
     assert _estimate(constant, start + timedelta(days=42), 60, [1, 0, 2], "tickets_pct") is None
+
+
+def test_history_keeps_final_ten_minute_timestamps_and_ignores_kickoff_quote():
+    fixture = {"league": "nba", "game_id": 7, "start_time": "2026-12-09T02:10:00Z"}
+    rows = [
+        dict(fixture, market="spread", side=side, away_abbr="SAS", home_abbr="MEM", line=line, odds=-110,
+             captured_at=stamp, source_updated_at=stamp, tickets_pct=50, money_pct=50)
+        for stamp in ("2026-12-09T01:00:00Z", "2026-12-09T02:00:00Z", "2026-12-09T02:08:00Z", fixture["start_time"])
+        for side, line in (("away", -4.5), ("home", 4.5))
+    ]
+    table = split_timeline([fixture], {"draftkings": rows}, "2026-12-09T02:20:00Z")
+    points = table.iloc[0]["markets"]["spread"]["history"]["draftkings"]
+    assert [point[0] for point in points] == [
+        "2026-12-09T01:00:00+00:00", "2026-12-09T02:00:00+00:00", "2026-12-09T02:08:00+00:00",
+    ]

@@ -30,7 +30,7 @@ def _store_path(data_dir, league):
 
 
 def store_yahoo_splits(data_dir: Path, game, rows, *, bets_captured_at: str, money_captured_at: str,
-                       source_url: str, provider: str | None = None) -> int:
+                       source_url: str, provider: str | None = None, count_confirmed=False) -> int:
     """Persist one source response for a matched game and coalesce unchanged observations.
 
     Both percentages must be on the same quote. The web collector reads them in one
@@ -66,6 +66,7 @@ def store_yahoo_splits(data_dir: Path, game, rows, *, bets_captured_at: str, mon
             if latest and packed == latest[2] and provider == latest[3]:
                 db.execute("""UPDATE snapshots SET last_captured_at=?
                             WHERE game_id=? AND market=? AND captured_at=?""", (captured, *key, latest[0]))
+                added += int(count_confirmed)
                 continue
             db.execute("INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                        (game["id"], game["away_abbr"], game["home_abbr"], kickoff, market, captured,

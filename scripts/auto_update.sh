@@ -6,6 +6,7 @@
 #   auto_update.sh news     every 15 min overnight: the first pass each ET hour scans the full slate; others refresh news
 #   auto_update.sh traffic  hourly: cookieless traffic summary + health/anomaly alert to Telegram
 #   auto_update.sh bookscan every 5 min: private read-only WagerHub/WCSports scan
+#   auto_update.sh kickoff-splits every 2 min: public splits for the final 10 min before kickoff
 #   auto_update.sh sync     every 5 min, 24/7: pull code, rebuild locally and publish only when HEAD changed
 # Collection jobs: pull -> run -> commit data/actions.db (only when it changed) -> push -> publish site/ directly
 # to Cloudflare Pages. GitHub stores code/data; it no longer serves the dashboard.
@@ -20,8 +21,9 @@ case "$MODE" in
   news)   CMD="news" ;;
   traffic) CMD="traffic" ;;
   bookscan) CMD="bookscan" ;;
+  kickoff-splits) CMD="kickoff-splits" ;;
   sync)   CMD="" ;;
-  *) echo "che do khong hop le: $MODE (update | alert | live | news | traffic | bookscan | sync)"; exit 2 ;;
+  *) echo "che do khong hop le: $MODE (update | alert | live | news | traffic | bookscan | kickoff-splits | sync)"; exit 2 ;;
 esac
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO" || exit 1
@@ -151,6 +153,13 @@ ensure_bookscan_cron() {
   echo "Đã thêm bookscan chỉ-đọc mỗi 5 phút."
 }
 
+ensure_kickoff_splits_cron() {
+  case "${PREFIX:-}" in *com.termux*) ;; *) return ;; esac
+  command -v crontab >/dev/null 2>&1 || return
+  if crontab -l 2>/dev/null | grep -Fq "auto_update.sh kickoff-splits"; then return; fi
+  add_cron_line "*/2 * * * * bash $REPO/scripts/auto_update.sh kickoff-splits >> $HOME/actions-auto.log 2>&1"
+}
+
 sync_main() {
   # take the latest data from GitHub; if our unpushed data conflicts (the PC pushed meanwhile),
   # drop ours - the next collection re-reads everything that is still on Action Network / ESPN
@@ -166,6 +175,7 @@ sync_main() {
 }
 
 PUBLISHED_HEAD="$(git rev-parse --git-path actions-last-published 2>/dev/null)"
+KICKOFF_PENDING="${PUBLISHED_HEAD:+${PUBLISHED_HEAD%/*}/actions-kickoff-splits-pending}"
 published_head_changed() {
   current="$(git rev-parse HEAD 2>/dev/null)"
   previous="$(cat "$PUBLISHED_HEAD" 2>/dev/null || true)"
@@ -179,6 +189,7 @@ publish_site() {
   fi
   if "$PY" scripts/publish_site.py; then
     git rev-parse HEAD 2>/dev/null > "$PUBLISHED_HEAD"
+    [ -z "$KICKOFF_PENDING" ] || rm -f "$KICKOFF_PENDING"
     if [ "$MODE" = update ] && [ "${collection_code:-1}" -eq 0 ]; then
       printf '%s\n' "$scan_hour" > "$scan_stamp"
     fi
@@ -207,12 +218,26 @@ ensure_traffic_cron
 ensure_alert_cron
 ensure_live_cron
 ensure_bookscan_cron
+ensure_kickoff_splits_cron
+
+if [ "$MODE" = kickoff-splits ]; then
+  before="$(cat site/data-version.json 2>/dev/null || true)"
+  "$PY" -m actions_tracker kickoff-splits || exit $?
+  after="$(cat site/data-version.json 2>/dev/null || true)"
+  if [ "$after" != "$before" ] && [ -n "$after" ] && [ -n "$KICKOFF_PENDING" ]; then
+    touch "$KICKOFF_PENDING"
+  fi
+  if [ -f "$KICKOFF_PENDING" ]; then publish_site 0; fi
+  exit 0
+fi
 sync_main
 
 # The overnight job never collects or commits data. It only republishes when a new main HEAD has arrived.
 if [ "$MODE" = sync ]; then
   if published_head_changed; then
     publish_site 1
+  elif [ -f "$KICKOFF_PENDING" ]; then
+    publish_site 0
   else
     echo "Site da o ban moi nhat."
   fi

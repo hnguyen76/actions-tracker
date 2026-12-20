@@ -173,7 +173,7 @@ def _clock():
 
 
 def collect_yahoo_splits(conn, data_dir: Path, now: str, *, get_text=None, clock=None,
-                         leagues=("nfl", "nba", "ncaaf")) -> int:
+                         leagues=("nfl", "nba", "ncaaf"), candidates=None, count_confirmed=False) -> int:
     """Read only the Yahoo event links that match locally scheduled games."""
     current = _utc(now)
     fetch = get_text or _get
@@ -183,7 +183,8 @@ def collect_yahoo_splits(conn, data_dir: Path, now: str, *, get_text=None, clock
         if league not in leagues:
             continue
         tracked = {}
-        for game in upcoming_public_games(conn, current, league):
+        games = upcoming_public_games(conn, current, league) if candidates is None else candidates.get(league, ())
+        for game in games:
             key = (board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league),
                    _utc(game["start_time"]))
             tracked[key] = None if key in tracked else game
@@ -215,5 +216,6 @@ def collect_yahoo_splits(conn, data_dir: Path, now: str, *, get_text=None, clock
         for game, rows, observed, url in workers.map(scan, targets):
             if rows and current <= _utc(observed) < _utc(game["start_time"]):
                 changed += store_yahoo_splits(data_dir, game, rows, bets_captured_at=observed,
-                                              money_captured_at=observed, source_url=url, provider="Action Network")
+                                              money_captured_at=observed, source_url=url, provider="Action Network",
+                                              count_confirmed=count_confirmed)
     return changed
