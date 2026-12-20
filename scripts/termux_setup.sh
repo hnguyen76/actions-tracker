@@ -51,6 +51,7 @@ echo "== 6/6 Hen gio (gio cua dien thoai), giong lich tren may tinh =="
 # sync: every 5 min 24/7 (no data scan); update: every 15 min 11:00-23:00 (+ Sunday from 09:00);
 # news: hourly full slate scan plus news every 15 min overnight; alert: every 5 min through 23:59;
 # live: every 5 min from 09:03 through 02:58 the following morning, and Sat-Sun from 06:03 (early European soccer)
+# kickoff-splits: every 2 min, limited to fixtures starting in the next 10 min
 J="bash $REPO/scripts/auto_update.sh"
 L=">> $HOME/actions-auto.log 2>&1"
 ( crontab -l 2>/dev/null | grep -v auto_update.sh || true
@@ -64,7 +65,8 @@ L=">> $HOME/actions-auto.log 2>&1"
   echo "1-59/5 9-10 * * 0 $J alert $L"
   echo "3-59/5 0-2,9-23 * * * $J live $L"
   echo "3-59/5 6-8 * * 0,6 $J live $L"
-  echo "4-59/5 * * * * $J bookscan $L" ) | crontab -
+  echo "4-59/5 * * * * $J bookscan $L"
+  echo "*/2 * * * * $J kickoff-splits $L" ) | crontab -
 # shellcheck disable=SC1091
 source "$PREFIX/etc/profile.d/start-services.sh" 2>/dev/null || true
 sv-enable crond || echo "Neu bao loi: dong Termux, mo lai, roi chay: sv-enable crond"

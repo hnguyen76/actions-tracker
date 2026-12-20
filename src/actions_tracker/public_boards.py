@@ -68,10 +68,12 @@ def upcoming_nfl_games(conn, current):
     return upcoming_public_games(conn, current, "nfl")
 
 
-def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagues=_LEAGUES):
+def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagues=_LEAGUES,
+                          candidates=None, count_confirmed=False):
     """Read the public pages concurrently and write complete fixtures on the calling thread."""
-    candidates = {league: upcoming_public_games(conn, datetime.fromisoformat(now), league)
-                  for league in dict.fromkeys(leagues) if league in _LEAGUES}
+    if candidates is None:
+        candidates = {league: upcoming_public_games(conn, datetime.fromisoformat(now), league)
+                      for league in dict.fromkeys(leagues) if league in _LEAGUES}
     boards = BOARDS if boards is None else boards
     jobs = [(league, slug) for league, games in candidates.items() if games
             for slug in boards if slug in _SUPPORTED_BOARDS[league]]
@@ -94,7 +96,8 @@ def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagu
             league, slug = tasks[future]
             try:
                 rows, captured = future.result()
-                changed += store_public_splits(data_dir, candidates[league], rows, captured)
+                changed += store_public_splits(data_dir, candidates[league], rows, captured,
+                                               count_confirmed=count_confirmed)
             except Exception as exc:  # An unavailable board must not interrupt the other sources or the regular update.
                 _LOG.warning("Nguồn %s %s chưa cập nhật được (%s).", league, slug, type(exc).__name__)
     return changed

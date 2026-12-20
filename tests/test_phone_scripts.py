@@ -55,6 +55,7 @@ def test_termux_setup_installs_always_on_sync_and_overnight_news_crons():
     assert "python scripts/publish_site.py --setup" in setup
     assert '2-59/5 * * * * $J sync $L' in setup
     assert '5-50/15 0-10,23 * * * $J news $L' in setup
+    assert '*/2 * * * * $J kickoff-splits $L' in setup
 
 
 def test_termux_setup_advertises_manual_read_only_wagerhub_setup_without_cron():
@@ -140,7 +141,8 @@ exit 0
     assert installed.count("auto_update.sh live") == 2
     assert "3-59/5 6-8 * * 0,6" in installed
     # lines added one at a time keep every line already there (the crontab is read before it is written)
-    assert all(installed.count(f"auto_update.sh {mode}") == 1 for mode in ("sync", "news", "traffic", "bookscan"))
+    assert all(installed.count(f"auto_update.sh {mode}") == 1
+               for mode in ("sync", "news", "traffic", "bookscan", "kickoff-splits"))
 
 
 def test_overnight_news_fills_slate_on_first_available_slot_per_eastern_hour(tmp_path):
@@ -166,3 +168,41 @@ def test_overnight_news_fills_slate_on_first_available_slot_per_eastern_hour(tmp
                        env=dict(env, HOUR="2026-12-08-" + hour))
     actions = [s for s in calls.read_text().splitlines() if s.startswith("-m actions_tracker ")]
     assert actions == ["-m actions_tracker run --budget", "-m actions_tracker news", "-m actions_tracker run --budget"]
+
+
+def test_kickoff_splits_retries_publish_without_recollecting_in_sync(tmp_path):
+    scripts, fake_bin = tmp_path / "scripts", tmp_path / "bin"
+    scripts.mkdir()
+    fake_bin.mkdir()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "site").mkdir()
+    (tmp_path / ".git" / "actions-last-published").write_text("abc\n")
+    manifest = tmp_path / "site" / "data-version.json"
+    manifest.write_text('{"data_version":"before"}\n')
+    shutil.copy2(ROOT / "scripts" / "auto_update.sh", scripts)
+    commands = {
+        "git": """if [ "$2" = --git-path ]; then echo ".git/$3"; elif [ "$2" = HEAD ]; then echo abc; fi""",
+        "python": """echo "$*" >> "$CALLS"
+case "$*" in
+  "-m actions_tracker kickoff-splits")
+    if [ "$HAS_UPDATE" = 1 ]; then echo '{"data_version":"after"}' > site/data-version.json; fi ;;
+  "scripts/publish_site.py") test "$FAIL_UPLOAD" = 0 ;;
+esac""",
+    }
+    for name, body in commands.items():
+        command = fake_bin / name
+        command.write_text("#!/bin/sh\n" + body + "\n")
+        command.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}", HOME=str(tmp_path), CALLS=str(calls),
+               PYTHON="python", PREFIX="")
+    cmd = ["bash", str(scripts / "auto_update.sh")]
+    subprocess.run(cmd + ["kickoff-splits"], cwd=tmp_path, check=True, env=dict(env, HAS_UPDATE="0", FAIL_UPLOAD="0"))
+    assert calls.read_text().splitlines() == ["-m actions_tracker kickoff-splits"]
+    subprocess.run(cmd + ["kickoff-splits"], cwd=tmp_path, check=True, env=dict(env, HAS_UPDATE="1", FAIL_UPLOAD="1"))
+    pending = tmp_path / ".git" / "actions-kickoff-splits-pending"
+    assert pending.is_file()
+    subprocess.run(cmd + ["sync"], cwd=tmp_path, check=True, env=dict(env, HAS_UPDATE="0", FAIL_UPLOAD="0"))
+    assert not pending.exists()
+    assert calls.read_text().splitlines() == ["-m actions_tracker kickoff-splits", "-m actions_tracker kickoff-splits",
+                                             "scripts/publish_site.py", "scripts/publish_site.py"]

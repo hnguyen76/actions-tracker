@@ -49,7 +49,8 @@ def _fixture(row, games, league):
     return matches[0] if len(matches) == 1 else None
 
 
-def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at: str) -> int:
+def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at: str, *,
+                           candidates=None, count_confirmed=False) -> int:
     """Store complete market pairs, using fetch completion time to enforce the pregame cutoff.
 
     Unchanged observations extend the last snapshot's validity. An older page or retry cannot
@@ -65,7 +66,8 @@ def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at:
             by_league[league].append(row)
     changed = 0
     for league, quotes in by_league.items():
-        games = upcoming_public_games(conn, captured, league)
+        games = (upcoming_public_games(conn, captured, league) if candidates is None
+                 else [game for game in candidates.get(league, ()) if captured < datetime.fromisoformat(game["start_time"])])
         groups = defaultdict(list)
         matched = {}
         for row in quotes:
@@ -82,11 +84,11 @@ def store_draftkings_splits(conn, data_dir: Path, rows: list[dict], captured_at:
             groups[(row["source_updated_at"], game["id"], game["away_abbr"], game["home_abbr"],
                     game["start_time"], row["market"])].append(row)
         if groups:
-            changed += _write(_path(data_dir, league), groups, captured_at)
+            changed += _write(_path(data_dir, league), groups, captured_at, count_confirmed)
     return changed
 
 
-def _write(path, groups, captured_at):
+def _write(path, groups, captured_at, count_confirmed=False):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     changed = 0
     with closing(sqlite3.connect(path)) as history, history:
@@ -97,15 +99,17 @@ def _write(path, groups, captured_at):
                 continue
             quotes = json.dumps([{k: q[k] for k in _FIELDS} for q in sorted(group, key=lambda q: q["side"])],
                                 separators=(",", ":"))
-            last = history.execute("""SELECT source_updated_at, last_source_updated_at, quotes FROM snapshots
+            last = history.execute("""SELECT source_updated_at, last_source_updated_at, quotes, last_captured_at FROM snapshots
                                       WHERE game_id=? AND market=? ORDER BY source_updated_at DESC LIMIT 1""",
                                    (game_id, market)).fetchone()
-            if last and source_at <= last[1]:
+            if last and (source_at < last[1] or source_at == last[1]
+                         and (not count_confirmed or quotes != last[2] or captured_at <= last[3])):
                 continue
             if last and quotes == last[2]:
                 history.execute("""UPDATE snapshots SET last_source_updated_at=?, last_captured_at=?
                                    WHERE game_id=? AND market=? AND source_updated_at=?""",
                                 (source_at, captured_at, game_id, market, last[0]))
+                changed += int(count_confirmed)
             else:
                 history.execute("INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?)",
                                 (game_id, away, home, kickoff, market, source_at, captured_at,

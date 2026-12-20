@@ -150,7 +150,7 @@ def _observations(games, rows, captured):
             yield key, game, start, published, (label, provider, url, sample, source_type), quotes
 
 
-def store_public_splits(data_dir, games, rows, captured_at: str) -> int:
+def store_public_splits(data_dir, games, rows, captured_at: str, *, count_confirmed=False) -> int:
     """Atomically store complete observations available by fetch completion and before kickoff."""
     captured = timestamp(captured_at)
     observations = list(_observations(games, rows, captured))
@@ -191,6 +191,7 @@ def store_public_splits(data_dir, games, rows, captured_at: str) -> int:
                 db.execute('''UPDATE snapshots SET last_captured_at=?,last_published_at=?
                               WHERE split_source=? AND league=? AND game_id=? AND market=? AND captured_at=?''',
                            (captured, published, source, league, last['game_id'], market, last['captured_at']))
+                changed += int(count_confirmed)
                 continue
             # Same dated article replayed with a conflicting value is ambiguous until a new release.
             if published and last and published == last['last_published_at']:
