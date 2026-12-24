@@ -502,6 +502,14 @@ tr.spread-flip-rule-row > td:first-child { box-shadow: inset 4px 0 0 var(--warni
 .crow.spread-flip-rule-row { background: color-mix(in srgb, var(--warning) 10%, var(--surface-2));
   box-shadow: inset 4px 0 0 var(--warning); }
 .crow .line-flip-rule { margin-left: 7px; }
+.pill.top10-watch {
+  background: color-mix(in srgb, #14b8a6 14%, var(--surface-2));
+  color: color-mix(in srgb, #14b8a6 46%, var(--ink));
+  border-color: color-mix(in srgb, #14b8a6 55%, var(--border));
+  font-size: 12px; font-weight: 700; white-space: normal; overflow-wrap: anywhere;
+}
+.fixture-match .top10-watch { margin-top: 4px; }
+.crow .top10-watch { margin-inline-start: 6px; }
 @keyframes decision-heat-cell {
   0%, 100% { background-color: color-mix(in srgb, var(--decision-heat) 20%, transparent); }
   50% { background-color: color-mix(in srgb, var(--decision-heat) 6%, transparent); }

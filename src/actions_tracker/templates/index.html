@@ -2580,7 +2580,8 @@ const DATA = /*__DATA__*/null;
     return ["derived", "unverified"].includes(issued.line_source) || issued.status === "unverified"
       ? tr("Line chưa xác minh") : null;
   };
-  const decisionDetail = (r) => el("div", { class: "detail-grid" },
+  const decisionDetail = (r) => r.action === "watch" ? fixtureInfo(r.watchGame, "watch:" + r.game_id)
+    : el("div", { class: "detail-grid" },
     ...(decisionLineSource(r) ? [detailBlock("Nguồn line", decisionLineSource(r))] : []),
     detailBlock("Tín hiệu cho bên bạn đặt", signalsCell(r)), detailBlock("Tin tức", matchNewsCell(r)),
     detailBlock("Playoff", playoffContextCell(r)),
@@ -3232,6 +3233,38 @@ const DATA = /*__DATA__*/null;
     return { date: day + "/" + month, winner: meeting.winner, score: meeting.score };
   }
 
+  function top10Pick(game) {
+    const side = game.top10_watch;
+    const spread = game.markets.find((m) => m.market === "spread");
+    const quote = spread.lines.find((item) => item.side === side);
+    return game[side + "_abbr"] + (quote?.line != null ? " " + lineFmt(quote.line) : "");
+  }
+
+  function top10Badge(game) {
+    if (!game?.top10_watch) return null;
+    return el("span", { class: "pill top10-watch" },
+      tr("Top 10 ngược public"), " · ", top10Pick(game));
+  }
+
+  function addTop10Watches(plays, fixtures) {
+    const spreads = new Map(plays.filter((r) => r.market === "spread").map((r) => [String(r.game_id), r]));
+    for (const game of fixtures) {
+      if (!game.top10_watch || !["scheduled", "delayed"].includes(game.state) || !inRangeAhead(game)) continue;
+      const key = String(game.game_id);
+      const existing = spreads.get(key);
+      // Keep an issued side and line even when the watch points the other way.
+      if (existing) {
+        existing.watchGame = game;
+      } else {
+        const watch = { game_id: game.game_id, league: game.league, match: game.match, start_time: game.start_time,
+          market: "spread", action: "watch", pick: top10Pick(game), bet_side: game.top10_watch, watchGame: game };
+        spreads.set(key, watch);
+        plays.push(watch);
+      }
+    }
+    return spreads;
+  }
+
   function renderTodayFixtures(games, today) {
     const host = document.getElementById("today-fixtures");
     const list = document.getElementById("today-fixtures-list");
@@ -3253,7 +3286,7 @@ const DATA = /*__DATA__*/null;
       const match = [game.away_name || game.away_abbr, game.home_name || game.home_abbr].join(" @ ");
       const summary = el("summary", { class: "fixture-summary" },
         el("span", { class: "fixture-league", text: leagueName(game.league) }),
-        el("span", { class: "fixture-match" }, el("strong", { text: match }),
+        el("span", { class: "fixture-match" }, el("strong", { text: match }), top10Badge(game),
           el("small", {}, el("time", { datetime: game.start_time, text: splitTime(game.start_time) }), " · ",
             count ? tr("{count} lượt pick expert", { count: num(count) }) : tr("Chưa có picks xác minh"),
             signalCount ? " · ⚡" + num(signalCount) : "",
@@ -3298,7 +3331,8 @@ const DATA = /*__DATA__*/null;
       return b;
     }));
     const rows = all.filter((r) => r.et_date === state.day);
-    renderTodayFixtures(fixtures.filter((game) => game.et_date === state.day), today);
+    const dayGames = fixtures.filter((game) => game.et_date === state.day);
+    renderTodayFixtures(dayGames, today);
     const boardRows = board.filter((r) => etDate(r.start_time) === state.day);
     // experts with a pick on that game x market (the board counts every expert, also on split markets)
     const experts = new Map(board.map((r) => [`${r.game_id}|${r.market}`, Number(r.total_votes) || 0]));
@@ -3321,8 +3355,10 @@ const DATA = /*__DATA__*/null;
     const bigTotal = (r) => r.market === "total" && nExp(r) >= TOTAL_MIN_EXPERTS;
     const act = rows.filter((r) => r.action === "mine"
       || ((r.action !== "skip" || r.rule_ids) && !(r.market === "total" && nExp(r) < TOTAL_MIN_EXPERTS))
-      || (r.action === "skip" && !r.rule_ids && bigTotal(r)));
-    const skips = rows.filter((r) => r.action === "skip" && !r.rule_ids && !bigTotal(r));
+      || (r.action === "skip" && !r.rule_ids && bigTotal(r))).map((r) => ({ ...r }));
+    const shownSpreads = addTop10Watches(act, ["ALL", "spread"].includes(state.market) ? dayGames : []);
+    const skips = rows.filter((r) => r.action === "skip" && !r.rule_ids && !bigTotal(r)
+      && !(r.market === "spread" && shownSpreads.has(String(r.game_id))));
     const bets = act.filter((r) => r.action === "bet" || (r.action === "mine" && Number(r.stake_u) > 0));
     const paper = act.filter((r) => r.action === "paper");
     const title = document.getElementById("decide-title");
@@ -3345,7 +3381,8 @@ const DATA = /*__DATA__*/null;
       { label: "Expert", value: (r) => issuedExperts(r), sort: (r) => nExp(r) },
       { label: "Đặt bên", value: (r) => el("b", { text: r.pick }) },
       { label: "Vì sao", value: (r) => el("span", { class: "decision-reason" },
-        el("span", { text: issuedRatio(r) }), lineFlipRuleBadge(r), threePickTrendBadge(r)), sort: (r) => crowdShare(r) },
+        el("span", { text: r.action === "watch" ? tr("Theo dõi") : issuedRatio(r) }),
+        top10Badge(r.watchGame), lineFlipRuleBadge(r), threePickTrendBadge(r)), sort: (r) => crowdShare(r) },
     ];
     // a market with no play shrinks to its heading line ("Spread 0 kèo"); the table comes back when there is one
     const section = (market) => {
@@ -5947,9 +5984,13 @@ const DATA = /*__DATA__*/null;
       right: resultPill(r.method_result || r.side_result), sub: `${MARKET_LABEL[r.market] || r.market} · ${r.day_group === "T7-CN" ? "Ngược" : "Theo"} ${r.pick} · ${num(r.votes)}/${num(r.total_votes)} (${num(r.majority_pct)}%)`,
       more: [() => moreBlock("Thông tin trước trận và kết quả", pastSnapshotDetail(r))] }),
     "decide-table-": (r) => { const b = boardOf(r) || {};
+      if (r.action === "watch") return {
+        title: `${fmtShort(r.start_time)} · ${vs(r.match)}`, right: tr("Theo dõi"),
+        sub: [leagueName(r.league), top10Badge(r.watchGame)],
+        more: [() => decisionDetail(r)] };
       return { title: `${fmtShort(r.start_time)} · ${vs(r.match)}`, right: el("b", { text: r.pick }),
         sub: [`${leagueName(r.league)} · ${num(b.total_votes)} expert · đám đông ${crowdCount(r)}`,
-          lineFlipRuleBadge(r), threePickTrendBadge(r)],
+          top10Badge(r.watchGame), lineFlipRuleBadge(r), threePickTrendBadge(r)],
         more: [moreBlock("Tín hiệu cho bên bạn đặt", signalsCell(r)), moreBlock("Tin tức", matchNewsCell(r)),
           moreBlock("Playoff", playoffContextCell(r)),
           moreBlock("Comment của expert", expertCommentsCell(r)),
