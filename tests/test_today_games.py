@@ -72,19 +72,24 @@ def test_top10_watch_counts_players_once_and_uses_pregame_spread_tickets_without
     def watch():
         row, = cards(conn, [game], sources=sources, player_rankings={10: ranks})
         assert row["markets"][0]["issued"] is None
-        return row["top10_watch"]
+        return row["top10_watch"], row["top10_public_side"]
 
-    assert watch() == "home"
+    assert watch() == ("home", "away")
     ranks.append(leader | {"side": "away", "player": "C"})
-    assert watch() is None
+    assert watch() == (None, None)
     ranks.append(leader | {"side": "away", "player": "D"})
-    assert watch() is None
+    assert watch() == ("away", "away")
+    sources["draftkings"][10, "spread"] = split(54.99)
+    assert watch() == (None, None)
     sources["draftkings"][10, "spread"] = split(40)
-    assert watch() is None
+    assert watch() == (None, None)
     sources["yahoo"][game["schedule_id"], "spread"] = split(90, START)
-    assert watch() == "away"
+    assert watch() == ("away", "home")
+    ranks.pop()
+    ranks.pop()
+    assert watch() == ("home", "home")
     sources.pop("draftkings")
-    assert watch() is None
+    assert watch() == (None, None)
 
 
 def test_midgame_keeps_pregame_book_quotes_and_recorded_issuance(tmp_path):

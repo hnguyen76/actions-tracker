@@ -3242,8 +3242,9 @@ const DATA = /*__DATA__*/null;
 
   function top10Badge(game) {
     if (!game?.top10_watch) return null;
-    return el("span", { class: "pill top10-watch" },
-      tr("Top 10 ngược public"), " · ", top10Pick(game));
+    const aligned = game.top10_watch === game.top10_public_side;
+    return el("span", { class: aligned ? "pill top10-watch aligned" : "pill top10-watch" },
+      tr(aligned ? "Top 10 cùng phía public" : "Top 10 ngược phía public"), " · ", top10Pick(game));
   }
 
   function addTop10Watches(plays, fixtures) {

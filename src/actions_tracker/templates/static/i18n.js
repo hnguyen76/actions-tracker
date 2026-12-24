@@ -24,7 +24,8 @@
 
     "Chưa có cầu thủ của hai đội trong top 10 ở các chỉ số đã quét.": ["Neither team has a top-10 player in the stats checked.", "在已查的统计项目中，两队均无球员进入前十。", "Ningún jugador de estos equipos está entre los diez primeros en las estadísticas consultadas.", "जाँचे गए आँकड़ों में दोनों टीमों का कोई खिलाड़ी शीर्ष 10 में नहीं है।", "조회한 지표에서 두 팀 모두 상위 10위에 든 선수가 없습니다."],
     "Lịch thi đấu": ["Game schedule", "赛程", "Calendario de partidos", "मैच कार्यक्रम", "경기 일정"],
-    "Top 10 ngược public": ["Top 10 vs public", "前十球员与大众反向", "Top 10 contra el público", "टॉप 10 बनाम जनता", "톱 10 vs 대중"],
+    "Top 10 cùng phía public": ["Top 10 with the public", "前十球员优势方与大众同向", "Top 10 a favor del público", "टॉप 10 जनता के साथ", "톱 10과 대중의 선택 일치"],
+    "Top 10 ngược phía public": ["Top 10 against the public", "前十球员优势方与大众反向", "Top 10 contra el público", "टॉप 10 जनता के खिलाफ़", "톱 10과 대중의 선택 반대"],
     "Chưa có trận trong lịch ngày này.": ["No games on the schedule for this date.", "这一天暂无比赛。", "No hay partidos programados para esta fecha.", "इस तारीख के लिए कोई मैच निर्धारित नहीं है।", "이 날짜에 예정된 경기가 없습니다."],
     "Chờ cập nhật tỷ số": ["Awaiting score update", "等待比分更新", "Pendiente de actualización del marcador", "स्कोर अपडेट की प्रतीक्षा है", "점수 업데이트 대기 중"],
     "Bắt đầu muộn": ["Delayed", "推迟开赛", "Inicio retrasado", "शुरुआत में देरी", "시작 지연"],

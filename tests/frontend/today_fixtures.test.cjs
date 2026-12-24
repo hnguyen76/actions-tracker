@@ -85,7 +85,7 @@ test('Top 10 adds a watch without expert picks and preserves an opposite issued 
   const {api, list} = dashboard({lineFmt: n => '+' + n, inRangeAhead: () => true});
   const first = game(1, 'nfl', '2026-12-08T22:00:00Z', {top10_watch:'away'});
   first.markets[0].lines = [{side:'away', line:3.5}];
-  const second = game(2, 'nba', first.start_time, {top10_watch:'home'});
+  const second = game(2, 'nba', first.start_time, {top10_watch:'home', top10_public_side:'home'});
   const live = game(3, 'ncaaf', first.start_time, {top10_watch:'away', state:'live'});
   const plays = [{game_id:2, market:'spread', action:'mine', pick:'A -4', stake_u:1}];
   api.addTop10Watches(plays, [first, second, live]);
@@ -94,8 +94,9 @@ test('Top 10 adds a watch without expert picks and preserves an opposite issued 
   assert.equal(plays[0].watchGame.top10_watch, 'home');
   assert.equal(plays[1].action, 'watch');
   assert.equal(plays[1].pick, 'A +3.5');
-  api.renderTodayFixtures([first], first.et_date);
-  assert.match(list.textContent, /Top 10 ngược public\s+·\s+A \+3\.5/);
+  api.renderTodayFixtures([first, second], first.et_date);
+  assert.match(list.textContent, /Top 10 ngược phía public\s+·\s+A \+3\.5/);
+  assert.match(list.textContent, /Top 10 cùng phía public\s+·\s+H/);
 });
 
 test('fixture scores display confirmed zeroes, honor final and suspended states, and do not invent scores', () => {
