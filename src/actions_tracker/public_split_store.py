@@ -14,7 +14,7 @@ from actions_tracker.config import TZ
 
 _SIDES = {"ml": ("away", "home"), "spread": ("away", "home"), "total": ("over", "under")}
 _METRICS = ("tickets_pct", "money_pct")
-_COMMUNITY_MARKETS = {"covers": ("spread", "total"), "espn_pickem": ("ml", "spread"), "yahoo_pickem": ("ml", "spread")}
+_COMMUNITY_MARKETS = {"covers": ("spread", "total", "ml"), "espn_pickem": ("ml", "spread"), "yahoo_pickem": ("ml", "spread")}
 _LEAGUES = {"nfl", "nba", "ncaaf"}
 _SCHEMA = """CREATE TABLE IF NOT EXISTS snapshots (
     split_source TEXT NOT NULL, league TEXT NOT NULL, game_id INTEGER NOT NULL, market TEXT NOT NULL,

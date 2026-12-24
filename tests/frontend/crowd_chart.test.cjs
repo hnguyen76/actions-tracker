@@ -48,7 +48,7 @@ const catalog = [
   {id:'scoresandodds', label:'ScoresAndOdds', markets},
   {id:'sbd', label:'Sports Betting Dime', markets},
   {id:'wagertalk', label:'WagerTalk', markets:['total']},
-  {id:'covers', label:'Covers', markets:['spread', 'total']},
+  {id:'covers', label:'Covers', markets},
   {id:'fliff', label:'Fliff', markets},
 ];
 const side = (label, line, tickets_pct, money_pct, extra={}) => ({label, line, tickets_pct, money_pct, ...extra});
@@ -169,7 +169,7 @@ test('all names stay visible on each tab, with no bars for missing or unsupporte
   for (const market of ['spread','ml']) {
     b.button(market).click();
     allSources(b);
-    const unsupported = market==='ml' ? ['wagertalk','covers'] : ['wagertalk'];
+    const unsupported = ['wagertalk'];
     for (const id of unsupported) {
       assert.equal(b.metrics(id).length,0);
       assert.match(b.source(id).textContent,/Total/);
@@ -180,6 +180,18 @@ test('all names stay visible on each tab, with no bars for missing or unsupporte
   }
   assert.deepEqual(b.values('yahoo','money_pct'),['41%','59%']);
   assert.deepEqual(b.values('fliff','picks_pct'),['34%','66%']);
+});
+
+test('Covers consensus without odds or counts is still a community moneyline pick', () => {
+  const data = example();
+  data[2].splits.covers = quote([{label:'DAL',picks_pct:78},{label:'SEA',picks_pct:22}],
+                                {sample_type:'community',provider:'Covers Consensus Picks'});
+  const b=board(data);
+  b.button('ml').click();
+  assert.deepEqual(b.values('covers','picks_pct'),['78%','22%']);
+  assert.equal(b.row('covers','tickets_pct'),undefined);
+  assert.equal(b.row('covers','money_pct'),undefined);
+  assert.doesNotMatch(b.source('covers').textContent,/null|undefined|NaN/);
 });
 
 test('a refresh preserves the selected market and replaces the previous percentages', () => {

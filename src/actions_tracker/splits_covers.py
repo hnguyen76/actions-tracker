@@ -7,7 +7,9 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from actions_tracker.covers_matchups import fetch_matchups
 from actions_tracker.media_picks import _Tree
+from actions_tracker.split_http import BoardError, BoardReader, error_label
 from actions_tracker.public_split_teams import board_team_code
 
 URLS = {
@@ -105,23 +107,26 @@ def parse_page(html, market, game_index, league="nfl"):
     ]
 
 
-def _get(url):
-    response = requests.get(url, timeout=6, allow_redirects=False)
-    if response.status_code != 200:
-        raise requests.HTTPError(f"Covers HTTP {response.status_code}")
-    return response.text
-
-
 def fetch_splits(games, now, get_text=None, *, league="nfl"):
     if league not in {"nfl", "nba", "ncaaf"}:
         return []
+    read = get_text or BoardReader()
     keys = _game_index(games, now, league)
     rows = []
     if keys:
         for market, template in URLS.items():
             url = template.replace("/nfl/", f"/{league}/")
             try:
-                rows.extend(parse_page((get_text or _get)(url), market, keys, league))
+                rows.extend(parse_page(read(url), market, keys, league))
             except (OSError, requests.RequestException) as exc:
-                _LOG.warning("Covers %s unavailable (%s)", market, type(exc).__name__)
+                _LOG.warning("Covers %s %s (%s)", league, market, error_label(exc))
+                if isinstance(exc, BoardError) and exc.maintenance:
+                    existing = {(r["game_id"], r["market"]) for r in rows}
+                    try:
+                        matches = fetch_matchups(games, now, league, read)
+                    except (OSError, requests.RequestException) as fallback:
+                        _LOG.warning("Covers %s Consensus Picks (%s)", league, error_label(fallback))
+                    else:
+                        rows.extend(r for r in matches if (r["game_id"], r["market"]) not in existing)
+                    break
     return rows

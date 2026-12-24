@@ -10,6 +10,7 @@ from actions_tracker import (
     splits_wagertalk, splits_yahoo_pickem,
 )
 from actions_tracker.config import TZ
+from actions_tracker.split_http import BoardReader, error_label
 from actions_tracker.daily_schedule import today_games
 from actions_tracker.public_split_store import store_public_splits
 
@@ -81,10 +82,17 @@ def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagu
         return 0
     clock = clock or (lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
 
+    readers = {fn: BoardReader(data_dir) for fn in (splits_vsin.fetch_splits, splits_covers.fetch_splits)}
+
     def scan(league, slug):
         label, sample, source_type, fetch = boards[slug]
         games = candidates[league]
-        rows = fetch(games, now) if league == "nfl" else fetch(games, now, league=league)
+        if fetch in readers:
+            rows = fetch(games, now, league=league, get_text=readers[fetch])
+            provider = rows[0]["provider"] if rows else slug
+            print(f"[{provider}] {league} khớp {len(rows) // 2} thị trường trước trận.")
+        else:
+            rows = fetch(games, now) if league == "nfl" else fetch(games, now, league=league)
         captured = clock()
         return [dict(row, source_label=label, sample_type=sample, source_type=source_type, league=league)
                 for row in rows if row.get("source") == slug], captured
@@ -99,5 +107,5 @@ def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagu
                 changed += store_public_splits(data_dir, candidates[league], rows, captured,
                                                count_confirmed=count_confirmed)
             except Exception as exc:  # An unavailable board must not interrupt the other sources or the regular update.
-                _LOG.warning("Nguồn %s %s chưa cập nhật được (%s).", league, slug, type(exc).__name__)
+                _LOG.warning("Nguồn %s %s chưa cập nhật được (%s).", league, slug, error_label(exc))
     return changed
