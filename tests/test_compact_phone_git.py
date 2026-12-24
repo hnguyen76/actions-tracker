@@ -1,6 +1,7 @@
 """Exercise real Git packing on a disposable phone checkout, including failed verification."""
 import importlib.util
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -81,3 +82,61 @@ def test_full_mode_can_continue_after_recovery(checkout, monkeypatch):
     phone.main(pack_all=True)
     assert not phone.loose_snapshots(checkout)
     phone.git("fsck", "--full")
+
+
+def test_sync_limits_batches_and_packs_metadata(checkout, monkeypatch):
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=19))
+    monkeypatch.setattr(phone, "DAY_BATCH", 3)
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=3000 * phone.MIB))
+    before = phone.git("log", "--format=%H")
+    with pytest.raises(RuntimeError, match="sync"):
+        phone.main(scheduled=True)
+    lock = Path(".auto_update.lock")
+    lock.mkdir()
+    (lock / "pid").write_text(str(os.getppid()))
+    phone.main(scheduled=True)
+    assert lock.is_dir()
+    assert len(phone.loose_snapshots(checkout)) == 3
+    assert not (checkout / before[:2] / before[2:40]).exists()
+    assert phone.git("log", "--format=%H") == before
+    assert phone.git("show", ":data/actions.db") == "staged"
+    assert Path("data/actions.db").read_bytes() == b"not yet staged"
+    phone.git("fsck", "--full")
+
+
+def test_healthy_day_skips_walk_until_threshold_and_night_drains_backlog(checkout, monkeypatch):
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=12))
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=9000 * phone.MIB))
+    assert phone.scheduled_limit(checkout) == 0
+    monkeypatch.setattr(phone, "LOOSE_LIMIT", phone.MIB)
+    assert phone.scheduled_limit(checkout) == phone.DAY_BATCH
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=3))
+    assert phone.scheduled_limit(checkout) == phone.NIGHT_BATCH
+    phone.compact(checkout, scheduled=True)
+    assert phone.loose_snapshots(checkout) == []
+    phone.git("fsck", "--full")
+
+
+def test_termux_sync_recovers_even_before_git_pull_when_critically_low(checkout, tmp_path):
+    import sys
+
+    for name in ("auto_update.sh", "compact_phone_git.py"):
+        shutil.copy2(Path(__file__).parents[1] / "scripts" / name, Path("scripts") / name)
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    df = fake_bin / "df"
+    df.write_text('#!/bin/sh\necho "/dev/test 1000000 600000 400000 60% /"\n')
+    df.chmod(0o755)
+    env = dict(os.environ, PREFIX="/data/data/com.termux/files/usr", HOME=str(tmp_path),
+               PATH=f"{fake_bin}:{os.environ['PATH']}", PYTHON=sys.executable)
+    # Keep the synthetic checkout small but exercise the actual script and lock handoff.
+    script = Path("scripts/compact_phone_git.py")
+    script.write_text(script.read_text().replace("LOOSE_LIMIT = 512 * MIB", "LOOSE_LIMIT = 0"))
+    cmd = ["bash", "scripts/auto_update.sh"]
+    for mode in ("update", "sync"):
+        result = subprocess.run(cmd + [mode], env=env, text=True, capture_output=True)
+        assert result.returncode == 1 and "512 MiB" in result.stdout
+        assert not Path(".auto_update.lock").exists()
+        assert len(phone.loose_snapshots(checkout)) == (6 if mode == "update" else 0), result.stdout
+    phone.git("fsck", "--full")
+    assert phone.git("show", ":data/actions.db") == "staged"
