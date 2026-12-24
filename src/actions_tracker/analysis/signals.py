@@ -370,6 +370,29 @@ def _backup_args(backup: str) -> dict:
     return {"replacement": replacement, "starter": starter, "status": f" ({status}" if status else ""}
 
 
+# Frozen before kickoff, keyed to the fixture so a later start never inherits these numbers.
+# https://www.philadelphiaeagles.com/news/tanner-mckee-will-start-thursday-vs-texans-eagles-qb-jalen-hurts-joe-milton-cole-payton
+# https://www.statmuse.com/nfl/ask/tanner-mckee-record-as-a-starter (starts only, through 2026-11-01)
+# ATS: data/history/nfl_sides.csv, PHI weeks 6–8 (+3 vs CAR, +4.5 vs DAL, +5.5 at WAS).
+_QB_STARTS = {
+    (291053, "PHI"): dict(player="Tanner McKee", starter="Joe Milton III", career="1–4", season=2026,
+                          record="0–3", ats="0–3", passing="72/114", yards=638, td=2, interceptions=2, sacks=10),
+}
+
+
+def _backup_signal(gid, team, backup, label, tone="⚪"):
+    record = _QB_STARTS.get((gid, team))
+    reported = isinstance(backup, str) and bool(backup)
+    if record and (not reported or _backup_args(backup)["replacement"] == record["player"]):
+        text = ("{team} · {player} đá chính thay {starter} · Thành tích khi đá chính ở mùa chính thức: "
+                "sự nghiệp {career} · Mùa {season}: {record}, ATS {ats} · Chuyền {passing}, {yards} yd, "
+                "{td} TD, {interceptions} INT · {sacks} lần bị sack")
+        return _signal(tone, text.format(team=team, **record), "qb_start_record", team=team, **record)
+    if reported:
+        return _signal(tone, f"QB DỰ BỊ · {label}: {backup}", "backup_qb", label=label, **_backup_args(backup))
+    return None
+
+
 def _day_group(game, play) -> str | None:
     group = getattr(play, "day_group", None) if play is not None else None
     if group in ("T2-6", "T7-CN"):
@@ -645,10 +668,10 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             for who, tone_out in ((side, "🔴"), (_OTHER[side], "🟢")):
                 qb = getattr(x, f"{who}_qb")
                 backup = getattr(x, f"{who}_qb_backup", None)
-                if isinstance(backup, str) and backup:
-                    label = "đội bạn" if who == side else "đối thủ"
-                    out.append(_signal(tone_out, f"QB DỰ BỊ · {label}: {backup}", "backup_qb",
-                                       label=label, **_backup_args(backup)))
+                label = "đội bạn" if who == side else "đối thủ"
+                item = _backup_signal(gid, getattr(game, f"{who}_abbr", None), backup, label, tone_out)
+                if item:
+                    out.append(item)
                     qb = None                                   # the backup line already names the injured starter
                 if qb and not pd.isna(qb):
                     sure = any(s in qb for s in ("(Out)", "(Doubtful)"))
@@ -667,9 +690,9 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
                 team = getattr(game, f"{who}_abbr", who.upper()) if game is not None else who.upper()
                 qb = getattr(x, f"{who}_qb")
                 backup = getattr(x, f"{who}_qb_backup", None)
-                if isinstance(backup, str) and backup:
-                    out.append(_signal("⚪", f"QB DỰ BỊ · {team}: {backup}", "backup_qb", label=str(team),
-                                       **_backup_args(backup)))
+                item = _backup_signal(gid, team, backup, str(team))
+                if item:
+                    out.append(item)
                     qb = None
                 if qb and not pd.isna(qb):
                     text = f"CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}"
@@ -712,7 +735,7 @@ def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame,
             out.append(_money_gap_signal("🟢" if mine else "🔴", "money_gap_mine" if mine else "money_gap_opponent",
                                          "Bên bạn " if mine else "Bên kia ", found))
         highlighted = {"key_player", "key_player_team_qb", "playoff_hot", "expert_day_cold",
-                       "expert_day_hot", "green_consensus", "trend_radar", "backup_qb", "revenge_mine",
+                       "expert_day_hot", "green_consensus", "trend_radar", "backup_qb", "qb_start_record", "revenge_mine",
                        "revenge_opponent", "motivation_mine", "motivation_opponent", "motivation_mine_clinched",
                        "motivation_opponent_clinched", "money_gap_mine", "money_gap_opponent",
                        "crowd_heavy_mine", "crowd_heavy_opponent"}
@@ -865,9 +888,9 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
             out.append(_crowd_heavy_signal("game_crowd_heavy", f"{name} ", heavy, market=name))
     for side in ("away", "home"):
         backup = context.get(f"{side}_qb_backup")
-        if isinstance(backup, str) and backup:
-            out.append(_signal("⚪", f"QB DỰ BỊ · {abbr[side]}: {backup}", "backup_qb", label=abbr[side],
-                               **_backup_args(backup)))
+        item = _backup_signal(game.get("game_id"), abbr[side], backup, abbr[side])
+        if item:
+            out.append(item)
     try:
         meeting = json.loads(context.get("last_meeting") or "null") if isinstance(context.get("last_meeting"), str) \
             else context.get("last_meeting")
@@ -895,7 +918,7 @@ def game_signals(game: dict, context: dict, prices: dict, playoff: list[dict], p
         out.append(_signal("⚪", f"Nghỉ: {abbr['away']} {days['away']} · {abbr['home']} {days['home']} ngày",
                            "game_rest", away=abbr["away"], away_days=days["away"], home=abbr["home"],
                            home_days=days["home"]))
-    keep = {"backup_qb", "game_revenge", "game_motivation_out", "game_motivation_clinched", "game_money_gap",
+    keep = {"qb_start_record", "backup_qb", "game_revenge", "game_motivation_out", "game_motivation_clinched", "game_money_gap",
             "game_crowd_heavy", "game_sharp_line"}
     return [{"tone": tone, "text": text, "signal_kind": kind, "highlight": kind in keep,
              "signal_args": json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(",", ":"))}

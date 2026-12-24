@@ -1938,6 +1938,7 @@ const DATA = /*__DATA__*/null;
     key_player_team_qb: "CẦU THỦ CHỦ CHỐT · {team}: QB chính {qb}",
     expert_same_side_form: "Expert cùng bên bạn: {count} người · {hot} đang lời, {cold} đang lỗ (30 ngày)",
     public_money: "{label}: vé {tickets} · tiền {money}",
+    qb_start_record: "{team} · {player} đá chính thay {starter} · Thành tích khi đá chính ở mùa chính thức: sự nghiệp {career} · Mùa {season}: {record}, ATS {ats} · Chuyền {passing}, {yards} yd, {td} TD, {interceptions} INT · {sacks} lần bị sack",
     backup_qb: "QB DỰ BỊ · {label}: {replacement} thay {starter}{status}",
     revenge_mine: "PHỤC THÙ · Đội bạn thua {score} ngày {date}",
     revenge_opponent: "PHỤC THÙ · Đối thủ thua {score} ngày {date}",
@@ -2233,7 +2234,7 @@ const DATA = /*__DATA__*/null;
     for (const x of list) {
       const kind = x.signal_kind || "";
       if (fixtureView && (kind === "public_split" || kind.endsWith("_public") ||
-          kind === "expert_pick_units" || kind === "player_rankings")) continue;
+          kind === "expert_pick_units" || kind === "player_rankings" || kind === "qb_start_record")) continue;
       if (["spread", "total", "ml"].includes(r.market) && (kind === "public_split" || kind.endsWith("_public"))) {
         const args = signalArgs(x.signal_args);
         const source = kind === "public_split" ? args?.split_source : kind.slice(0, -7);

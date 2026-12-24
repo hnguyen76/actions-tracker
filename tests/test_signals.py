@@ -728,3 +728,30 @@ def test_pinnacle_line_shows_when_it_differs_from_draftkings_by_half_a_point():
     sharp["total"]["over"]["line"] = 37.5   # same number: nothing to show
     got = game_signals(game, {}, prices, [], {}, None, sharp)
     assert [s["text"] for s in got] == ["📌 PINNACLE · Spread PIT +6,5 · DK +6 · DK tốt hơn: JAX -6"]
+
+
+def test_mckee_pregame_starts_only_for_hou_at_phi():
+    from actions_tracker.analysis.signals import game_signals
+
+    game = dict(game_id=291053, league="nfl", away_abbr="HOU", home_abbr="PHI")
+    context = dict(home_qb_backup="Tanner McKee thay Joe Milton III", home_qb=None, away_qb=None,
+                   home_rest_days=5, away_rest_days=5, game_id=291053)
+    row, = game_signals(game, context, {}, [], {})
+    assert row["highlight"] and row["signal_kind"] == "qb_start_record"
+    stats = json.loads(row["signal_args"])
+    assert (stats["career"], stats["season"], stats["record"], stats["ats"]) == ("1–4", 2026, "0–3", "0–3")
+    assert (stats["passing"], stats["yards"], stats["td"], stats["interceptions"], stats["sacks"]) == (
+        "72/114", 638, 2, 2, 10)
+    assert game_signals(game, {}, {}, [], {}) == [row]
+    for other, ctx in [({**game, "game_id": 291054}, context),
+                       (game, {**context, "home_qb_backup": "Cole Payton thay Tanner McKee"})]:
+        fallback, = game_signals(other, ctx, {}, [], {})
+        assert fallback["signal_kind"] == "backup_qb"
+
+    decisions = pd.DataFrame([dict(game_id=291053, market=m, bet_side=side)
+                              for m, side in [("spread", "home"), ("total", "under"), ("ml", "away")]])
+    games = pd.DataFrame([dict(game, id=291053)])
+    got = signals(decisions, **{**_NO, "games": games, "context": pd.DataFrame([context])}, forecast=pd.DataFrame())
+    records = got[got.signal_kind == "qb_start_record"]
+    assert records.text.tolist() == [row["text"]] * 3
+    assert records.highlight.all()
