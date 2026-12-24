@@ -38,16 +38,17 @@ if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 2000000 ]; then
   tail -c 500000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
 
-# one job at a time; the others skip this tick (a lock older than 20 minutes is stale)
+# A manual --all run can legitimately hold this lock for hours.
 LOCK="$REPO/.auto_update.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +20 2>/dev/null)" ]; then
-    rm -rf "$LOCK" && mkdir "$LOCK"
-  else
-    exit 0
-  fi
+  if [ ! -d "$LOCK" ]; then echo "Không thể tạo khóa. Kiểm tra bộ nhớ."; exit 1; fi
+  owner="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [[ "$owner" =~ ^[0-9]+$ ]] && kill -0 "$owner" 2>/dev/null; then exit 0; fi
+  if [ -z "$(find "$LOCK" -maxdepth 0 -mmin +20 2>/dev/null)" ]; then exit 0; fi
+  rm -f "$LOCK/pid" && rmdir "$LOCK" && mkdir "$LOCK" || exit 1
 fi
-trap 'rm -rf "$LOCK"' EXIT
+trap 'rm -f "$LOCK/pid"; rmdir "$LOCK"' EXIT
+echo "$$" > "$LOCK/pid" || exit 1
 
 echo "=== [$stamp] $MODE ==="
 
@@ -161,18 +162,48 @@ ensure_kickoff_splits_cron() {
 }
 
 sync_main() {
-  # take the latest data from GitHub; if our unpushed data conflicts (the PC pushed meanwhile),
-  # drop ours - the next collection re-reads everything that is still on Action Network / ESPN
-  if ! git pull -q --rebase 2>/dev/null; then
-    git rebase --abort 2>/dev/null
-    if git fetch -q 2>/dev/null; then
-      echo "Xung dot du lieu voi GitHub - lay ban moi nhat roi thu thap lai."
-      git reset -q --hard origin/main
+  # A full disk or a dirty database is not permission to discard the phone's work.
+  if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+    echo "Git đang rebase. Giữ nguyên thay đổi trên máy."
+    exit 1
+  fi
+  if ! git "${git_opts[@]}" pull -q --rebase 2>/dev/null; then
+    git rebase --abort 2>/dev/null || true
+    if git "${git_opts[@]}" fetch -q 2>/dev/null; then
+      git "${git_opts[@]}" merge --ff-only -q origin/main || {
+        echo "Git không thể đồng bộ an toàn. Giữ nguyên dữ liệu trên máy."
+        exit 1
+      }
     else
       echo "Khong ket noi duoc GitHub - chay voi du lieu tren may."
     fi
   fi
 }
+
+phone_maintenance() {
+  "$PY" scripts/compact_phone_git.py --auto || echo "Không nén được Git. Kiểm tra dung lượng và nhật ký."
+}
+
+git_opts=()
+# Leave room for SQLite and Git on Termux. Sync can reclaim space even while other writes are paused.
+case "${PREFIX:-}" in
+  *com.termux*)
+    available="$(df -Pk . | awk 'END {print $4}')"
+    if [[ "$available" =~ ^[0-9]+$ ]] && [ "$available" -lt 524288 ]; then
+      echo "Còn dưới 512 MiB. Tạm dừng ghi dữ liệu để bảo vệ database."
+      if [ "$MODE" = sync ]; then phone_maintenance; fi
+      exit 1
+    fi
+    # Don't let Git start an unbounded full repack while thousands of loose DB versions remain.
+    # Let normal Git maintenance run on overnight sync once the backlog is small and space is ample.
+    git_opts=(-c gc.auto=0 -c maintenance.auto=false)
+    if [ "$MODE" = sync ] && [[ "$stamp" =~ " "0[345]: ]] && [[ "$available" =~ ^[0-9]+$ ]] && [ "$available" -ge 8388608 ]; then
+      loose_kib="$(LC_ALL=C git count-objects -v 2>/dev/null | awk '/^size: / {print $2}')"
+      if [[ "$loose_kib" =~ ^[0-9]+$ ]] && [ "$loose_kib" -lt 524288 ]; then
+        git_opts=(-c pack.threads=1)
+      fi
+    fi ;;
+esac
 
 PUBLISHED_HEAD="$(git rev-parse --git-path actions-last-published 2>/dev/null)"
 KICKOFF_PENDING="${PUBLISHED_HEAD:+${PUBLISHED_HEAD%/*}/actions-kickoff-splits-pending}"
@@ -208,7 +239,7 @@ collect_and_commit() {
   if [ "$MODE" = bookscan ]; then return; fi
   git add data/actions.db
   if ! git diff --cached --quiet; then
-    git commit -q -m "data: update $stamp (phone $MODE)" && COMMITTED=1
+    git "${git_opts[@]}" commit -q -m "data: update $stamp (phone $MODE)" && COMMITTED=1
   fi
 }
 
@@ -241,6 +272,8 @@ if [ "$MODE" = sync ]; then
   else
     echo "Site da o ban moi nhat."
   fi
+  # Publish first. Reuse the existing sync tick and lock without adding a competing cron job.
+  case "${PREFIX:-}" in *com.termux*) phone_maintenance ;; esac
   echo "=== xong $MODE ==="
   exit 0
 fi
@@ -261,9 +294,6 @@ esac
 collect_and_commit
 if [ "$COMMITTED" = 1 ] && ! git push -q 2>/dev/null; then
   sync_main
-  if [ -z "$(git log origin/main..HEAD --oneline 2>/dev/null)" ]; then
-    collect_and_commit  # our data was dropped for GitHub's newer copy: collect again on top of it
-  fi
   git push -q 2>/dev/null || echo "Chua push duoc du lieu - lan sau se thu lai."
 fi
 

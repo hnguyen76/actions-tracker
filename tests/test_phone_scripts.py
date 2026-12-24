@@ -206,3 +206,67 @@ esac""",
     assert not pending.exists()
     assert calls.read_text().splitlines() == ["-m actions_tracker kickoff-splits", "-m actions_tracker kickoff-splits",
                                              "scripts/publish_site.py", "scripts/publish_site.py"]
+
+
+def test_termux_maintenance_after_upload_and_live_lock_is_not_stolen(tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy2(ROOT / "scripts/auto_update.sh", scripts)
+    (tmp_path / ".git").mkdir()
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for name, body in {
+        "git": 'if [ "$2" = --git-path ]; then echo ".git/$3"; elif [ "$2" = HEAD ]; then echo abc; fi',
+        "python": 'echo "$*" >> "$CALLS"',
+        "df": 'echo "/dev/test 9000000 1000000 8000000 10% /"',
+    }.items():
+        tool = fake_bin / name
+        tool.write_text("#!/bin/sh\n" + body + "\n")
+        tool.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}", HOME=str(tmp_path), CALLS=str(calls),
+               PYTHON="python", PREFIX="/data/data/com.termux/files/usr")
+    cmd = ["bash", str(scripts / "auto_update.sh"), "sync"]
+    lock = tmp_path / ".auto_update.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(str(os.getpid()))
+    os.utime(lock, (1, 1))
+    subprocess.run(cmd, env=env, check=True)
+    assert lock.exists() and not calls.exists()
+    (lock / "pid").write_text("99999999")
+    os.utime(lock, (1, 1))
+    subprocess.run(cmd, env=env, check=True)
+    assert calls.read_text().splitlines() == ["-m actions_tracker build", "scripts/publish_site.py",
+                                             "scripts/compact_phone_git.py --auto"]
+
+
+def test_failed_sync_keeps_local_database_and_unpushed_commit(tmp_path):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    git("config", "user.name", "test")
+    git("config", "user.email", "test@example.org")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy2(ROOT / "scripts/auto_update.sh", scripts)
+    (tmp_path / "data").mkdir()
+    db = tmp_path / "data/actions.db"
+    db.write_text("base")
+    git("add", "data/actions.db")
+    git("commit", "-qm", "base")
+    git("branch", "upstream")
+    db.write_text("phone")
+    git("commit", "-qam", "local only")
+    original = git("rev-parse", "HEAD")
+    git("switch", "-q", "upstream")
+    db.write_text("remote")
+    git("commit", "-qam", "different data")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("switch", "-q", "-")
+    db.write_text("new scan")
+    result = subprocess.run(["bash", str(scripts / "auto_update.sh"), "sync"], cwd=tmp_path,
+                            env=dict(os.environ, HOME=str(tmp_path), PREFIX=""))
+    assert result.returncode != 0
+    assert db.read_text() == "new scan"
+    assert git("rev-parse", "HEAD") == original
