@@ -153,6 +153,36 @@ def _lines(rows, openings, game, now, start):
             for market, pair in MARKET_SIDES.items()}
 
 
+def _top10_watch(game, splits, rankings):
+    """Compare distinct pregame leaders against the spread ticket share, once per book."""
+    shares = []
+    for source in ("draftkings", "yahoo"):
+        sides = splits.get(source, {}).get("sides", [])
+        if len(sides) != 2:
+            continue
+        # latest_market_splits orders spread quotes away, home. Books may round to 101%.
+        away, home = (s.get("tickets_pct") for s in sides)
+        if (all(isinstance(v, (int, float)) and 0 <= v <= 100 for v in (away, home))
+                and abs(away + home - 100) <= 1):
+            shares.append((away, home))
+    if not shares:
+        return None
+    away_pct, home_pct = (sum(values) / len(shares) for values in zip(*shares))
+    if max(away_pct, home_pct) < 60:
+        return None
+    public, other = ("away", "home") if away_pct >= 60 else ("home", "away")
+    players = {"away": set(), "home": set()}
+    for item in rankings:
+        side = item.get("side")
+        if not side:
+            side = next((s for s in players if game.get(s + "_abbr") == item.get("team")), None)
+        if side in players and item.get("player"):
+            players[side].add(item["player"])
+    if len(players[other]) <= len(players[public]):
+        return None
+    return other
+
+
 def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources, pick_totals,
                 player_rankings, source_as_of=None, rankings_as_of=None) -> pd.DataFrame:
     """Join the already-collected public signals in bulk. A fixture never implies an issued bet."""
@@ -253,10 +283,12 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
         markets_quotes = {source: board[(i, "ml")] for source, board in sources.items() if source in PREDICTION
                           for i in game_ids if (i, "ml") in board}
         sharp = {}
-        for row in sharp_rows[gid]:  # oldest first: the last read wins
-            sharp.setdefault(row["market"], {})[row["side"]] = row
+        for quote in sharp_rows[gid]:  # oldest first: the last read wins
+            sharp.setdefault(quote["market"], {})[quote["side"]] = quote
+        market_splits = {m["market"]: m["splits"] for m in markets}
         signals = game_signals(game, context, prices, playoff.get(gid) or [p for i in game_ids for p in playoff.get(i, [])],
-                               markets_quotes, {m["market"]: m["splits"] for m in markets}, sharp)
+                               markets_quotes, market_splits, sharp)
+        row["top10_watch"] = _top10_watch(game, market_splits["spread"], latest_ranks)
         row.update(state=state, context=context, signals=signals, weather=weather, technique=technical, markets=markets,
                    player_rankings=latest_ranks, player_rankings_checked_at=checked_at)
         output.append(_json_safe(row))

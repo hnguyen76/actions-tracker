@@ -55,6 +55,38 @@ def test_complete_games_each_have_three_markets_with_exact_splits_experts_and_ra
     assert all(not m["splits"] and not m["issued"] for m in empty["markets"])
 
 
+def test_top10_watch_counts_players_once_and_uses_pregame_spread_tickets_without_experts(tmp_path):
+    conn = connection(tmp_path)
+    game = fixture(10)
+
+    def split(away, stamp=PRE):
+        return {"captured_at": stamp, "sides": [{"tickets_pct": away, "money_pct": 30},
+                                                {"tickets_pct": 100 - away, "money_pct": 70}]}
+
+    sources = {"draftkings": {(10, "spread"): split(55), (10, "total"): split(95)},
+               "yahoo": {(game["schedule_id"], "spread"): split(65)},
+               "fox": {(10, "spread"): split(20)}}
+    leader = {"side": "home", "rank": 10, "player": "A", "value": 12, "captured_at": PRE}
+    ranks = [leader, leader | {"rank": 2}, leader | {"rank": 11, "player": "B"}]
+
+    def watch():
+        row, = cards(conn, [game], sources=sources, player_rankings={10: ranks})
+        assert row["markets"][0]["issued"] is None
+        return row["top10_watch"]
+
+    assert watch() == "home"
+    ranks.append(leader | {"side": "away", "player": "C"})
+    assert watch() is None
+    ranks.append(leader | {"side": "away", "player": "D"})
+    assert watch() is None
+    sources["draftkings"][10, "spread"] = split(40)
+    assert watch() is None
+    sources["yahoo"][game["schedule_id"], "spread"] = split(90, START)
+    assert watch() == "away"
+    sources.pop("draftkings")
+    assert watch() is None
+
+
 def test_midgame_keeps_pregame_book_quotes_and_recorded_issuance(tmp_path):
     conn = connection(tmp_path)
     events = [fixture(10, status="live"), fixture(11, status="final")]
