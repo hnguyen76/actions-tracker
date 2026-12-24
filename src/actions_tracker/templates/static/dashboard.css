@@ -508,6 +508,11 @@ tr.spread-flip-rule-row > td:first-child { box-shadow: inset 4px 0 0 var(--warni
   border-color: color-mix(in srgb, #14b8a6 55%, var(--border));
   font-size: 12px; font-weight: 700; white-space: normal; overflow-wrap: anywhere;
 }
+.pill.top10-watch.aligned {
+  background: color-mix(in srgb, #818cf8 14%, var(--surface-2));
+  color: color-mix(in srgb, #818cf8 46%, var(--ink));
+  border-color: color-mix(in srgb, #818cf8 55%, var(--border));
+}
 .fixture-match .top10-watch { margin-top: 4px; }
 .crow .top10-watch { margin-inline-start: 6px; }
 @keyframes decision-heat-cell {
