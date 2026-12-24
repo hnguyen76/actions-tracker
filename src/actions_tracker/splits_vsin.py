@@ -5,17 +5,16 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import requests
-
 from actions_tracker.matching import normalize
 from actions_tracker.media_picks import _Tree
+from actions_tracker.split_http import BoardReader
 
 
-SOURCE_URL = "https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card"
+SOURCE_URL = "https://data.vsin.com/nfl/betting-splits/?source=CIRCA&display=card"
 _BOARDS = {
     "nfl": ("NFL", SOURCE_URL),
-    "nba": ("NBA", "https://data.vsin.com/nba/betting-splits/?source=CIRCA&sport=NBA&display=card"),
-    "ncaaf": ("CFB", "https://data.vsin.com/college-football/betting-splits/?source=CIRCA&sport=CFB&display=card"),
+    "nba": ("NBA", "https://data.vsin.com/nba/betting-splits/?source=CIRCA&display=card"),
+    "ncaaf": ("CFB", "https://data.vsin.com/college-football/betting-splits/?source=CIRCA&display=card"),
 }
 _ET = ZoneInfo("America/New_York")
 _MARKETS = {"Spread": "spread", "Total": "total", "Money": "ml"}
@@ -29,13 +28,6 @@ def _team(name):
 def _single(node, cls):
     matches = list(node.walk(cls=cls))
     return matches[0].text() if len(matches) == 1 else ""
-
-
-def _get(url):
-    response = requests.get(url, timeout=8, allow_redirects=False)
-    if response.status_code != 200:
-        raise requests.HTTPError(f"VSiN returned HTTP {response.status_code}")
-    return response.text
 
 
 def _values(row, market):
@@ -108,7 +100,7 @@ def fetch_splits(games, now, get_text=None, *, league="nfl"):
         candidates[key].append(game)
     if not candidates:
         return []
-    page = _Tree((get_text or _get)(source_url)).root
+    page = _Tree((get_text or BoardReader())(source_url)).root
     if not any(logo.attrs.get("alt") == "Circa" for logo in page.walk("img", "sp-title-logo")):
         return []
     if _single(page, "sp-title-text") != sport:

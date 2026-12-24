@@ -140,3 +140,51 @@ def test_termux_sync_recovers_even_before_git_pull_when_critically_low(checkout,
         assert len(phone.loose_snapshots(checkout)) == (6 if mode == "update" else 0), result.stdout
     phone.git("fsck", "--full")
     assert phone.git("show", ":data/actions.db") == "staged"
+
+
+def test_read_only_status_preserves_running_sync(checkout, capsys):
+    lock = Path(".auto_update.lock")
+    lock.mkdir()
+    (lock / "pid").write_text("123")
+    before = phone.object_counts()
+    phone.main(report=True)
+    assert "6 bản database rời" in capsys.readouterr().out
+    assert phone.object_counts() == before
+    assert (lock / "pid").read_text() == "123"
+
+
+def test_sync_packs_metadata_after_manual_cleanup_only_when_safe(checkout, monkeypatch):
+    before = phone.git("log", "--format=%H")
+    phone.pack_batch(checkout, [oid for oid, size in phone.loose_snapshots(checkout)])
+    metadata = []
+    assert not phone.loose_snapshots(checkout, metadata=metadata)
+    assert metadata
+    monkeypatch.setattr(phone, "MIN_METADATA", len(metadata))
+    monkeypatch.setattr(phone, "scheduled_limit", lambda _: 6)
+    disk = SimpleNamespace(free=phone.RESERVE)
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: disk)
+    phone.compact(checkout, scheduled=True)
+    assert len(list(checkout.glob("pack/*.pack"))) == 1
+    disk.free += 50 * phone.MIB
+    phone.compact(checkout, scheduled=True)
+    assert len(list(checkout.glob("pack/*.pack"))) == 2
+    assert all(not (checkout / oid[:2] / oid[2:]).exists() for oid in metadata)
+    assert phone.git("log", "--format=%H") == before
+    assert phone.git("show", ":data/actions.db") == "staged"
+    assert Path("data/actions.db").read_bytes() == b"not yet staged"
+    phone.git("fsck", "--full")
+
+
+def test_on_demand_batch_uses_lock_and_ignores_daytime_threshold(checkout, monkeypatch):
+    monkeypatch.setattr(phone, "NIGHT_BATCH", 3)
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=9000 * phone.MIB))
+    lock = Path(".auto_update.lock")
+    lock.mkdir()
+    with pytest.raises(FileExistsError, match="Tracker"):
+        phone.main(once=True)
+    assert len(phone.loose_snapshots(checkout)) == 6
+    lock.rmdir()
+    phone.main(once=True)
+    assert len(phone.loose_snapshots(checkout)) == 3
+    assert not lock.exists()
+    phone.git("fsck", "--full")
