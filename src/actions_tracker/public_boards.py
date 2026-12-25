@@ -11,7 +11,7 @@ from actions_tracker import (
 )
 from actions_tracker.config import TZ
 from actions_tracker.split_http import BoardReader, error_label
-from actions_tracker.daily_schedule import today_games
+from actions_tracker.daily_schedule import schedule_games
 from actions_tracker.public_split_store import store_public_splits
 
 _LOG = logging.getLogger(__name__)
@@ -54,15 +54,16 @@ def upcoming_public_games(conn, current, league="nfl"):
         # The device caches both ET dates. Use the canonical slate even when an old Action kickoff was moved.
         games = {gid: g for gid, g in existing.items()
                  if datetime.fromisoformat(g["start_time"]).astimezone(eastern.tzinfo).date() > tomorrow.date()}
-        for when in (eastern, tomorrow):
-            for item in today_games(conn, when, league):
-                gid = item["id"]
-                if item["status"] != "scheduled" or datetime.fromisoformat(item["start_time"]) <= current:
-                    continue
-                if gid not in existing and gid != item.get("schedule_id"):
-                    # An explicitly live/finished Action game is ineligible even if ESPN still says scheduled.
-                    continue
-                games[gid] = {**existing.get(gid, {}), **item}
+        # Passing tomorrow's date as "now" would mark its earlier kickoffs as stale.
+        for item in schedule_games(conn, current):
+            if (item["league"] != league or item["status"] != "scheduled"
+                    or datetime.fromisoformat(item["start_time"]) <= current):
+                continue
+            gid = item["id"]
+            if gid not in existing and gid != item.get("schedule_id"):
+                # An explicitly live/finished Action game is ineligible even if ESPN still says scheduled.
+                continue
+            games[gid] = {**existing.get(gid, {}), **item}
     return sorted(games.values(), key=lambda game: (game["start_time"], game["id"]))
 
 

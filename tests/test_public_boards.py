@@ -96,3 +96,18 @@ def test_nba_scans_only_supported_league_sources_without_any_expert_picks(tmp_pa
     assert seen == [("nba", [17])]
     assert {(r["game_id"], r["league"], r["side"]) for r in public_split_history(tmp_path, NOW)
             if r["split_source"] == "scoresandodds"} == {(17, "nba", "away"), (17, "nba", "home")}
+
+
+def test_tomorrow_early_games_remain_pregame_for_the_public_boards(tmp_path):
+    conn = db.connect(tmp_path / "slate.db")
+    conn.execute("CREATE TABLE daily_schedule_events (espn_event_id TEXT, league TEXT, et_date TEXT, payload TEXT)")
+    # 18:38 ET today. Tomorrow's noon kickoff has not happened yet.
+    conn.executemany("""INSERT INTO games(id,league,start_time,away_abbr,home_abbr,status)
+                        VALUES(?,?,?,'DAL','SEA',?)""", [
+        (1, "nfl", "2026-12-08T17:00:00Z", "scheduled"),
+        (2, "nfl", "2026-12-07T17:00:00Z", "scheduled"),
+        (3, "nfl", "2026-12-08T17:00:00Z", "canceled"),
+        (4, "nba", "2026-12-08T17:00:00Z", "scheduled"),
+    ])
+    assert [r["id"] for r in upcoming_nfl_games(conn, datetime.fromisoformat(NOW))] == [1]
+    conn.close()
