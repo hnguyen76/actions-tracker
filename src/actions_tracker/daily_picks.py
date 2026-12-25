@@ -2,7 +2,9 @@
 
 import html
 import json
+import os
 import sqlite3
+import subprocess
 from collections import Counter
 from contextlib import closing
 from datetime import datetime, time, timedelta
@@ -130,9 +132,44 @@ def report(now=None, *, post=None):
     print(f"Đã gửi báo cáo pick ngày {key} ET ({len(plays)} pick).")
 
 
+def requested_preview(now=None, *, post=None):
+    """One owner-requested replay, independent of the normal day's delivery state."""
+    now = (now or datetime.now(ZoneInfo(TZ))).astimezone(ZoneInfo(TZ))
+    if not (datetime(2026, 12, 25, 12, 44, tzinfo=ZoneInfo(TZ)) <= now
+            < datetime(2026, 12, 25, 13, 30, tzinfo=ZoneInfo(TZ))):
+        return
+    marker = Path(".git/actions-pick-preview-20261224")
+    if marker.exists() or "com.termux" not in os.environ.get("PREFIX", ""):
+        return
+    # Only the original phone authored this update. Pulling it in another checkout is insufficient.
+    log = subprocess.check_output(
+        ["git", "reflog", "show", "--max-count=150", "--format=%H %gs", "HEAD"], text=True, timeout=5)
+    if not any(line.startswith("14ea3d924ea353e57bbb1149409e5aa3099dd9c6 commit: ")
+               for line in log.splitlines()):
+        return
+
+    from actions_tracker import alerts
+
+    day = now.date() - timedelta(days=1)
+    tables = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["tables"]
+    with closing(sqlite3.connect("file:data/actions.db?mode=ro", uri=True)) as conn:
+        plays = issued_plays(tables, day.isoformat(), conn)
+    token, chat = alerts.load_telegram(Path.cwd())
+    if not token or not chat or not plays or any(r["result"] == "pending" for r in plays):
+        return
+    text = "🧪 Gửi thử · " + message(day, plays)
+    # An ambiguous timeout must not trigger a second delivery on the next scan.
+    marker.touch(exist_ok=False)
+    alerts.send_telegram(token, chat, text, attempts=1, timeout=8,
+                         **({"post": post} if post else {}))
+    marker.write_text("sent")
+    print(f"Đã gửi thử báo cáo pick ngày {day} ET.")
+
+
 if __name__ == "__main__":
     try:
         report()
+        requested_preview()
     except Exception as exc:
         # Telegram exceptions can contain credentials. Never interrupt the live collector.
         print(f"Chưa gửi được báo cáo pick ({type(exc).__name__}).")

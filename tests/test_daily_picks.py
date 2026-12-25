@@ -115,3 +115,29 @@ def test_busy_day_fits_telegram_and_keeps_group_totals():
     assert "301 pick" in text and "2H · 1 thắng" in text and "NBA · 1 thắng" in text
     assert "A&amp;B" in text and "trên site" in text
     assert len(text.encode("utf-16-le")) // 2 <= 4096
+
+
+def test_one_preview_on_original_phone_only_without_changing_schedule(phone, monkeypatch):
+    tables, sent, run = phone
+    now = datetime.fromisoformat("2026-12-25T17:48:00+00:00")
+    monkeypatch.setenv("PREFIX", "/data/data/com.termux/files/usr")
+    rev = "14ea3d924ea353e57bbb1149409e5aa3099dd9c6"
+    monkeypatch.setattr(recap.subprocess, "check_output", lambda *a, **k: rev + " pull: Fast-forward")
+    tables["Decision_Method"] = []
+    tables["Second_Half_Plays"][0]["et_date"] = "2026-12-24"
+    run(now)
+    recap.STATE.write_text('{"day":"2026-12-23","final":true}')
+    before = recap.STATE.read_bytes()
+
+    def post(url, data, timeout):
+        sent.append(data["text"])
+        return SimpleNamespace(status_code=200)
+
+    recap.requested_preview(now, post=post)
+    monkeypatch.setattr(recap.subprocess, "check_output", lambda *a, **k: rev + " commit: data: update")
+    recap.requested_preview(now + timedelta(hours=1), post=post)
+    assert not sent
+    recap.requested_preview(now, post=post)
+    recap.requested_preview(now, post=post)
+    assert len(sent) == 1 and "Gửi thử" in sent[0] and "24/12/2026 ET" in sent[0]
+    assert "0 thắng · 1 thua" in sent[0] and recap.STATE.read_bytes() == before
