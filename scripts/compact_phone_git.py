@@ -1,14 +1,19 @@
 """Pack loose historical actions.db blobs in small, verified batches on a nearly full phone.
 
-Long manual recovery runs with cron stopped. --once uses the collector lock for one batch. Termux sync can also run one bounded batch
-under its own lock. Never check out files, change refs, expire reflogs or run a full repack.
+Long manual recovery runs with cron stopped. --once takes the collector lock for one batch.
+Termux sync uses its existing lock for time-limited overnight work. Never check out files,
+change refs, expire reflogs or run a full repack.
 """
 import argparse
+import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MIB = 1024 ** 2
@@ -19,14 +24,18 @@ LOOSE_LIMIT = 512 * MIB
 LOW_FREE = 4 * 1024 * MIB
 DAY_BATCH = 6
 NIGHT_BATCH = 24
+NIGHT_SLICE = 180
+NIGHT_BUFFER = 45
+FINISHED = {"complete", "post", "final", "canceled", "cancelled", "postponed"}
 MAX_METADATA = 512
 MIN_METADATA = 128
 METADATA_BUDGET = 20 * 1024
 
 
 def git(*args, stdin=None):
+    # Bound individual Git calls so a wedged packer cannot hold the scan lock indefinitely.
     return subprocess.run(["git", *args], input=stdin, text=True, stdout=subprocess.PIPE,
-                          check=True).stdout.strip()
+                          timeout=300, check=True).stdout.strip()
 
 
 def loose_snapshots(objects, *, metadata=None):
@@ -72,7 +81,7 @@ def pack_batch(objects, batch):
 
 def object_counts():
     counts = subprocess.run(["git", "count-objects", "-v"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            check=True, text=True, env=dict(os.environ, LC_ALL="C")).stdout
+                            check=True, timeout=60, text=True, env=dict(os.environ, LC_ALL="C")).stdout
     return dict(line.split(": ", 1) for line in counts.splitlines() if ": " in line)
 
 
@@ -89,11 +98,64 @@ def status(objects):
         print("Đã đến ngưỡng dọn Git ban ngày. Kiểm tra nhật ký sync.")
 
 
+def night_seconds(local):
+    # Yield before the next overnight news/full scan (:05, :20, :35, :50) or morning.
+    minute = local.tm_min
+    until_scan = ((5 - minute) % 15) * 60 - local.tm_sec
+    until_morning = ((6 - local.tm_hour) * 60 - minute) * 60 - local.tm_sec
+    return max(0, min(NIGHT_SLICE, min(until_scan, until_morning) - NIGHT_BUFFER))
+
+
+def games_idle(now=None):
+    """Use the local slate and final scores without changing the DB or calling a provider."""
+    now = now or datetime.now(timezone.utc)
+    # Include last evening across midnight and leave room for pregame jobs.
+    low, high = now - timedelta(hours=18), now + timedelta(minutes=30)
+    bounds = (low.isoformat(), high.isoformat())
+    window = "julianday(start_time) BETWEEN julianday(?) AND julianday(?)"
+    with closing(sqlite3.connect("file:data/actions.db?mode=ro", uri=True, timeout=1)) as db:
+        # An ESPN slate from yesterday can still say live after a later score poll
+        # recorded the final. Match by event ID, never by names or the date alone.
+        fixtures = {}
+        for event_id, payload in db.execute(
+                "SELECT espn_event_id, payload FROM daily_schedule_events WHERE et_date BETWEEN ? AND ?",
+                ((low.date() - timedelta(days=1)).isoformat(), high.date().isoformat())):
+            event = json.loads(payload)
+            if low <= datetime.fromisoformat(event["start_time"]) <= high:
+                fixtures[event_id] = event["status"]
+        for event_id, status, score in db.execute(
+                """SELECT i.espn_event_id, g.status, s.state FROM games g
+                   LEFT JOIN live_game_ids i ON i.game_id=g.id
+                   LEFT JOIN live_scores s ON s.game_id=g.id WHERE """ + window, bounds):
+            if score in ("in", "live") or (status in ("in", "live") and score not in FINISHED):
+                return False
+            if score in FINISHED or status in FINISHED:
+                fixtures.pop(event_id, None)
+            elif fixtures.get(event_id) not in FINISHED:
+                return False
+        if any(state not in FINISHED for state in fixtures.values()):
+            return False
+        return all(state in FINISHED for state, in db.execute(
+            "SELECT state FROM soccer_games WHERE " + window, bounds))
+
+
+def night_ready():
+    try:
+        if games_idle():
+            return True
+        print("Dọn đêm tạm hoãn. Có trận chưa kết thúc hoặc sắp bắt đầu.", flush=True)
+    except (sqlite3.Error, ValueError, TypeError, KeyError, OSError) as exc:
+        print(f"Dọn đêm tạm hoãn. Chưa xác minh được lịch trận ({type(exc).__name__}).", flush=True)
+    return False
+
+
 def scheduled_limit(objects):
-    # Local time matches the phone cron schedule. Use only one small batch between live polls.
+    # Local time matches the phone cron schedule. Keep emergency recovery available 24/7.
     free = shutil.disk_usage(objects).free
     if free < LOW_FREE:
         print(f"Bộ nhớ thấp: còn {free // MIB} MiB.", flush=True)
+    if free < 512 * MIB:
+        return DAY_BATCH
     if 3 <= time.localtime().tm_hour < 6:
         return NIGHT_BATCH
     if free >= LOW_FREE:
@@ -108,6 +170,11 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
     limit = scheduled_limit(objects) if scheduled else NIGHT_BATCH if once else MAX_BATCH
     if not limit:
         return
+    overnight = scheduled and limit == NIGHT_BATCH
+    if overnight:
+        deadline = time.monotonic() + night_seconds(time.localtime())
+        if time.monotonic() >= deadline or not night_ready():
+            return
     metadata = []
     snapshots = loose_snapshots(objects, metadata=metadata if bounded else None)
     print(f"Có {len(snapshots)} bản database rời trong Git.", flush=True)
@@ -118,7 +185,13 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
         if shutil.disk_usage(objects).free >= RESERVE + metadata_budget:
             pack_batch(objects, metadata)
             print(f"Đã nén và kiểm tra {len(metadata)} commit và tree trong Git.", flush=True)
+    packed = 0
+    last_seconds = 0
     while len(snapshots) >= 2:
+        if overnight:
+            if time.monotonic() + last_seconds >= deadline or (packed and not night_ready()):
+                break
+            started = time.monotonic()
         free = shutil.disk_usage(objects).free
         if not bounded and not pack_all and free >= TARGET:
             break
@@ -132,17 +205,27 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
             batch.append(oid)
         if len(batch) < 2:
             raise RuntimeError("Không đủ chỗ cho hai bản. Hãy giải phóng thêm dung lượng ngoài Git.")
+        # Avoid stranding one loose snapshot when two pairs would fit instead.
+        if overnight and len(batch) >= 3 and len(snapshots) == len(batch) + 1:
+            batch.pop()
         print(f"Đang nén {len(batch)} bản…", flush=True)
         pack_batch(objects, batch + metadata)
+        if overnight:
+            last_seconds = time.monotonic() - started
+        packed += len(batch)
+        metadata = []
+        metadata_budget = 0
         del snapshots[:len(batch)]
         after = shutil.disk_usage(objects).free
         print(f"Đã nén và kiểm tra {len(batch)} bản. Còn trống {after // MIB} MiB.", flush=True)
-        if bounded:
+        if bounded and not overnight:
             break
         if after <= free:
             print("Dung lượng trống không tăng. Dừng nén.")
             break
     free = shutil.disk_usage(objects).free
+    if overnight:
+        print(f"Dọn đêm đã nén {packed} bản, còn {len(snapshots)} bản rời. Trả khóa cho lịch quét.")
     print(f"Còn trống {free // MIB} MiB.")
     if free < TARGET and not bounded:
         raise RuntimeError("Chưa đạt 2 GiB trống. Giữ crond tạm dừng và kiểm tra kết quả.")
@@ -182,10 +265,13 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--once", action="store_true", help="pack one batch now under the phone lock")
     modes.add_argument("--status", action="store_true", help="read-only storage and Git snapshot counts")
-    modes.add_argument("--auto", action="store_true", help="one maintenance batch inside auto_update.sh sync")
+    modes.add_argument("--night-idle", action="store_true", help="check before enabling native Git maintenance")
+    modes.add_argument("--auto", action="store_true", help="scheduled maintenance inside auto_update.sh sync")
     modes.add_argument("--all", action="store_true", help="continue after 2 GiB free, with cron still stopped")
     try:
         args = parser.parse_args()
+        if args.night_idle:
+            sys.exit(0 if night_ready() else 1)
         main(args.all, scheduled=args.auto, report=args.status, once=args.once)
-    except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         sys.exit(f"Dừng dọn Git: {exc}")

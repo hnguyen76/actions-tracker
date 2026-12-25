@@ -1,8 +1,11 @@
 """Exercise real Git packing on a disposable phone checkout, including failed verification."""
 import importlib.util
+import json
 import os
 import shutil
+import sqlite3
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -110,7 +113,8 @@ def test_healthy_day_skips_walk_until_threshold_and_night_drains_backlog(checkou
     assert phone.scheduled_limit(checkout) == 0
     monkeypatch.setattr(phone, "LOOSE_LIMIT", phone.MIB)
     assert phone.scheduled_limit(checkout) == phone.DAY_BATCH
-    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=3))
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=3, tm_min=7, tm_sec=0))
+    monkeypatch.setattr(phone, "games_idle", lambda: True)
     assert phone.scheduled_limit(checkout) == phone.NIGHT_BATCH
     phone.compact(checkout, scheduled=True)
     assert phone.loose_snapshots(checkout) == []
@@ -131,7 +135,7 @@ def test_termux_sync_recovers_even_before_git_pull_when_critically_low(checkout,
                PATH=f"{fake_bin}:{os.environ['PATH']}", PYTHON=sys.executable)
     # Keep the synthetic checkout small but exercise the actual script and lock handoff.
     script = Path("scripts/compact_phone_git.py")
-    script.write_text(script.read_text().replace("LOOSE_LIMIT = 512 * MIB", "LOOSE_LIMIT = 0"))
+    script.write_text(script.read_text().replace("free = shutil.disk_usage(objects).free", "free = 400 * MIB"))
     cmd = ["bash", "scripts/auto_update.sh"]
     for mode in ("update", "sync"):
         result = subprocess.run(cmd + [mode], env=env, text=True, capture_output=True)
@@ -187,4 +191,150 @@ def test_on_demand_batch_uses_lock_and_ignores_daytime_threshold(checkout, monke
     phone.main(once=True)
     assert len(phone.loose_snapshots(checkout)) == 3
     assert not lock.exists()
+    phone.git("fsck", "--full")
+
+
+@pytest.fixture
+def night_db(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("data").mkdir(exist_ok=True)
+    with sqlite3.connect("data/actions.db") as db:
+        db.executescript("""
+            CREATE TABLE games(id INTEGER, start_time TEXT, status TEXT);
+            CREATE TABLE live_scores(game_id INTEGER, state TEXT);
+            CREATE TABLE live_game_ids(game_id INTEGER, espn_event_id TEXT);
+            CREATE TABLE daily_schedule_events(espn_event_id TEXT, et_date TEXT, payload TEXT);
+            CREATE TABLE soccer_games(start_time TEXT, state TEXT);
+        """)
+        yield db
+    db.close()
+
+
+def test_cross_midnight_slate_needs_the_matching_final(night_db):
+    now = datetime(2026, 12, 25, 8, 2, tzinfo=timezone.utc)
+    start = "2026-12-25T03:30:00.000Z"
+    event = json.dumps(dict(start_time=start, status="live"))
+    night_db.execute("INSERT INTO daily_schedule_events VALUES('espn', '2026-12-24', ?)", (event,))
+    night_db.execute("INSERT INTO games VALUES(7, ?, NULL)", (start,))
+    night_db.execute("INSERT INTO live_game_ids VALUES(7, 'other')")
+    night_db.execute("INSERT INTO live_scores VALUES(7, 'post')")
+    night_db.commit()
+    assert not phone.games_idle(now)
+    night_db.execute("UPDATE live_game_ids SET espn_event_id='espn'")
+    night_db.execute("UPDATE live_scores SET state='in'")
+    night_db.commit()
+    assert not phone.games_idle(now)
+    night_db.execute("UPDATE live_scores SET state='post'")
+    night_db.commit()
+    assert phone.games_idle(now)
+
+
+@pytest.mark.parametrize("minutes,state,ready", [
+    (-150, "live", False), (-60, "scheduled", False), (-15, "delayed", False),
+    (30, "scheduled", False), (31, "scheduled", True), (-20, "postponed", True),
+    (-15, "canceled", True), (-5, "final", True), (-7200, "live", True),
+])
+@pytest.mark.parametrize("table", ["games", "soccer_games", "daily_schedule_events"])
+def test_night_guards_all_slates(night_db, table, minutes, state, ready):
+    now = datetime(2026, 12, 25, 8, 2, tzinfo=timezone.utc)
+    start = (now + timedelta(minutes=minutes)).isoformat()
+    if table == "daily_schedule_events":
+        event = json.dumps(dict(start_time=start, status=state))
+        night_db.execute("INSERT INTO daily_schedule_events VALUES('id', ?, ?)", (start[:10], event))
+    elif table == "games":
+        night_db.execute("INSERT INTO games VALUES(7, ?, ?)", (start, state))
+    else:
+        night_db.execute("INSERT INTO soccer_games VALUES(?, ?)", (start, state))
+    night_db.commit()
+    assert phone.games_idle(now) is ready
+
+
+@pytest.mark.parametrize("minute,expected", [(2, 135), (4, 15), (5, 0), (7, 180), (57, 135), (59, 15)])
+def test_night_budget_leaves_time_for_news_and_morning(minute, expected):
+    assert phone.night_seconds(SimpleNamespace(tm_hour=5, tm_min=minute, tm_sec=0)) == expected
+
+
+def test_night_drains_multiple_packs_above_target_and_preserves_history(checkout, monkeypatch):
+    monkeypatch.setattr(phone, "NIGHT_BATCH", 5)
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=3, tm_min=7, tm_sec=0))
+    monkeypatch.setattr(phone, "games_idle", lambda: True)
+    # No free-space target for night batches. Simulate space gained after each pack.
+    free = iter(range(10000, 10010))
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=next(free) * phone.MIB))
+    before = phone.git("log", "--format=%H")
+    phone.compact(checkout, scheduled=True)
+    assert len(list(checkout.glob("pack/*.pack"))) == 2
+    assert not phone.loose_snapshots(checkout)
+    assert phone.git("log", "--format=%H") == before
+    assert phone.git("show", ":data/actions.db") == "staged"
+    assert Path("data/actions.db").read_bytes() == b"not yet staged"
+    phone.git("fsck", "--full")
+
+
+@pytest.mark.parametrize("pause", ["time", "game", "unreadable"])
+def test_night_yields_and_resumes_next_sync(checkout, monkeypatch, pause):
+    monkeypatch.setattr(phone, "NIGHT_BATCH", 3)
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=4, tm_min=7, tm_sec=0))
+    free = iter(range(10000, 10015))
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=next(free) * phone.MIB))
+    clock = [0]
+    monkeypatch.setattr(phone.time, "monotonic", lambda: clock[0])
+    real_pack = phone.pack_batch
+
+    def pack(*args):
+        real_pack(*args)
+        if pause == "time":
+            clock[0] += 185
+        if pause == "game":
+            monkeypatch.setattr(phone, "games_idle", lambda: False)
+
+    monkeypatch.setattr(phone, "pack_batch", pack)
+    if pause != "unreadable":
+        monkeypatch.setattr(phone, "games_idle", lambda: True)
+    phone.compact(checkout, scheduled=True)
+    assert len(phone.loose_snapshots(checkout)) == (6 if pause == "unreadable" else 3)
+    monkeypatch.setattr(phone, "games_idle", lambda: True)
+    phone.compact(checkout, scheduled=True)
+    assert not phone.loose_snapshots(checkout)
+    phone.git("fsck", "--full")
+
+
+def test_termux_failed_verification_hands_lock_back_to_scanner(checkout, tmp_path):
+    import sys
+
+    for name in ("auto_update.sh", "compact_phone_git.py"):
+        shutil.copy2(Path(__file__).parents[1] / "scripts" / name, Path("scripts") / name)
+    script = Path("scripts/compact_phone_git.py")
+    script.write_text(script.read_text().replace("time.localtime()", "time.struct_time((2026,12,25,3,7,0,4,359,0))")
+                      .replace("if games_idle():", "if True:"))
+    Path(".git/actions-last-published").write_text(phone.git("rev-parse", "HEAD"))
+    Path("src").mkdir()
+    Path("src/actions_tracker.py").write_text("import sys\nprint('scan resumed', sys.argv[1])")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for name, body in {
+        "git": f'''case " $* " in
+          *" pull "*) exit 0 ;;
+          *" verify-pack "*) echo "verification failed" >&2; exit 1 ;;
+          *) exec "{shutil.which('git')}" "$@" ;;
+        esac''',
+        "df": 'echo "/dev/test 107000000 105000000 2000000 99% /"',
+        "sv": 'touch "$HOME/service-changed"; exit 1',
+        "crontab": 'exit 0',
+    }.items():
+        cmd = fake_bin / name
+        cmd.write_text("#!/bin/sh\n" + body + "\n")
+        cmd.chmod(0o755)
+    env = dict(os.environ, PREFIX="/data/data/com.termux/files/usr", HOME=str(tmp_path),
+               PATH=f"{fake_bin}:{os.environ['PATH']}", PYTHON=sys.executable)
+    base = ["bash", "scripts/auto_update.sh"]
+    result = subprocess.run(base + ["sync"], env=env, capture_output=True, text=True, check=True)
+    assert "verification failed" in result.stderr
+    assert "Không nén được Git" in result.stdout
+    assert not Path(".auto_update.lock").exists()
+    assert len(phone.loose_snapshots(checkout)) == 6
+    scan = subprocess.run(base + ["kickoff-splits"], env=env, capture_output=True, text=True, check=True)
+    assert "scan resumed kickoff-splits" in scan.stdout
+    assert not Path("service-changed").exists()
+    assert not Path(".auto_update.lock").exists()
     phone.git("fsck", "--full")
