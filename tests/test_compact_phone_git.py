@@ -19,6 +19,8 @@ spec.loader.exec_module(phone)
 @pytest.fixture
 def checkout(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     phone.git("init", "-q")
     phone.git("config", "user.name", "test")
     phone.git("config", "user.email", "test@example.org")
@@ -47,6 +49,7 @@ def test_batches_preserve_all_snapshots_and_dirty_files(checkout, monkeypatch):
     monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=next(free) * phone.MIB))
     phone.main()
     assert len(list(checkout.glob("pack/*.pack"))) == 2
+    assert sum(p["bytes"] for p in phone.read_reports().values()) == (4100 - 484) * phone.MIB
     assert phone.loose_snapshots(checkout) == []
     assert phone.git("log", "--format=%H") == before
     phone.git("fsck", "--full")
@@ -75,6 +78,7 @@ def test_stops_without_removing_loose_originals(checkout, monkeypatch, reason):
         phone.main()
     assert lock.exists() == (reason == "locked")
     assert phone.loose_snapshots(checkout) == snapshots
+    assert not phone.read_reports()
 
 
 def test_full_mode_can_continue_after_recovery(checkout, monkeypatch):
@@ -338,3 +342,92 @@ def test_termux_failed_verification_hands_lock_back_to_scanner(checkout, tmp_pat
     assert not Path("service-changed").exists()
     assert not Path(".auto_update.lock").exists()
     phone.git("fsck", "--full")
+
+
+def test_morning_report_uses_phone_time_verified_changes_and_current_free(checkout, monkeypatch):
+    Path(".telegram_chat_id").write_text("fake-chat")
+    morning = datetime(2026, 12, 26, 7)
+    phone.record_cleanup(1_000_000_000, now=morning - timedelta(hours=19))
+    phone.record_cleanup(2_500_000_000, now=morning - timedelta(hours=4))
+    phone.record_cleanup(-100_000_000, now=morning - timedelta(hours=3))
+    phone.record_cleanup(200_000_000, now=morning - timedelta(hours=1))
+    phone.record_cleanup(4_000_000_000, now=morning)
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=5_430_000_000))
+    sent = []
+
+    def post(url, data, timeout):
+        assert data["chat_id"] == "fake-chat" and timeout == 8
+        sent.append(data["text"])
+        return SimpleNamespace(status_code=200)
+
+    phone.morning_report(now=morning - timedelta(seconds=1), post=post)
+    assert not sent
+    phone.morning_report(now=morning + timedelta(minutes=2), post=post)
+    phone.morning_report(now=morning + timedelta(minutes=7), post=post)
+    assert len(sent) == 1
+    assert all(x in sent[0] for x in ("26/12/2026", "3,60 GB", "2,40 GB", "5,43 GB", "07:02"))
+    assert "fake-chat" not in phone.REPORT_PATH.read_text()
+    assert "private test fixture" not in phone.REPORT_PATH.read_text()
+    phone.record_cleanup(now=morning + timedelta(days=1))
+    phone.morning_report(now=morning + timedelta(days=1), post=post)
+    assert len(sent) == 2 and "4,00 GB" in sent[1] and "3,60 GB" not in sent[1]
+    assert len(phone.read_reports()) == 2
+
+
+def test_report_retries_only_on_later_sync_without_logging_credentials(checkout, monkeypatch, capsys):
+    from actions_tracker import alerts
+
+    morning = datetime(2026, 12, 26, 7, 7)
+    attempts = []
+
+    def post(url, **kwargs):
+        attempts.append(kwargs["data"]["text"])
+        if len(attempts) == 1:
+            raise alerts.requests.Timeout(url)
+        return SimpleNamespace(status_code=200)
+
+    phone.morning_report(now=morning, post=post)
+    assert not attempts
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "fake-chat")
+    phone.morning_report(now=morning, post=post)
+    assert len(attempts) == 1 and not phone.read_reports()
+    assert "private test fixture" not in capsys.readouterr().out
+    phone.morning_report(now=morning + timedelta(minutes=5), post=post)
+    assert len(attempts) == 2 and "Chưa có số liệu" in attempts[1]
+    phone.morning_report(now=morning.replace(hour=12) + timedelta(days=1), post=post)
+    assert len(attempts) == 2
+
+
+def test_auto_sends_with_no_work_and_only_after_owner_check(checkout, monkeypatch):
+    from actions_tracker import alerts
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 26, 7, 2)
+
+    monkeypatch.setattr(phone, "datetime", Clock)
+    monkeypatch.setattr(phone, "scheduled_limit", lambda _: 0)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "fake-chat")
+    sent = []
+    monkeypatch.setattr(alerts, "send_telegram", lambda token, chat, text, **kw: sent.append(text))
+    phone.record_cleanup(now=datetime(2026, 12, 26, 3, 2))
+    with pytest.raises(RuntimeError, match="sync"):
+        phone.main(scheduled=True)
+    assert not sent
+    lock = Path(".auto_update.lock")
+    lock.mkdir()
+    (lock / "pid").write_text(str(os.getppid()))
+    phone.main(scheduled=True)
+    phone.main(scheduled=True)
+    assert len(sent) == 1
+    assert "0,00 GB" in sent[0] and "Còn trống" in sent[0]
+    assert lock.is_dir()
+
+
+def test_morning_after_partial_night_reports_only_successful_batches(checkout, monkeypatch):
+    now = datetime(2026, 12, 26, 4, 2)
+    phone.record_cleanup(1_250_000_000, now=now)
+    phone.record_cleanup(now=now, failed=True)
+    message = phone.storage_message(now.replace(hour=7), phone.read_reports()["2026-12-26"], 8_000_000_000)
+    assert "1,25 GB" in message and "bị lỗi" in message and "8,00 GB" in message

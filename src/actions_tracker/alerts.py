@@ -289,24 +289,25 @@ def _retry_delay(response, attempt: int) -> float:
     return min(TG_RETRY_MAX_S, max(0, delay))
 
 
-def send_telegram(token: str, chat_id: str, text: str, post=requests.post, sleep=time.sleep) -> None:
+def send_telegram(token: str, chat_id: str, text: str, post=requests.post, sleep=time.sleep, *,
+                  attempts: int = TG_SEND_ATTEMPTS, timeout: int = 30) -> None:
     """Send once successfully, retrying only failures that can recover without changing credentials."""
     last_error = ""
-    for attempt in range(TG_SEND_ATTEMPTS):
+    for attempt in range(attempts):
         try:
-            r = post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=30,
+            r = post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=timeout,
                      data={"chat_id": chat_id, "text": text, "parse_mode": "HTML",
                            "disable_web_page_preview": "true"})
         except requests.RequestException as e:  # never echo the URL: it carries the token
             last_error = type(e).__name__
-            if attempt + 1 < TG_SEND_ATTEMPTS:
+            if attempt + 1 < attempts:
                 sleep(_retry_delay(None, attempt))
                 continue
             raise TelegramError(last_error) from None
         if r.status_code == 200:
             return
         last_error = f"HTTP {r.status_code}: {r.text[:200]}"
-        if (r.status_code == 429 or r.status_code >= 500) and attempt + 1 < TG_SEND_ATTEMPTS:
+        if (r.status_code == 429 or r.status_code >= 500) and attempt + 1 < attempts:
             sleep(_retry_delay(r, attempt))
             continue
         raise TelegramError(last_error)

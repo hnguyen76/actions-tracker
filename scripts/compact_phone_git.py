@@ -32,6 +32,98 @@ MIN_METADATA = 128
 METADATA_BUDGET = 20 * 1024
 
 
+# The collector lock serializes both compaction and reporting. Keep only two
+# local reporting periods and never put storage observations in the public DB.
+REPORT_HOUR = 7
+REPORT_PATH = Path(".git/actions-storage.json")
+
+
+def read_reports():
+    if not REPORT_PATH.exists():
+        return {}
+    reports = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
+    if not isinstance(reports, dict):
+        raise ValueError("Invalid storage report")
+    return reports
+
+
+def save_reports(reports):
+    temporary = REPORT_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(reports), encoding="utf-8")
+    temporary.replace(REPORT_PATH)
+
+
+def record_cleanup(delta=None, *, now=None, failed=False):
+    """Record the signed free-space difference of a verified batch, or an idle check."""
+    now = now or datetime.now()
+    today = now.date()
+    end = (today + timedelta(days=int(now.hour >= REPORT_HOUR))).isoformat()
+    try:
+        reports = read_reports()
+        previous = reports.get(end)
+        period = dict(previous or {"start": now.isoformat(), "bytes": 0, "night": None})
+        if 3 <= now.hour < 6:
+            period["night"] = (period["night"] or 0) + (delta or 0)
+        period["bytes"] += delta or 0
+        if failed:
+            period["failed"] = True
+        if previous != period:
+            reports[end] = period
+            tomorrow = (today + timedelta(days=1)).isoformat()
+            save_reports({k: v for k, v in reports.items() if k in (today.isoformat(), tomorrow)})
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Không lưu được số liệu dọn bộ nhớ. Lịch quét vẫn tiếp tục.")
+
+
+def storage_message(now, period, free):
+    def gb(size):
+        return f"{max(0, size) / 1_000_000_000:.2f} GB".replace(".", ",")
+
+    lines = [f"📱 <b>Bộ nhớ S21 · {now:%d/%m/%Y}</b>"]
+    if period:
+        start = datetime.fromisoformat(period["start"])
+        lines.append(f"🧹 Đã dọn khoảng <b>{gb(period['bytes'])}</b> từ {start:%H:%M %d/%m} "
+                     f"đến {REPORT_HOUR:02d}:00 hôm nay")
+        night = period["night"]
+        lines.append("🌙 Trong đó, ca 03:00–06:00 dọn được " + gb(night) if night is not None
+                     else "🌙 Chưa ghi nhận lượt kiểm tra ca đêm")
+        if period.get("failed"):
+            lines.append("⚠️ Có lượt dọn bị lỗi. Số liệu chỉ gồm các đợt đã xác minh.")
+    else:
+        lines.append("🧹 Chưa có số liệu dọn bộ nhớ cho kỳ này.")
+    lines.append(f"💾 Còn trống <b>{gb(free)}</b> lúc {now:%H:%M}")
+    return "\n".join(lines)
+
+
+def morning_report(*, now=None, post=None):
+    """One successful report per phone-local morning. A later sync retries failed delivery."""
+    now = now or datetime.now()
+    if not REPORT_HOUR <= now.hour < 12:
+        return
+    day = now.date().isoformat()
+    try:
+        reports = read_reports()
+        period = reports.get(day, {})
+        if period.get("sent"):
+            return
+        # Avoid loading the application and pandas on ordinary maintenance ticks.
+        from actions_tracker import alerts
+
+        token, chat = alerts.load_telegram(Path.cwd())
+        if not token or not chat:
+            print("Báo cáo bộ nhớ S21 thiếu cấu hình Telegram.")
+            return
+        message = storage_message(now, period, shutil.disk_usage(".git").free)
+        alerts.send_telegram(token, chat, message, attempts=1, timeout=8,
+                             **({"post": post} if post is not None else {}))
+        reports[day] = dict(period, sent=True)
+        save_reports(reports)
+        print("Đã gửi báo cáo bộ nhớ S21 qua Telegram.")
+    except Exception as exc:
+        # Never expose bot URLs, chat IDs or response bodies in phone logs.
+        print(f"Chưa hoàn tất báo cáo bộ nhớ S21 ({type(exc).__name__}).")
+
+
 def git(*args, stdin=None):
     # Bound individual Git calls so a wedged packer cannot hold the scan lock indefinitely.
     return subprocess.run(["git", *args], input=stdin, text=True, stdout=subprocess.PIPE,
@@ -182,8 +274,10 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
     # in later sync ticks even when no new pair of database versions has accumulated.
     metadata_budget = len(metadata) * METADATA_BUDGET
     if bounded and len(snapshots) < 2 and len(metadata) >= MIN_METADATA:
-        if shutil.disk_usage(objects).free >= RESERVE + metadata_budget:
+        before = shutil.disk_usage(objects).free
+        if before >= RESERVE + metadata_budget:
             pack_batch(objects, metadata)
+            record_cleanup(shutil.disk_usage(objects).free - before)
             print(f"Đã nén và kiểm tra {len(metadata)} commit và tree trong Git.", flush=True)
     packed = 0
     last_seconds = 0
@@ -217,6 +311,7 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
         metadata_budget = 0
         del snapshots[:len(batch)]
         after = shutil.disk_usage(objects).free
+        record_cleanup(after - free)
         print(f"Đã nén và kiểm tra {len(batch)} bản. Còn trống {after // MIB} MiB.", flush=True)
         if bounded and not overnight:
             break
@@ -244,7 +339,14 @@ def main(pack_all=False, *, scheduled=False, report=False, once=False):
     if scheduled:
         if not owner.is_file() or owner.read_text().strip() != str(os.getppid()):
             raise RuntimeError("Thiếu khóa của tiến trình sync.")
-        return compact(Path(".git/objects"), scheduled=True)
+        record_cleanup()
+        try:
+            return compact(Path(".git/objects"), scheduled=True)
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            record_cleanup(failed=True)
+            raise
+        finally:
+            morning_report()
     try:
         lock.mkdir()
     except FileExistsError as exc:
