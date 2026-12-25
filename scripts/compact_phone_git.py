@@ -75,15 +75,18 @@ def record_cleanup(delta=None, *, now=None, failed=False):
         print("Không lưu được số liệu dọn bộ nhớ. Lịch quét vẫn tiếp tục.")
 
 
-def storage_message(now, period, free):
+def storage_message(now, period, free, *, preview=False):
     def gb(size):
         return f"{max(0, size) / 1_000_000_000:.2f} GB".replace(".", ",")
 
     lines = [f"📱 <b>Bộ nhớ S21 · {now:%d/%m/%Y}</b>"]
+    if preview:
+        lines.append("🧪 Gửi thử · số liệu hiện tại")
     if period:
         start = datetime.fromisoformat(period["start"])
+        end = f"{now:%H:%M}" if preview else f"{REPORT_HOUR:02d}:00"
         lines.append(f"🧹 Đã dọn khoảng <b>{gb(period['bytes'])}</b> từ {start:%H:%M %d/%m} "
-                     f"đến {REPORT_HOUR:02d}:00 hôm nay")
+                     f"đến {end} hôm nay")
         night = period["night"]
         lines.append("🌙 Trong đó, ca 03:00–06:00 dọn được " + gb(night) if night is not None
                      else "🌙 Chưa ghi nhận lượt kiểm tra ca đêm")
@@ -93,6 +96,37 @@ def storage_message(now, period, free):
         lines.append("🧹 Chưa có số liệu dọn bộ nhớ cho kỳ này.")
     lines.append(f"💾 Còn trống <b>{gb(free)}</b> lúc {now:%H:%M}")
     return "\n".join(lines)
+
+
+def requested_preview(*, now=None, post=None):
+    """One expiring preview on the originating Termux checkout only, under the tracker lock."""
+    now = now or datetime.now().astimezone()
+    if not datetime(2026, 12, 25, 17, 19, tzinfo=timezone.utc) <= now < datetime(2026, 12, 25, 18, tzinfo=timezone.utc):
+        return
+    marker = Path(".git/actions-storage-preview-20261225")
+    if marker.exists() or "com.termux" not in os.environ.get("PREFIX", ""):
+        return
+    try:
+        # A clone or another collector pulling the same public revision must never send.
+        origin = "d418626519a988af5ceddf518dc072d7f3e9d270"
+        log = git("reflog", "show", "--max-count=150", "--format=%H %gs", "HEAD")
+        if not any(line.startswith(origin + " commit: ") for line in log.splitlines()):
+            return
+        from actions_tracker import alerts
+
+        token, chat = alerts.load_telegram(Path.cwd())
+        if not token or not chat:
+            return
+        period = read_reports().get((now.date() + timedelta(days=int(now.hour >= REPORT_HOUR))).isoformat())
+        text = storage_message(now, period, shutil.disk_usage(".git").free, preview=True)
+        # Reserve before dispatch. Don't duplicate a message if the phone loses the response.
+        marker.touch(exist_ok=False)
+        alerts.send_telegram(token, chat, text, attempts=1, timeout=8,
+                             **({"post": post} if post is not None else {}))
+        marker.write_text("sent")
+        print("Đã gửi thử báo cáo bộ nhớ S21 qua Telegram.")
+    except Exception as exc:
+        print(f"Chưa xác nhận được báo cáo thử S21 ({type(exc).__name__}).")
 
 
 def morning_report(*, now=None, post=None):
@@ -346,6 +380,7 @@ def main(pack_all=False, *, scheduled=False, report=False, once=False):
             record_cleanup(failed=True)
             raise
         finally:
+            requested_preview()
             morning_report()
     try:
         lock.mkdir()
