@@ -78,3 +78,22 @@ long manual recovery.
 - Check `tail -n 40 ~/actions-auto.log`, `df -h .` and `git count-objects -vH`.
   Archiving preserves Git history, so the packed history can still grow.
   These thresholds trigger maintenance and do not cap total storage.
+
+## Morning Telegram summary
+
+The first Termux sync from 07:00 through 11:59 phone time sends a storage
+summary using the tracker's existing Telegram bot and chat. No extra cron
+entry or setup is needed. A failed send is retried by later morning syncs.
+The collector lock and the saved success marker prevent another send after
+a confirmed delivery. The script also runs this check on days with no packing.
+
+The summary covers the period ending at 07:00. Tracking begins on the first
+sync or verified batch after installation. The 03:00–06:00 amount is included
+in the total. Each verified batch contributes the change in free space during
+that batch. Other phone activity during the same interval can affect this
+estimate. Free space is measured again at delivery. Values use decimal GB,
+so they can differ from the binary units in `df -h`.
+
+Only two reporting periods are retained locally in `.git/actions-storage.json`.
+No credentials or messages are saved in the file. To check delivery, run
+`grep 'bộ nhớ S21' ~/actions-auto.log | tail`.
