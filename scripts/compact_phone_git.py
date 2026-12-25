@@ -108,9 +108,10 @@ def requested_preview(*, now=None, post=None):
         return
     try:
         # A clone or another collector pulling the same public revision must never send.
-        origin = "d418626519a988af5ceddf518dc072d7f3e9d270"
+        # The last update raced a merge and was rebased. Match the preceding local commit too.
+        origins = ("d418626519a988af5ceddf518dc072d7f3e9d270", "6d264d7e7fbd0594d313d9c8cffb4379510a6a5c")
         log = git("reflog", "show", "--max-count=150", "--format=%H %gs", "HEAD")
-        if not any(line.startswith(origin + " commit: ") for line in log.splitlines()):
+        if not any(line.startswith(rev + " commit: ") for rev in origins for line in log.splitlines()):
             return
         from actions_tracker import alerts
 
