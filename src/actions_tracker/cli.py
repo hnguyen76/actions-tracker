@@ -646,7 +646,7 @@ def refresh_kickoff_site(db_path: Path, site_dir: Path, leagues: list[str]) -> i
     finally:
         conn.close()
     if refreshed:
-        print(f"[Bet split] Đã cập nhật hoặc xác nhận {refreshed} bảng tỷ lệ trong 10 phút trước giờ đấu.")
+        print(f"[Bet split] Đã cập nhật hoặc xác nhận {refreshed} bảng tỷ lệ trước giờ đấu.")
         published_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         return rebuild_site(db_path, site_dir, published_at)
     return 0

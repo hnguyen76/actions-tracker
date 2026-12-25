@@ -57,3 +57,25 @@ def test_kickoff_scan_uses_entire_schedule_and_discards_in_play_observations(tmp
                                   yahoo_collect=unexpected, boards_collect=unexpected) == 0
     assert not outside_window
     conn.close()
+
+
+def test_requested_nfl_scan_is_local_once_and_pregame_only(tmp_path, monkeypatch):
+    from actions_tracker import kickoff_splits as ks
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setenv("PREFIX", "/data/data/com.termux/files/usr")
+    rev = "0348c1c90d03fc1e7aa9966e96ac4bc35f8e9b07"
+    monkeypatch.setattr(ks.subprocess, "check_output", lambda *a, **k: rev + " pull: Fast-forward")
+    now = "2026-12-25T18:10:00Z"
+    assert not ks._requested_nfl_games(ks.datetime.fromisoformat(now))
+    monkeypatch.setattr(ks.subprocess, "check_output", lambda *a, **k: rev + " commit: data")
+    assert not ks._requested_nfl_games(ks.datetime.fromisoformat("2026-12-25T19:00:00Z"))
+    monkeypatch.setattr(ks, "upcoming_public_games", lambda *a: [
+        dict(id=291055, start_time="2026-12-25T21:30:00Z"), dict(id=291056, start_time=now),
+        dict(id=1234, start_time="2026-12-25T23:30:00Z")])
+    seen = []
+    for _ in range(2):
+        ks.refresh_kickoff_splits(None, tmp_path, ["nfl"], now, draftkings_fetch=lambda *a, **k: [],
+                                  yahoo_collect=lambda *a, **k: 0,
+                                  boards_collect=lambda *a, **k: seen.extend(k["candidates"]["nfl"]) or 0)
+    assert [g["id"] for g in seen] == [291055]
