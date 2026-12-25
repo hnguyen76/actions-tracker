@@ -92,6 +92,18 @@ Chạy riêng phần tin và picks chuyên gia, rồi dựng lại dashboard; kh
 
 Tạo lại shortcut: `powershell -ExecutionPolicy Bypass -File scripts/install_shortcut.ps1`
 
+### Tổng kết pick qua Telegram trên S21
+
+Từ 23:55 giờ miền Đông Mỹ (ET), lượt đồng bộ hoặc quét tiếp theo gửi tổng kết theo ngày bắt đầu trận.
+Bot dùng cùng cuộc trò chuyện Telegram đã cấu hình cho cảnh báo trước trận. Nếu chưa gửi được, máy thử
+lại trong các lượt sau đến trưa hôm sau. Khi bản đầu có pick đang chờ, máy kiểm tra để gửi thêm một bản
+chốt sau khi có đủ kết quả, đến trước kỳ tổng kết kế tiếp.
+
+Mỗi thị trường tính một lần cho mỗi trận và mỗi giai đoạn. Báo cáo tách pick đã khóa của **Cách của bạn**
+và pick 2H đang áp dụng. Pick chỉ theo dõi, chưa xác minh hoặc chỉnh sau giờ bắt đầu không tính vào tổng.
+Tỷ lệ thắng bằng số thắng chia cho tổng thắng và thua. Hòa kèo và chờ kết quả được ghi riêng.
+Bot đọc dữ liệu site trên máy và lưu trạng thái gửi trong `.git/actions-pick-recap.json`.
+
 ### Lịch đấu và tỷ lệ công chúng trên S21
 
 **Kèo hôm nay** liệt kê NBA, NCAAF (FBS, FCS và các trận Division II/III có lịch trên ESPN) và NFL theo ngày ở miền Đông Hoa Kỳ, kể cả khi chưa có expert pick. Mở một trận để xem biểu đồ bet split cho spread, total và moneyline, số pick và unit mỗi phía, cùng cầu thủ top 10 ESPN theo từng chỉ số. Chỉ những trận đáp ứng quy tắc phát kèo mới có mức cược.

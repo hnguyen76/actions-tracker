@@ -239,6 +239,14 @@ def test_termux_maintenance_after_upload_and_live_lock_is_not_stolen(tmp_path):
     assert calls.read_text().splitlines() == ["-m actions_tracker build", "scripts/publish_site.py",
                                              "scripts/compact_phone_git.py --auto"]
 
+    # An unchanged site still gets a chance to deliver the recap under the same lock.
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site/snapshot-data.json").write_text("{}")
+    calls.write_text("")
+    subprocess.run(cmd, env=env, check=True)
+    assert calls.read_text().splitlines() == ["-m actions_tracker.daily_picks",
+                                             "scripts/compact_phone_git.py --auto"]
+
 
 def test_failed_sync_keeps_local_database_and_unpushed_commit(tmp_path):
     def git(*args):

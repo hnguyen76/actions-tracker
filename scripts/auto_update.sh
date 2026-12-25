@@ -180,6 +180,16 @@ sync_main() {
   fi
 }
 
+# Use sync and regular scans in case one of the overlapping cron jobs missed the lock.
+phone_pick_recap() {
+  case "${PREFIX:-}" in
+    *com.termux*)
+      if [ -f site/snapshot-data.json ]; then
+        "$PY" -m actions_tracker.daily_picks || echo "Chưa chạy được báo cáo pick."
+      fi ;;
+  esac
+}
+
 phone_maintenance() {
   "$PY" scripts/compact_phone_git.py --auto || echo "Không nén được Git. Kiểm tra dung lượng và nhật ký."
 }
@@ -273,6 +283,7 @@ if [ "$MODE" = sync ]; then
   else
     echo "Site da o ban moi nhat."
   fi
+  phone_pick_recap
   # Keep crond alive. The EXIT trap hands this lock back even if an overnight batch fails.
   case "${PREFIX:-}" in *com.termux*) phone_maintenance ;; esac
   echo "=== xong $MODE ==="
@@ -309,4 +320,5 @@ if [ "$COMMITTED" = 1 ] || [ "$MODE" = update ] || published_head_changed; then
   fi
   publish_site "$rebuild"
 fi
+case "$MODE" in live|update|news) phone_pick_recap ;; esac
 echo "=== xong $MODE ==="
