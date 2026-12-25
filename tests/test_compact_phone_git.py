@@ -433,13 +433,15 @@ def test_morning_after_partial_night_reports_only_successful_batches(checkout, m
     assert "1,25 GB" in message and "bị lỗi" in message and "8,00 GB" in message
 
 
-def test_requested_storage_preview_only_on_originating_phone(checkout, monkeypatch):
+@pytest.mark.parametrize("revision", [
+    "d418626519a988af5ceddf518dc072d7f3e9d270", "6d264d7e7fbd0594d313d9c8cffb4379510a6a5c",
+])
+def test_requested_storage_preview_only_on_originating_phone(checkout, monkeypatch, revision):
     now = datetime(2026, 12, 25, 12, 27, tzinfo=timezone(timedelta(hours=-5)))
     phone.record_cleanup(440_000_000, now=now - timedelta(minutes=4))
     before = phone.read_reports()
     monkeypatch.setenv("PREFIX", "/data/data/com.termux/files/usr")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "fixture")
-    revision = "d418626519a988af5ceddf518dc072d7f3e9d270"
     sent = []
 
     def post(url, **kw):
