@@ -2271,6 +2271,7 @@ const DATA = /*__DATA__*/null;
     { id: "covers", label: "Covers", markets: nflMarkets },
     { id: "circa", label: "Circa Sports (VSiN)", markets: nflMarkets },
     { id: "scoresandodds", label: "ScoresAndOdds", markets: nflMarkets },
+    { id: "thespread", label: "TheSpread", markets: ["spread"] },
     { id: "sbd", label: "Sports Betting Dime", markets: nflMarkets },
     { id: "wagertalk", label: "WagerTalk", markets: ["total"] },
     { id: "fox", label: "FOX Sports", markets: nflMarkets },
@@ -2278,7 +2279,7 @@ const DATA = /*__DATA__*/null;
     { id: "yahoo_pickem", label: "Yahoo Fantasy Pick’em", markets: ["ml", "spread"] },
   ];
   const sharedCrowdSources = nflCrowdSources.filter(({ id }) =>
-    ["draftkings", "yahoo", "covers", "circa", "scoresandodds", "fox"].includes(id));
+    ["draftkings", "yahoo", "covers", "circa", "scoresandodds", "fox", "thespread"].includes(id));
   // Kalshi and Polymarket: the winner market's price (win chance) and the dollars traded on it.
   const predictionSources = [
     { id: "kalshi", label: "Kalshi", markets: ["ml"] },

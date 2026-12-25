@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from actions_tracker import (
     splits_covers, splits_espn_pickem, splits_fox, splits_sbd, splits_scoresandodds, splits_vsin,
-    splits_wagertalk, splits_yahoo_pickem,
+    splits_thespread, splits_wagertalk, splits_yahoo_pickem,
 )
 from actions_tracker.config import TZ
 from actions_tracker.split_http import BoardReader, error_label
@@ -20,6 +20,7 @@ BOARDS = {
     "circa": ("VSiN", "sportsbook", "board", splits_vsin.fetch_splits),
     "covers": ("Covers", "community", "board", splits_covers.fetch_splits),
     "scoresandodds": ("ScoresAndOdds", "aggregate", "board", splits_scoresandodds.fetch_splits),
+    "thespread": ("TheSpread", "aggregate", "board", splits_thespread.fetch_splits),
     "wagertalk": ("WagerTalk", "unattributed", "board", splits_wagertalk.fetch_splits),
     "sbd": ("Sports Betting Dime", "aggregate", "article", splits_sbd.fetch_splits),
     "fox": ("FOX Sports", "unattributed", "board", splits_fox.fetch_splits),
@@ -29,7 +30,7 @@ BOARDS = {
 
 
 _LEAGUES = ("nfl", "nba", "ncaaf")
-_CORE_BOARDS = {"circa", "covers", "scoresandodds", "fox"}
+_CORE_BOARDS = {"circa", "covers", "scoresandodds", "fox", "thespread"}
 _SUPPORTED_BOARDS = {"nfl": set(BOARDS), "nba": _CORE_BOARDS | {"wagertalk"}, "ncaaf": _CORE_BOARDS}
 
 
@@ -82,7 +83,8 @@ def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagu
         return 0
     clock = clock or (lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
 
-    readers = {fn: BoardReader(data_dir) for fn in (splits_vsin.fetch_splits, splits_covers.fetch_splits)}
+    readers = {fn: BoardReader(data_dir) for fn in (
+        splits_vsin.fetch_splits, splits_covers.fetch_splits, splits_thespread.fetch_splits)}
 
     def scan(league, slug):
         label, sample, source_type, fetch = boards[slug]

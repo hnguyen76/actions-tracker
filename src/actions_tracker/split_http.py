@@ -1,4 +1,4 @@
-"""HTTP for the public Circa and Covers pages. No credentials or raw responses in logs."""
+"""HTTP for public betting boards. No credentials or raw responses in logs."""
 import json
 import logging
 import re
@@ -17,6 +17,7 @@ class BoardError(requests.HTTPError):
     def __init__(self, code, reason="", *, maintenance=False):
         super().__init__(f"HTTP {code} {reason}".strip())
         self.maintenance = maintenance
+        self.code = code
 
 
 def error_label(exc):
@@ -36,7 +37,16 @@ def _delay(value):
             return 0
 
 
-def _text(response, path):
+def _body(response, path):
+    if path.startswith("/BuildGraphs/SmallGraph.aspx/") and path.endswith("-spct-u.gif"):
+        if "text/html" in response.headers.get("Content-Type", "").lower():
+            raise BoardError(200, "expected a chart")
+        image = bytearray()
+        for chunk in response.iter_content(4096):
+            image.extend(chunk)
+            if len(image) > 16384:
+                raise ValueError("oversized chart")
+        return bytes(image)
     # Covers exposes the schedule in the document head and the consensus before player props.
     # Drop the rest of the (multi-MB) public HTML on the phone.
     if path.startswith("/picks/"):
@@ -94,10 +104,13 @@ class BoardReader:
                         maintenance = ("site contests paused" in notice or
                                        "contests on the site are paused for maintenance" in notice)
                     if code == 200 and not maintenance:
-                        return _text(response, original.path)
+                        return _body(response, original.path)
                     if code in (301, 302, 307, 308) and not attempt and response.headers.get("Location"):
                         dest = urlsplit(urljoin(url, response.headers["Location"]))
-                        if (dest.scheme == "https" and dest.netloc == original.netloc and
+                        chart_redirect = (original.netloc == "legacy.sportsinsights.com"
+                                          and original.path.startswith("/BuildGraphs/SmallGraph.aspx/")
+                                          and dest.netloc == "sportsinsights.actionnetwork.com")
+                        if (dest.scheme == "https" and (dest.netloc == original.netloc or chart_redirect) and
                                 dest.path.rstrip("/") == original.path.rstrip("/") and dest.query == original.query):
                             url = dest.geturl()
                             continue
