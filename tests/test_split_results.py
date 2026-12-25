@@ -105,3 +105,58 @@ def test_past_plays_get_the_majority_side_pregame_split():
     assert got["split_money"].tolist()[0] == 25.0
     assert got["split_sources"].tolist()[0] == 2
     assert pd.isna(got["split_sources"].tolist()[1])
+
+
+def test_fox_total_is_still_graded_but_excluded_from_averages_and_signals(tmp_path):
+    from actions_tracker.analysis.signals import crowd_heavy, money_gap
+    from actions_tracker.analysis.split_results import pregame_splits
+
+    conn = _conn(tmp_path)
+    rows = [_row("total", "over", 70, 82), _row("total", "under", 30, 18)]
+    for market, sides in (("total", ("over", "under")), ("spread", ("away", "home")), ("ml", ("away", "home"))):
+        for side, v in zip(sides, (10, 90)):
+            rows.append(_row(market, side, v, v, kind="public_split", split_source="fox"))
+    averages = pregame_splits(rows, conn)
+    assert averages[1, "total"]["over"] == (70, 82)
+    assert averages[1, "total"]["sources"] == 1
+    assert averages[1, "spread"]["away"] == averages[1, "ml"]["away"] == (10, 10)
+    assert _by(split_results(rows, conn), split_source="fox", market="total", method="tickets")[0]["pick"] == "Under"
+    fox = {"sides": rows[2:4]}
+    assert not crowd_heavy("total", {"fox": fox})
+    assert crowd_heavy("spread", {"fox": fox})["side"] == "home"
+    combined = {"fox": fox, "yahoo": {"sides": rows[:2]}}
+    assert money_gap("total", combined)["sources"] == 1
+    assert crowd_heavy("total", combined)["side"] == "over"
+
+
+def test_fox_fade_forward_only_latest_confirmed_pair_pending_then_final(tmp_path):
+    from actions_tracker.analysis.split_results import fox_fade_watch
+
+    conn = _conn(tmp_path, status="scheduled")
+    after = "2026-12-26T02:00:00Z"
+    kickoff = "2026-12-26T01:00:00Z"
+    conn.execute("UPDATE games SET start_time=?", (kickoff,))
+
+    def pair(tickets, at, **kw):
+        return [_row("spread", side, pct, 50, at, kind="public_split", split_source="fox",
+                     line=line, **kw) | {"start_time": kickoff}
+                for side, pct, line in (("home", 100 - tickets, 7), ("away", tickets, -7))]
+
+    rows = pair(77, "2026-12-25T18:29:59Z")
+    assert not fox_fade_watch(rows, conn, after)
+    rows += pair(60, "2026-12-25T18:29:59Z", last_captured_at="2026-12-25T18:31:00Z")
+    rows += pair(25, kickoff)
+    watch, = fox_fade_watch(rows, conn, "2026-12-25T23:00:00Z")
+    assert (watch["pick"], watch["line"], watch["public_pct"], watch["day_group"]) == ("PIT", 7, 60, "T2-6")
+    assert watch["result"] == "pending" and watch["units"] is None
+    conn.execute("UPDATE games SET status='complete'")
+    graded, = fox_fade_watch(rows, conn, after)
+    assert graded["result"] == "push" and graded["units"] == 0
+    assert graded["entry_id"] == watch["entry_id"]
+    rows += pair(59, "2026-12-26T00:30:00Z")
+    assert not fox_fade_watch(rows, conn, after)
+    rows += pair(40, "2026-12-26T00:50:00Z")
+    conn.execute("UPDATE games SET away_score=28")
+    last, = fox_fade_watch(rows, conn, after)
+    assert (last["pick"], last["result"], last["units"]) == ("HOU", "win", 0.9091)
+    assert not fox_fade_watch(pair(75, "2026-12-25T18:45:00Z")[:1], conn, after)

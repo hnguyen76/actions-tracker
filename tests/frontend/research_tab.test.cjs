@@ -62,3 +62,25 @@ test('split results table shows tickets, money, the sharp gap and the 🔥 crowd
     ['Tất cả nguồn 1-0 · 100.0% +0.91u · n=1 – – –', 'Circa Sports 1-0 · 100.0% +0.91u · n=1 – – –']);
   assert.equal(tableText(rows, { market: 'ml' }).text, 'Chưa có trận nào đã chấm');
 });
+
+test('FOX watch and disputed totals stay out of pooled results while raw FOX grading remains', () => {
+  const r={split_source:'fox',source_label:'FOX Sports',method:'tickets',result:'loss',units:-1,market:'total'};
+  const rows=[r,{...r,market:'spread',method:'fox_fade60',result:'win',units:0.9091}];
+  assert.match(tableText(rows).lines[1],/^Tất cả nguồn – – – –$/);
+  assert.match(tableText(rows).lines[2],/FOX Sports ⚠️ .*0-1/);
+  assert.equal(tableText(rows,{market:'spread'}).lines.length,0);
+});
+
+test('FOX forward record filters by league and excludes pending rows from ROI', () => {
+  const node = (tag, attrs = {}, ...children) => [attrs.text, ...children].filter(Boolean).join(' ');
+  const ctx = { el: node, tr: s=>s, num: String, pct: v=>v==null?'–':(v*100).toFixed(1)+'%',
+    splitSide: (p,l,n)=>p+' '+n, splitTime:String, splitPct:v=>v+'%', resultPill:String, waitPill:()=> 'pending' };
+  const watch = vm.runInNewContext(`${record}\n${body.slice(0,body.indexOf('  function splitResultsTable'))}\nfoxWatch`,ctx);
+  const row = {method:'fox_fade60',league:'nfl',market:'spread',match:'A@B',public_team:'A',public_pct:60,
+    pick:'B',line:4,result:'win',units:0.9091};
+  const rows = [row,{...row,result:'pending'},{...row,result:'push',units:0},{...row,league:'nba',result:'loss'}];
+  const text = watch(rows,{league:'nfl'});
+  assert.match(text,/W–L–P 1–0–1 · 100.0% .*ROI 45.5% · Chờ 1/);
+  assert.match(text,/A 60% Vé → B 4/);
+  assert.doesNotMatch(text,/NBA/);
+});

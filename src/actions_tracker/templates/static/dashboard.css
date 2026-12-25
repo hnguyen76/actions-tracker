@@ -1025,6 +1025,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 }
 .crowd-source-details { grid-column: 1; grid-row: 1 / span 2; min-width: 0; align-self: start; }
 .crowd-source-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 7px; cursor: pointer; }
+.crowd-flag { flex-basis: 100%; font-size: .78rem; color: var(--ink); overflow-wrap: anywhere; }
 .crowd-source-header::-webkit-details-marker { display: none; }
 .crowd-source-header .crowd-source-name::before { content: "▸"; margin-inline-end: 4px; color: var(--ink-2); }
 .crowd-source-details[open] .crowd-source-name::before { content: "▾"; }

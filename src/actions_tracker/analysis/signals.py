@@ -15,6 +15,7 @@ import math
 import pandas as pd
 
 from actions_tracker.analysis.consensus import bucket_of
+from actions_tracker.analysis.split_results import excluded_from_average
 from actions_tracker.analysis.my_method import (CURRENT_METHOD_FROM, CURRENT_MIN_VOTES, MIN_PICKS,
                                                 WEEKEND_FOLLOW_FROM)
 from actions_tracker.config import FORM_UNITS, TZ
@@ -537,7 +538,8 @@ def _public_board_text(quote):
     for side in quote["sides"]:
         parts = [f"{side[key]:g}% {label}" for key, label in metrics if side.get(key) is not None]
         sides.append(" · ".join([side["label"], *parts]))
-    return quote["source_label"] + " · " + " | ".join(sides)
+    warning = "⚠️ " if excluded_from_average(quote.get("split_source"), quote.get("market")) else ""
+    return warning + quote["source_label"] + " · " + " | ".join(sides)
 
 
 def signals(decisions: pd.DataFrame, games: pd.DataFrame, current: pd.DataFrame, opening: pd.DataFrame,
@@ -773,7 +775,8 @@ def _money_split(market: str, quotes: dict | None) -> tuple[tuple, list, int] | 
     pair = ("over", "under") if market == "total" else ("away", "home")
     readings = []
     for source, quote in (quotes or {}).items():
-        if not quote or source == "fliff" or quote.get("sample_type") == "community":
+        if (not quote or excluded_from_average(source, market) or source == "fliff"
+                or quote.get("sample_type") == "community"):
             continue
         sides = quote.get("sides") or []
         try:

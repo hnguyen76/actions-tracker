@@ -14,6 +14,10 @@
   // Source phrase -> [English, Simplified Chinese, Spanish, Hindi, Korean]. Vietnamese is the source itself.
   // Keeping phrases as keys lets the large existing dashboard move to i18n incrementally.
   const rows = {
+    "Trung bình trừ FOX": ["Average excluding FOX", "不含 FOX 的平均值", "Media sin FOX", "FOX के बिना औसत", "FOX 제외 평균"],
+    "Tổng hợp trừ FOX Total": ["FOX totals excluded from aggregate", "汇总不含 FOX 总分", "Resumen sin totales de FOX", "कुल में FOX Total शामिल नहीं", "합계에서 FOX 총점 제외"],
+    "Đang kiểm tra Over/Under · Không tính vào trung bình": ["Reviewing Over/Under · Excluded from average", "大小分核查中 · 不计入平均值", "Más/menos en revisión · Fuera de la media", "ओवर/अंडर की जाँच जारी · औसत से बाहर", "오버/언더 검토 중 · 평균에서 제외"],
+    "Line FOX cuối trước trận · Mô phỏng 1u ở −110": ["Last pregame FOX spread · Simulated 1u at −110", "赛前最后 FOX 让分 · 按 −110 模拟 1u", "Última línea FOX previa · Simulación de 1u a −110", "मैच से पहले की अंतिम FOX लाइन · −110 पर 1u का अनुकरण", "경기 전 마지막 FOX 핸디캡 · −110 기준 1u 모의 계산"],
     "Mới nhất": ["Latest", "最新", "Más reciente", "नवीनतम", "최신"],
     "Lịch sử split theo giờ": ["Hourly split history", "每小时投注占比历史", "Historial de porcentajes por hora", "हर घंटे का स्प्लिट इतिहास", "시간별 비율 이력"],
     "Forecast sát giờ đấu": ["Pregame closing forecast", "开赛前收盘预测", "Pronóstico de cierre previo al partido", "मैच शुरू होने से पहले का पूर्वानुमान", "경기 직전 마감 예측"],
