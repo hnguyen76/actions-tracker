@@ -7,11 +7,11 @@ from zoneinfo import ZoneInfo
 
 from actions_tracker import (
     splits_covers, splits_espn_pickem, splits_fox, splits_sbd, splits_scoresandodds, splits_vsin,
-    splits_wagertalk, splits_yahoo_pickem,
+    splits_thespread, splits_wagertalk, splits_yahoo_pickem,
 )
 from actions_tracker.config import TZ
 from actions_tracker.split_http import BoardReader, error_label
-from actions_tracker.daily_schedule import today_games
+from actions_tracker.daily_schedule import schedule_games
 from actions_tracker.public_split_store import store_public_splits
 
 _LOG = logging.getLogger(__name__)
@@ -20,6 +20,7 @@ BOARDS = {
     "circa": ("VSiN", "sportsbook", "board", splits_vsin.fetch_splits),
     "covers": ("Covers", "community", "board", splits_covers.fetch_splits),
     "scoresandodds": ("ScoresAndOdds", "aggregate", "board", splits_scoresandodds.fetch_splits),
+    "thespread": ("TheSpread", "aggregate", "board", splits_thespread.fetch_splits),
     "wagertalk": ("WagerTalk", "unattributed", "board", splits_wagertalk.fetch_splits),
     "sbd": ("Sports Betting Dime", "aggregate", "article", splits_sbd.fetch_splits),
     "fox": ("FOX Sports", "unattributed", "board", splits_fox.fetch_splits),
@@ -29,7 +30,7 @@ BOARDS = {
 
 
 _LEAGUES = ("nfl", "nba", "ncaaf")
-_CORE_BOARDS = {"circa", "covers", "scoresandodds", "fox"}
+_CORE_BOARDS = {"circa", "covers", "scoresandodds", "fox", "thespread"}
 _SUPPORTED_BOARDS = {"nfl": set(BOARDS), "nba": _CORE_BOARDS | {"wagertalk"}, "ncaaf": _CORE_BOARDS}
 
 
@@ -53,15 +54,16 @@ def upcoming_public_games(conn, current, league="nfl"):
         # The device caches both ET dates. Use the canonical slate even when an old Action kickoff was moved.
         games = {gid: g for gid, g in existing.items()
                  if datetime.fromisoformat(g["start_time"]).astimezone(eastern.tzinfo).date() > tomorrow.date()}
-        for when in (eastern, tomorrow):
-            for item in today_games(conn, when, league):
-                gid = item["id"]
-                if item["status"] != "scheduled" or datetime.fromisoformat(item["start_time"]) <= current:
-                    continue
-                if gid not in existing and gid != item.get("schedule_id"):
-                    # An explicitly live/finished Action game is ineligible even if ESPN still says scheduled.
-                    continue
-                games[gid] = {**existing.get(gid, {}), **item}
+        # Passing tomorrow's date as "now" would mark its earlier kickoffs as stale.
+        for item in schedule_games(conn, current):
+            if (item["league"] != league or item["status"] != "scheduled"
+                    or datetime.fromisoformat(item["start_time"]) <= current):
+                continue
+            gid = item["id"]
+            if gid not in existing and gid != item.get("schedule_id"):
+                # An explicitly live/finished Action game is ineligible even if ESPN still says scheduled.
+                continue
+            games[gid] = {**existing.get(gid, {}), **item}
     return sorted(games.values(), key=lambda game: (game["start_time"], game["id"]))
 
 
@@ -82,7 +84,8 @@ def collect_public_boards(conn, data_dir, now, *, boards=None, clock=None, leagu
         return 0
     clock = clock or (lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
 
-    readers = {fn: BoardReader(data_dir) for fn in (splits_vsin.fetch_splits, splits_covers.fetch_splits)}
+    readers = {fn: BoardReader(data_dir) for fn in (
+        splits_vsin.fetch_splits, splits_covers.fetch_splits, splits_thespread.fetch_splits)}
 
     def scan(league, slug):
         label, sample, source_type, fetch = boards[slug]
