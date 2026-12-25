@@ -84,3 +84,25 @@ def test_college_card_can_mix_two_team_logo_formats():
     assert fetch_splits([game], NOW, lambda _: page.replace("assets.actionnetwork.com", "example.org"),
                         league="ncaaf") == []
     assert fetch_splits([dict(game, home_abbr="UTAH")], NOW, lambda _: page, league="ncaaf") == []
+
+
+def test_nfl_versioned_nickname_assets_on_either_side_including_total():
+    for away, home, asset, alt, side in (
+        ("GB", "CHI", "598430_bears1.png", "Bears", "home"),
+        ("LA", "SEA", "619259_rams4.webp", "Rams", "away"),
+    ):
+        game = dict(GAME, away_abbr=away, home_abbr=home,
+                    away_name="Green Bay Packers" if away == "GB" else "Los Angeles Rams",
+                    home_name="Chicago Bears" if home == "CHI" else "Seattle Seahawks")
+        html = (_card(labels=(away + " (+3.5)", home + " (-3.5)")) + _card("moneyline", (away, home))
+                + _card("total", ("Over (o47.5)", "Under (u47.5)")))
+        logo = f'https://assets.actionnetwork.com/{asset}" alt="{alt}'
+        html = html.replace("/teamlogos/nfl/100/dal.png", logo if side == "away" else "/teamlogos/nfl/100/gb.png")
+        html = html.replace("/teamlogos/nfl/100/sea.png", logo if side == "home" else "/teamlogos/nfl/100/sea.png")
+        rows = _scan(html, [game])
+        assert [r["side"] for r in rows] == ["away", "home", "away", "home", "over", "under"]
+        assert _scan(html.replace("assets.actionnetwork.com", "example.org"), [game]) == []
+        assert _scan(html.replace(f'alt="{alt}"', 'alt="Jets"'), [game]) == []
+        assert _scan(html, [dict(game, **{side + "_name": "New York Jets"})]) == []
+        assert _scan(html, [game, dict(game, **{side + "_abbr": "OTHER"})]) == []
+        assert _scan(html, [game], now=game["start_time"]) == []
