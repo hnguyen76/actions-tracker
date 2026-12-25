@@ -323,5 +323,413 @@
         "pick_count": null
       }
     ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nfl",
+    "game_id": 291055,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:01.747Z",
+    "last_captured_at": "2026-12-25T20:34:01.747Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "BUF",
+    "home_abbr": "DEN",
+    "start_time": "2026-12-25T21:30:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nfl-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": -3.0,
+        "odds": null,
+        "tickets_pct": 51,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": 3.0,
+        "odds": null,
+        "tickets_pct": 49,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nfl",
+    "game_id": 291056,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:01.747Z",
+    "last_captured_at": "2026-12-25T20:34:01.747Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "LA",
+    "home_abbr": "SEA",
+    "start_time": "2026-12-26T01:15:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nfl-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 3.5,
+        "odds": null,
+        "tickets_pct": 49,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -3.5,
+        "odds": null,
+        "tickets_pct": 51,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nfl",
+    "game_id": 291060,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:01.747Z",
+    "last_captured_at": "2026-12-25T20:34:01.747Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "CIN",
+    "home_abbr": "IND",
+    "start_time": "2026-12-26T21:30:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nfl-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": -8.0,
+        "odds": null,
+        "tickets_pct": 85,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": 8.0,
+        "odds": null,
+        "tickets_pct": 15,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nfl",
+    "game_id": 291061,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:01.747Z",
+    "last_captured_at": "2026-12-25T20:34:01.747Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "WAS",
+    "home_abbr": "MIN",
+    "start_time": "2026-12-27T01:00:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nfl-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 7.0,
+        "odds": null,
+        "tickets_pct": 29,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -7.0,
+        "odds": null,
+        "tickets_pct": 71,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nba",
+    "game_id": 295147,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:00.887Z",
+    "last_captured_at": "2026-12-25T20:34:00.887Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "PHI",
+    "home_abbr": "LAL",
+    "start_time": "2026-12-25T22:00:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nba-basketball-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 1.5,
+        "odds": null,
+        "tickets_pct": 60,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -1.5,
+        "odds": null,
+        "tickets_pct": 40,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nba",
+    "game_id": 295148,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:00.887Z",
+    "last_captured_at": "2026-12-25T20:34:00.887Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "OKC",
+    "home_abbr": "MIN",
+    "start_time": "2026-12-26T01:00:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nba-basketball-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 4.5,
+        "odds": null,
+        "tickets_pct": 38,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -4.5,
+        "odds": null,
+        "tickets_pct": 62,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "nba",
+    "game_id": 295149,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:00.887Z",
+    "last_captured_at": "2026-12-25T20:34:00.887Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "DEN",
+    "home_abbr": "GSW",
+    "start_time": "2026-12-26T03:30:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/nba-basketball-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": -4.5,
+        "odds": null,
+        "tickets_pct": 62,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": 4.5,
+        "odds": null,
+        "tickets_pct": 38,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "ncaaf",
+    "game_id": 310335,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:02.581Z",
+    "last_captured_at": "2026-12-25T20:34:02.581Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "UVA",
+    "home_abbr": "NW",
+    "start_time": "2026-12-26T17:00:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/ncaa-college-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 2.5,
+        "odds": null,
+        "tickets_pct": 38,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -2.5,
+        "odds": null,
+        "tickets_pct": 62,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "ncaaf",
+    "game_id": 310351,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:02.581Z",
+    "last_captured_at": "2026-12-25T20:34:02.581Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "JMU",
+    "home_abbr": "PITT",
+    "start_time": "2026-12-26T19:00:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/ncaa-college-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": -6.0,
+        "odds": null,
+        "tickets_pct": 46,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": 6.0,
+        "odds": null,
+        "tickets_pct": 54,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "ncaaf",
+    "game_id": 310336,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:02.581Z",
+    "last_captured_at": "2026-12-25T20:34:02.581Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "ILL",
+    "home_abbr": "UNC",
+    "start_time": "2026-12-26T20:30:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/ncaa-college-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 7.0,
+        "odds": null,
+        "tickets_pct": 48,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -7.0,
+        "odds": null,
+        "tickets_pct": 52,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "ncaaf",
+    "game_id": 310352,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:02.581Z",
+    "last_captured_at": "2026-12-25T20:34:02.581Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "MRSH",
+    "home_abbr": "CMU",
+    "start_time": "2026-12-26T22:30:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/ncaa-college-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": -3.5,
+        "odds": null,
+        "tickets_pct": 43,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": 3.5,
+        "odds": null,
+        "tickets_pct": 57,
+        "money_pct": null
+      }
+    ]
+  },
+  {
+    "split_source": "thespread",
+    "league": "ncaaf",
+    "game_id": 310353,
+    "market": "spread",
+    "captured_at": "2026-12-25T20:34:02.581Z",
+    "last_captured_at": "2026-12-25T20:34:02.581Z",
+    "published_at": null,
+    "last_published_at": null,
+    "away_abbr": "MINN",
+    "home_abbr": "UCF",
+    "start_time": "2026-12-27T00:30:00.000Z",
+    "source_label": "TheSpread",
+    "provider": "Sports Insights",
+    "source_url": "https://www.thespread.com/ncaa-college-football-public-betting-chart/",
+    "sample_type": "aggregate",
+    "source_type": "board",
+    "quotes": [
+      {
+        "side": "away",
+        "line": 3.5,
+        "odds": null,
+        "tickets_pct": 52,
+        "money_pct": null
+      },
+      {
+        "side": "home",
+        "line": -3.5,
+        "odds": null,
+        "tickets_pct": 48,
+        "money_pct": null
+      }
+    ]
   }
 ]
