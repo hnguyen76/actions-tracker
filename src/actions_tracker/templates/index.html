@@ -922,6 +922,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
           <select id="split-results-market" aria-label="Kèo"><option value="">Mọi kèo</option><option value="spread">Spread</option><option value="total">Total</option><option value="ml">Moneyline</option></select>
           <select id="split-results-days" aria-label="Ngày"><option value="">Mọi ngày</option><option value="T2-6">Mon–Fri</option><option value="T7-CN">Sat–Sun</option></select>
         </div>
+        <div id="research-fox-watch"></div>
         <div class="table-scroll" id="research-split-results-table"></div>
       </div>
       <div class="card" id="research-draftkings" hidden>
@@ -2067,7 +2068,9 @@ const DATA = /*__DATA__*/null;
           money: splitPct(row.money_pct, missing) + (row.money_derived ? "*" : ""),
         });
       });
-      return [source, args.provider === source ? "" : args.provider, community ? tr("% lượt chọn của thành viên") : "",
+      const warning = args.split_source === "fox" && args.market === "total"
+        ? "⚠️ " + tr("Đang kiểm tra Over/Under · Không tính vào trung bình") : "";
+      return [source, warning, args.provider === source ? "" : args.provider, community ? tr("% lượt chọn của thành viên") : "",
         ...parts, splitObservedAt(splitSource, args)].filter(Boolean).join(" · ");
     }
     if (kind === "expert_pick_units") {
@@ -5754,6 +5757,9 @@ const DATA = /*__DATA__*/null;
     const columns = ["Lựa chọn", ...(showOdds ? ["Odds"] : []),
       ...(community ? ["% lượt chọn của thành viên"] : fliff ? ["% lượt chọn", "% Fliff Coins"] : ["% số vé", "% số tiền"]),
       ...(showCount ? ["Số lượt chọn"] : [])];
+    if (first.split_source === "fox" && first.market === "total") {
+      times.unshift("⚠️ " + tr("Đang kiểm tra Over/Under · Không tính vào trung bình"));
+    }
     const caption = el("caption", { text: times.join(" · ") });
     if (first.kind === "public_split" && /^https:\/\//i.test(first.source_url || "")) {
       caption.append(" · ", el("a", { href: first.source_url, target: "_blank", rel: "noopener noreferrer", text: tr("Nguồn") }));
@@ -5813,14 +5819,40 @@ const DATA = /*__DATA__*/null;
   }
 
   const SPLIT_METHODS = [["tickets", "Theo vé"], ["money", "Theo tiền"], ["sharp", "Tiền > vé 10+"], ["crowd", "🔥 Vé & tiền ≥ 70%"]];
-  function splitResultsTable(rows, filter = {}) {
-    const part = rows.filter((r) => (!filter.league || r.league === filter.league)
+  function filteredSplits(rows, filter) {
+    return rows.filter((r) => (!filter.league || r.league === filter.league)
       && (!filter.market || r.market === filter.market) && (!filter.days || r.day_group === filter.days));
+  }
+
+  function foxWatch(rows, filter) {
+    const part = filteredSplits(rows, filter).filter(r => r.method === "fox_fade60");
+    const s = researchRecord(part), graded = s.n + s.pushes;
+    const roi = graded ? pct(s.units / graded) : "–";
+    const record = `W–L–P ${s.wins}–${s.losses}–${s.pushes} · ${pct(s.pct)} · ${num(s.units, 2)}u · ROI ${roi}`
+      + (part.length > graded ? " · " + tr("Chờ") + " " + (part.length - graded) : "");
+    const entries = part.sort((a,b) => Date.parse(b.start_time) - Date.parse(a.start_time)).map(r =>
+      el("article", { class: "research-entry" },
+        el("div", { class: "research-entry-main" },
+          el("b", { text: r.league.toUpperCase() + " · " + r.match + " · " + r.et_date }),
+          r.result === "pending" ? waitPill() : resultPill(r.result)),
+        el("p", { text: r.public_team + " " + splitPct(r.public_pct) + " " + tr("Vé") +
+          " → " + splitSide(r.pick, "spread", r.line) + " · " + splitTime(r.captured_at) })));
+    return el("details", { class: "research-day" },
+      el("summary", {}, el("b", { text: "FOX Spread Fade 60" }), el("span", { text: record })),
+      el("p", { class: "note", text: tr("Theo dõi nghiên cứu") + " · 25/12/2026 13:30 ET · " +
+        tr("Vé") + " ≥60% · " + tr("Line FOX cuối trước trận · Mô phỏng 1u ở −110") }),
+      ...entries, !entries.length ? el("p", { class: "note", text: tr("Chưa có trận nào đã chấm") }) : null);
+  }
+
+  function splitResultsTable(rows, filter = {}) {
+    const part = filteredSplits(rows, filter).filter(r => r.method !== "fox_fade60");
     const sources = new Map();
     for (const row of part) {
       if (!sources.has(row.split_source)) sources.set(row.split_source, { label: row.source_label || row.split_source, rows: [] });
       sources.get(row.split_source).rows.push(row);
     }
+    const included = part.filter(r => !(r.split_source === "fox" && r.market === "total"));
+    if (included.length !== part.length) sources.get("fox").label += " ⚠️ " + tr("Tổng hợp trừ FOX Total");
     const ordered = [...sources.values()].sort((a, b) => b.rows.length - a.rows.length || a.label.localeCompare(b.label));
     const cell = (group, method, label) => {
       const s = researchRecord(group.filter((r) => r.method === method));
@@ -5835,7 +5867,7 @@ const DATA = /*__DATA__*/null;
     if (!part.length) return el("div", { class: "empty", text: tr("Chưa có trận nào đã chấm") });
     return el("table", { class: "split-results" },
       el("thead", {}, el("tr", {}, el("th", { text: tr("Nguồn") }), ...SPLIT_METHODS.map(([, label]) => el("th", { text: tr(label) })))),
-      el("tbody", {}, line(tr("Tất cả nguồn"), part, "split-results-all"), ...ordered.map((s) => line(s.label, s.rows))));
+      el("tbody", {}, line(tr("Tất cả nguồn"), included, "split-results-all"), ...ordered.map((s) => line(s.label, s.rows))));
   }
 
   function renderSplitResults(rows) {
@@ -5844,8 +5876,13 @@ const DATA = /*__DATA__*/null;
     card.hidden = !rows.length;
     const host = document.getElementById("research-split-results-table");
     const selects = ["league", "market", "days"].map((key) => [key, document.getElementById(`split-results-${key}`)]);
-    const draw = () => host.replaceChildren(splitResultsTable(rows,
-      Object.fromEntries(selects.map(([key, select]) => [key, select ? select.value : ""]))));
+    const watch = document.getElementById("research-fox-watch");
+    const draw = () => {
+      const filter = Object.fromEntries(selects.map(([key, select]) => [key, select ? select.value : ""]));
+      watch.hidden = Boolean(filter.market && filter.market !== "spread");
+      watch.replaceChildren(foxWatch(rows, filter));
+      host.replaceChildren(splitResultsTable(rows, filter));
+    };
     for (const [, select] of selects) if (select) select.onchange = draw;
     draw();
   }
@@ -5855,7 +5892,8 @@ const DATA = /*__DATA__*/null;
     const rows = researchState.rows;
     gate.hidden = Array.isArray(rows); content.hidden = !Array.isArray(rows);
     if (!Array.isArray(rows)) {
-      for (const id of ["research-overview", "research-lessons", "research-journal", "research-public-sources", ...researchSplitSources.map((s) => `research-${s}-games`)]) {
+      for (const key of ["league", "market", "days"]) document.getElementById("split-results-" + key).onchange = null;
+      for (const id of ["research-fox-watch", "research-split-results-table", "research-overview", "research-lessons", "research-journal", "research-public-sources", ...researchSplitSources.map((s) => `research-${s}-games`)]) {
         document.getElementById(id).replaceChildren();
       }
       return;

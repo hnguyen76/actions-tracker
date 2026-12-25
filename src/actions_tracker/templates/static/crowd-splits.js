@@ -62,7 +62,8 @@
       if (!metrics.length) continue;
       const label = id === "circa" ? "Circa Sports (VSiN)"
         : quote.source_label || sources.get(id)?.label || opts.sourceNames.get(id) || id;
-      sources.set(id, { id, label, quote, family, sides, metrics });
+      const excluded = excludedFromAverage(id, market);
+      sources.set(id, { id, label, quote, family, sides, metrics, excluded });
     }
     return { labels, sources: Array.from(sources.values()) };
   }
@@ -102,6 +103,8 @@
     }
     const time = sourceTime(source, market.start_time, opts);
     if (time) header.append(time);
+    if (source.excluded) header.append(node("small", "crowd-flag",
+      "⚠️ " + opts.tr("Đang kiểm tra Over/Under · Không tính vào trung bình")));
     const observed = opts.splitObservedAt(opts.sourceNames.has(source.id) ? source.id : "public_split", q);
     const meta = node("div", "crowd-source-meta");
     const parts = [q.provider && q.provider !== source.label ? q.provider : "", observed];
@@ -182,11 +185,21 @@
     return valid(left) ? left : valid(right) ? 100 - right : null;
   }
 
+  function excludedFromAverage(id, market) {
+    return id === "fox" && market.market === "total";
+  }
+
+  function contributes(source) {
+    return !source.excluded && source.family === "book" && source.metrics.length;
+  }
+
   // Side A's average tickets and money share over every sportsbook at each recorded hour (latest reading so far).
   function summarySeries(market, opts) {
     const history = market.timeline?.history;
     if (!history) return null;
-    const times = [...new Set(Object.values(history).flatMap(series => series.map(point => point[0])))].sort();
+    const times = [...new Set(Object.entries(history)
+      .filter(([id]) => !excludedFromAverage(id, market))
+      .flatMap(([, series]) => series.map(point => point[0])))].sort();
     const points = [];
     for (const time of times) {
       const splits = {};
@@ -195,7 +208,7 @@
         if (point) splits[id] = point[1];
       }
       const books = orderedSources({ ...market, splits }, opts).sources
-        .filter(source => source.family === "book" && source.metrics.length);
+        .filter(contributes);
       const share = {};
       for (const metric of FIELDS.book) {
         const values = books.map(source => shareA(source.sides, metric)).filter(value => value != null);
@@ -241,7 +254,7 @@
 
   // One row on top: the average of every sportsbook's tickets and money, with the move since the first reading.
   function summaryGroup(sources, baseline, labels, opts, bars, series) {
-    const books = sources.filter(source => source.family === "book" && source.metrics.length);
+    const books = sources.filter(contributes);
     const rows = [];
     for (const metric of FIELDS.book) {
       const now = [], moves = [];
@@ -262,7 +275,7 @@
     const group = node("section", "crowd-source-group crowd-summary");
     group.setAttribute("data-source", "all");
     const head = node("div", "crowd-source-details crowd-summary-head");
-    head.append(node("span", "crowd-source-name", "Σ " + opts.tr("Tất cả nguồn")),
+    head.append(node("span", "crowd-source-name", "Σ " + opts.tr(sources.some(s => s.excluded) ? "Trung bình trừ FOX" : "Tất cả nguồn")),
       node("small", "crowd-line", opts.tr("{n} nguồn", { n: Math.max(...rows.map(row => row.count)) })));
     group.append(head);
     for (const { metric, share, move } of rows) {
@@ -423,7 +436,7 @@
         const point = series[0];
         if (!point || (at && point[0] > at)) continue;
         firstSplits[id] = point[1];
-        if (!firstTime || point[0] < firstTime) firstTime = point[0];
+        if (!excludedFromAverage(id, market) && (!firstTime || point[0] < firstTime)) firstTime = point[0];
       }
       if (at && history && Object.values(history).some(series => series.some(([time]) => time === at))) {
         const splits = {};

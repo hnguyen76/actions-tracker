@@ -9,6 +9,7 @@ the fallback. Results go to the password-gated Research journal only. Research n
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 
@@ -99,12 +100,18 @@ def _latest_pregame(rows: list[dict], games: dict[int, dict]) -> dict[tuple, tup
     return latest
 
 
+def excluded_from_average(source: str, market: str) -> bool:
+    """FOX totals often mirror other boards. Preserve the raw labels for review."""
+    return source == "fox" and market == "total"
+
+
 def pregame_splits(rows: list[dict], conn: sqlite3.Connection) -> dict[tuple, dict]:
     """(game_id, market) -> {side: (tickets %, money %), "sources": n}: the last pregame reading of every
     real-money source (ticket and money shares both given; no Fliff coins or pick'em polls), averaged."""
     groups: dict[tuple, list[dict]] = {}
     for (source, game_id, market), (_, sides) in _latest_pregame(rows, _finished_games(conn)).items():
-        if source == "fliff" or any(r.get("sample_type") == "community" for r in sides.values()):
+        if (excluded_from_average(source, market) or source == "fliff"
+                or any(r.get("sample_type") == "community" for r in sides.values())):
             continue
         values = {side: (_num(r.get("tickets_pct")), _num(r.get("money_pct"))) for side, r in sides.items()}
         if all(v is not None for pair in values.values() for v in pair):
@@ -150,4 +157,71 @@ def split_results(rows: list[dict], conn: sqlite3.Connection) -> list[dict]:
                 "money_pct": _num(row.get("money_pct")), "captured_at": stamp, "result": result,
                 "units": round(_units(result, odds), 4),
             })
+    return out
+
+
+# Prospective only. Require a new confirmation, including for unchanged coalesced quotes.
+FOX_FADE_FROM = pd.Timestamp("2026-12-25T13:30:00-05:00")
+FOX_FADE_THRESHOLD = 60
+
+
+def fox_fade_watch(rows: list[dict], conn: sqlite3.Connection, as_of: str) -> list[dict]:
+    """Private watchlist at the last pregame FOX spread, separate from issued plays.
+
+    Replay the immutable pregame archive so pregame candidates can change until kickoff.
+    Grade at FOX's own spread and the same simulated -110 as the original study.
+    """
+    now = pd.Timestamp(as_of)
+    if now < FOX_FADE_FROM:
+        return []
+    observations = []
+    for r in rows:
+        if _source(r) != "fox" or r.get("market") != "spread" or r.get("sample_type") == "community":
+            continue
+        stamp = r.get("last_captured_at") or r.get("captured_at")
+        if stamp and FOX_FADE_FROM <= pd.Timestamp(stamp) <= now:
+            observations.append(dict(r, captured_at=stamp))
+    if not observations:
+        return []
+
+    games = {gid: dict(start=pd.Timestamp(start), status=status, home_score=home, away_score=away)
+             for gid, start, status, home, away in conn.execute(
+                 "SELECT id, start_time, status, home_score, away_score FROM games WHERE start_time >= ?",
+                 (FOX_FADE_FROM.date().isoformat(),))}
+    # Some bowl games have only an ESPN schedule ID and no Action picks.
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='daily_schedule_events'").fetchone():
+        for (payload,) in conn.execute("SELECT payload FROM daily_schedule_events WHERE et_date >= ?",
+                                       (FOX_FADE_FROM.date().isoformat(),)):
+            event = json.loads(payload)
+            games[event["schedule_id"]] = dict(event, start=pd.Timestamp(event["start_time"]))
+
+    out = []
+    for (_, gid, _), (stamp, sides) in _latest_pregame(observations, games).items():
+        game = games[gid]
+        if game["status"] in ("canceled", "cancelled", "postponed"):
+            continue
+        away, home = sides["away"], sides["home"]
+        a, b = _num(away.get("tickets_pct")), _num(home.get("tickets_pct"))
+        if (a is None or b is None or not (0 <= a <= 100 and 0 <= b <= 100)
+                or abs(a + b - 100) > 0.1 or max(a, b) < FOX_FADE_THRESHOLD):
+            continue
+        side = "home" if a > b else "away"
+        line = _num(sides[side].get("line"))
+        if line is None or not math.isfinite(line) or _num(sides["away" if side == "home" else "home"].get("line")) != -line:
+            continue
+        local = game["start"].tz_convert(TZ)
+        result = "pending"
+        if (now >= game["start"] and game["status"] in ("complete", "final")
+                and game.get("home_score") is not None and game.get("away_score") is not None):
+            result = grade_side("spread", side, line, game["home_score"], game["away_score"])
+        out.append({
+            "kind": "split_result", "method": "fox_fade60", "entry_id": f"fox-fade60-{gid}",
+            "split_source": "fox", "market": "spread", "game_id": gid, "league": away["league"],
+            "match": away["match"], "start_time": game["start"].isoformat(), "captured_at": stamp,
+            "et_date": local.date().isoformat(), "day_group": "T2-6" if local.day_of_week <= 4 else "T7-CN",
+            "bet_side": side, "pick": away[side + "_abbr"], "line": line, "odds": -110,
+            "tickets_pct": min(a, b), "public_team": away["away_abbr" if a > b else "home_abbr"],
+            "public_pct": max(a, b), "result": result,
+            "units": None if result == "pending" else round(_units(result, -110), 4),
+        })
     return out

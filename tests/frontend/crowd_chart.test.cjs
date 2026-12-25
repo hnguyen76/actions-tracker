@@ -387,3 +387,33 @@ test('app switching restores a held slider and its first value change redraws th
   assert.deepEqual(b.values('draftkings', 'tickets_pct'), ['50%', '50%']);
   assert.equal(b.range(), range);
 });
+
+test('FOX totals keep their labels but never move the average, baseline or hourly strip', () => {
+  const input=example(), total=input[1];
+  const q=(a)=>quote([side('Over',51,a,a),side('Under',51,100-a,100-a)]);
+  total.splits={fox:q(10),yahoo:q(80),draftkings:q(70)};
+  total.timeline={history:{
+    fox:[[hours[0],q(40)],[hours[1],q(15)]],
+    yahoo:[[hours[1],q(60)],[hours[2],q(80)]],
+    draftkings:[[hours[1],q(60)],[hours[2],q(70)]],
+  }};
+  input[0].splits.fox=quote([side('DAL',6,90,90),side('SEA',-6,10,10)]);
+  input[2].splits.fox=input[0].splits.fox;
+  const b=board(input);
+  assert.match(b.source('all').textContent,/4 nguồn/);
+  assert.doesNotMatch(b.source('fox').textContent,/⚠/);
+  b.button('total').click();
+  assert.match(b.source('fox').textContent,/⚠/);
+  assert.deepEqual(b.values('fox','tickets_pct'),['10%','90%']);
+  assert.deepEqual(b.values('all','money_pct'),['75%','25%']);
+  assert.match(b.source('all').textContent,/2 nguồn/);
+  assert.equal(trend(b,'tickets_pct').textContent,'Over ▲15');
+  assert.match(byClass(b.source('all'),'crowd-spark')[0].getAttribute('aria-label'),/60% → 75%/);
+  const slider=b.range();
+  slider.value='1';slider.events.input();
+  assert.deepEqual(b.values('all','tickets_pct'),['60%','40%']);
+  assert.deepEqual(b.values('fox','tickets_pct'),['15%','85%']);
+  b.button('ml').click();
+  assert.doesNotMatch(b.source('fox').textContent,/⚠/);
+  assert.deepEqual(b.values('all','tickets_pct'),['54%','46%']);
+});
