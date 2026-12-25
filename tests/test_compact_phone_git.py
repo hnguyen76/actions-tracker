@@ -431,3 +431,27 @@ def test_morning_after_partial_night_reports_only_successful_batches(checkout, m
     phone.record_cleanup(now=now, failed=True)
     message = phone.storage_message(now.replace(hour=7), phone.read_reports()["2026-12-26"], 8_000_000_000)
     assert "1,25 GB" in message and "bị lỗi" in message and "8,00 GB" in message
+
+
+def test_requested_storage_preview_only_on_originating_phone(checkout, monkeypatch):
+    now = datetime(2026, 12, 25, 12, 27, tzinfo=timezone(timedelta(hours=-5)))
+    phone.record_cleanup(440_000_000, now=now - timedelta(minutes=4))
+    before = phone.read_reports()
+    monkeypatch.setenv("PREFIX", "/data/data/com.termux/files/usr")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "fixture")
+    revision = "d418626519a988af5ceddf518dc072d7f3e9d270"
+    sent = []
+
+    def post(url, **kw):
+        sent.append(kw["data"]["text"])
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(phone, "git", lambda *args: revision + " pull: Fast-forward")
+    phone.requested_preview(now=now, post=post)
+    monkeypatch.setattr(phone, "git", lambda *args: revision + " commit: data: update")
+    phone.requested_preview(now=now + timedelta(hours=1), post=post)
+    assert not sent
+    phone.requested_preview(now=now, post=post)
+    phone.requested_preview(now=now, post=post)
+    assert len(sent) == 1 and "0,44 GB" in sent[0] and "12:27" in sent[0] and "Gửi thử" in sent[0]
+    assert before == phone.read_reports()
