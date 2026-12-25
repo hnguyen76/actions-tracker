@@ -199,7 +199,8 @@ case "${PREFIX:-}" in
     git_opts=(-c gc.auto=0 -c maintenance.auto=false)
     if [ "$MODE" = sync ] && [[ "$stamp" =~ " "0[345]: ]] && [[ "$available" =~ ^[0-9]+$ ]] && [ "$available" -ge 8388608 ]; then
       loose_kib="$(LC_ALL=C git count-objects -v 2>/dev/null | awk '/^size: / {print $2}')"
-      if [[ "$loose_kib" =~ ^[0-9]+$ ]] && [ "$loose_kib" -lt 524288 ]; then
+      if [[ "$loose_kib" =~ ^[0-9]+$ ]] && [ "$loose_kib" -lt 524288 ] &&
+          "$PY" scripts/compact_phone_git.py --night-idle; then
         git_opts=(-c pack.threads=1)
       fi
     fi ;;
@@ -272,7 +273,7 @@ if [ "$MODE" = sync ]; then
   else
     echo "Site da o ban moi nhat."
   fi
-  # Publish first. Reuse the existing sync tick and lock without adding a competing cron job.
+  # Keep crond alive. The EXIT trap hands this lock back even if an overnight batch fails.
   case "${PREFIX:-}" in *com.termux*) phone_maintenance ;; esac
   echo "=== xong $MODE ==="
   exit 0

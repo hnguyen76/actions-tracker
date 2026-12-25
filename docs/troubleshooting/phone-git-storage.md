@@ -40,24 +40,37 @@ long-running manual modes above still require stopping cron.
 
 ## Automatic maintenance on Termux
 
-After pulling the update and restarting cron, the existing five-minute `sync`
-job handles maintenance. No extra cron entry is needed. It uses the same lock
-as the collector and checks the owner PID before recovering an old lock.
-Keep cron stopped while running the manual recovery above.
+Once the phone pulls this version, the existing five-minute `sync` runs the
+cleanup under the tracker lock. Leave `crond` running. An exit trap releases
+the lock on success or error, so the next scheduled scan can run. No new
+cron job or service restart is required. Keep cron stopped only during
+long manual recovery.
 
-- Between 03:00 and 05:59 phone time, sync packs at most 24 loose database
-  snapshots per run. At other times, it packs at most six when loose Git data
-  reaches 512 MiB or free space falls below 4 GiB. Each batch can also include
-  up to 512 small commits and trees from the same history. After manual
-  recovery, sync can pack these on their own if at least 128 remain and
-  the free-space reserve can be maintained.
+- From 03:00 to 05:59 phone time, each sync can pack multiple batches of
+  up to 24 database versions. There is no free-space target for this work.
+  Each run budgets up to three minutes and leaves a 45-second margin before
+  the overnight news/full scan and 06:00. A batch already in progress is
+  allowed to finish verifying. Later ticks and nights resume from the
+  remaining loose objects. One isolated database version waits for a partner.
+- Before the overnight work and between batches, check the last 18 hours
+  and next 30 minutes of the local schedule, including soccer and ESPN-only
+  fixtures. A linked final score closes a stale prior-day ESPN listing.
+  Missing or unreadable tables, ongoing games and unresolved starts defer
+  the overnight work. This check makes no network requests.
+- During the day, sync packs at most six versions when loose Git data reaches
+  512 MiB or free space falls below 4 GiB. A sync can include up to 512 small
+  commits and trees from the same history. After manual recovery, sync can
+  pack these on their own if at least 128 remain and the reserve is available.
+- Review the latest night runs with `grep 'Dọn đêm' ~/actions-auto.log | tail`.
+  The number of loose objects is the work remaining. The actual space saved
+  depends on how similar those database versions are.
 - Site publishing comes first. Below 512 MiB free, scheduled writes pause
-  and sync attempts a recovery batch before contacting GitHub. The next job
+  and sync attempts one emergency batch even during live games before contacting GitHub. The next job
   checks available space again. If Git has fewer than two loose database
   snapshots or two won't fit safely, free space outside the tracker first.
 - To avoid a full Git repack during recovery, scheduled pulls only allow normal
   Git auto-maintenance during overnight sync with at least 8 GiB free and
-  less than 512 MiB loose. Git synchronization no longer hard-resets the
+  less than 512 MiB loose, after the game check passes. Git synchronization no longer hard-resets the
   checkout on failure. A conflicting update may need manual reconciliation.
 - Run `python scripts/compact_phone_git.py --status` in the repo to see free
   space, Git storage and the remaining loose database count. This is read-only
