@@ -54,3 +54,35 @@ def test_percent_labels_pairs_and_sides_must_be_unambiguous():
     assert collect(article(SPREAD).replace("+6.5", "+7.5")) == []
     assert collect(article(SPREAD).replace("65%", "195%")) == []
     assert collect(article(SPREAD) + article(SPREAD)) == []
+
+
+def test_nfl_list_splits_distinguish_money_from_tickets_and_use_et_date():
+    game = dict(id=101, away_name="Green Bay Packers", home_name="Chicago Bears",
+                start_time="2026-12-25T18:00:00Z")
+    url = "https://www.sportsbettingdime.com/news/nfl/packers-bears-picks-betting-splits-christmas-day/"
+    title = "Packers vs Bears Picks, Predictions & Betting Splits for Christmas Day"
+    listing = """<ul class="wp-block-list">
+        <li><strong>Spread:</strong> Chicago (56.2% of the money, 57.01% of the tickets) |
+            Green Bay (43.8% of the money, 42.99% of the tickets)</li>
+        <li>Moneyline: Bears (84.61% of the money, 85.14% of the tickets) |
+            Packers (15.39% of the money, 14.86% of the tickets)</li>
+        <li>Total: Over (66.74% of the money, 72.77% of the tickets) |
+            Under (33.26% of the money, 27.23% of the tickets)</li></ul>"""
+    html = article([], title=title, updated="2026-12-25T01:30:18Z", url=url) + listing
+
+    def read(body, fixture=game):
+        pages = {BOARD_URL: f'<a href="{url}">Read</a>', url: body}
+        return fetch_splits([fixture], "2026-12-25T17:30:00Z", pages.__getitem__)
+
+    rows = read(html)
+    assert [(r["market"], r["side"], r["tickets_pct"], r["money_pct"]) for r in rows] == [
+        ("spread", "home", 57.01, 56.2), ("spread", "away", 42.99, 43.8),
+        ("ml", "home", 85.14, 84.61), ("ml", "away", 14.86, 15.39),
+        ("total", "over", 72.77, 66.74), ("total", "under", 27.23, 33.26)]
+    assert all(r["line"] is None and r["odds"] is None for r in rows)
+    assert not read(html, dict(game, start_time="2026-12-26T06:05:00Z"))
+    assert not read(html.replace("57.01%", "42%"))
+    assert not read(html.replace("of the tickets", "of the picks"))
+    assert not read(html.replace("Green Bay", "Chicago"))
+    assert not read(html + listing)
+    assert not read(html.replace("Christmas Day", "Christmas Day First Half"))

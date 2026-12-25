@@ -118,7 +118,7 @@ Lượt quét NFL cũng kiểm tra các nguồn sau. Mở **Research** để xem
 | [VSiN – Circa Sports](https://data.vsin.com/nfl/betting-splits/?source=CIRCA&sport=NFL&display=card) | % vé và % tiền ở những trận Circa hiển thị trong bảng miễn phí. |
 | [ScoresAndOdds](https://www.scoresandodds.com/nfl/consensus-picks) | % vé và % tiền từ các sportsbook trong mẫu của trang. |
 | [WagerTalk](https://www.wagertalk.com/odds) | % vé và % tiền của total có nhãn Over/Under. Dấu * là tỷ lệ tính từ phía đối diện. Trang không nêu sportsbook cung cấp mẫu. |
-| [Sports Betting Dime](https://www.sportsbettingdime.com/nfl/public-betting-trends/) | Các bài phân tích được liên kết trên bảng NFL và có bảng số liệu trước trận. Giờ cập nhật của bài được lưu riêng với giờ điện thoại đọc bài. |
+| [Sports Betting Dime](https://www.sportsbettingdime.com/nfl/public-betting-trends/) | Các bài được liên kết trên bảng NFL có bảng số liệu hoặc danh sách ghi rõ tỷ lệ vé và tiền của cả hai phía trước trận. Giờ cập nhật của bài được lưu riêng với giờ điện thoại đọc bài. |
 
 #### Fliff Summary
 

@@ -14,6 +14,7 @@ from actions_tracker.media_picks import _Tree
 BOARD_URL = "https://www.sportsbettingdime.com/nfl/public-betting-trends/"
 _ARTICLE = re.compile(r"https://www\.sportsbettingdime\.com/news/nfl/[a-z0-9-]+/")
 _PCT = re.compile(r"(\d{1,3}(?:\.\d+)?)%")
+_LIST_SIDE = re.compile(rf"([^()]+) \({_PCT.pattern} of the money, {_PCT.pattern} of the tickets\)")
 _PRICE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*\(([+-]\d+)\)")
 _MARKETS = {"spread": "spread", "total": "total", "moneyline": "ml"}
 _ET = ZoneInfo("America/New_York")
@@ -28,6 +29,8 @@ def _mentions_teams(title, game):
 def _fixture_date(title, game):
     when = datetime.fromisoformat(game["start_time"]).astimezone(_ET)
     tokens = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+    if re.search(r"\bchristmas day\b", tokens):
+        return (when.month, when.day) == (12, 25)
     return any(re.search(rf"\b{month} {when.day}\b", tokens)
                for month in (when.strftime("%b").lower(), when.strftime("%B").lower()))
 
@@ -82,6 +85,40 @@ def _market_rows(table, game):
     return complete
 
 
+def _list_rows(block, game):
+    """Only paired, explicitly labeled full-game percentages, never inferred lines or odds."""
+    names = defaultdict(set)
+    for side in ("away", "home"):
+        name = game[side + "_name"].casefold()
+        for label in (name, name.rpartition(" ")[0], name.split()[-1]):
+            names[label].add(side)
+    groups = {}
+    for item in block.walk("li"):
+        heading, _, detail = item.text().casefold().partition(":")
+        market = _MARKETS.get(heading)
+        if not market or market in groups:
+            return {}
+        pair = {}
+        for part in detail.split("|"):
+            m = _LIST_SIDE.fullmatch(part.strip())
+            if not m:
+                return {}
+            label, money, tickets = m[1], float(m[2]), float(m[3])
+            if market == "total":
+                side = label if label in ("over", "under") else None
+            else:
+                side = next(iter(names[label])) if len(names[label]) == 1 else None
+            if not side or side in pair or max(money, tickets) > 100:
+                return {}
+            pair[side] = dict(market=market, side=side, tickets_pct=tickets, money_pct=money,
+                              odds=None, line=None)
+        if len(pair) != 2 or any(abs(sum(r[k] for r in pair.values()) - 100) > 0.011
+                                 for k in ("tickets_pct", "money_pct")):
+            return {}
+        groups[market] = list(pair.values())
+    return groups
+
+
 def _article_rows(html, url, games, now):
     root = _Tree(html).root
     meta = {n.attrs.get("property"): n.attrs.get("content") for n in root.walk("meta")}
@@ -103,6 +140,9 @@ def _article_rows(html, url, games, now):
         return []
     game = matching[0]
     tables = [groups for table in root.walk("table") if (groups := _market_rows(table, game))]
+    if re.search(r"\bbetting[ -]splits\b", titles[0], re.I):
+        tables.extend(groups for block in root.walk("ul", "wp-block-list")
+                      if (groups := _list_rows(block, game)))
     if len(tables) != 1:
         return []
     updated = published.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -129,7 +169,7 @@ def fetch_splits(games, now, get_text=None):
     urls = []
     for link in board.walk("a"):
         url = urljoin(BOARD_URL, link.attrs.get("href") or "")
-        if (_ARTICLE.fullmatch(url) and "public-betting" in url and url not in urls
+        if (_ARTICLE.fullmatch(url) and ("public-betting" in url or "betting-splits" in url) and url not in urls
                 and any(_mentions_teams(url, game) for game in games)):
             urls.append(url)
     latest = {}
