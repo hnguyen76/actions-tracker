@@ -11,6 +11,7 @@ from actions_tracker.public_split_teams import board_team_code
 BOARD = "https://www.scoresandodds.com/nfl/consensus-picks"
 PROVIDER = "ScoresAndOdds"
 _MARKETS = {"moneyline": "ml", "spread": "spread", "total": "total"}
+_NFL_ASSET_LOGO = re.compile(r"https://assets\.actionnetwork\.com/\d+_([a-z]+)\d*\.(?:png|webp)", re.I)
 _COLLEGE_ASSET_LOGO = re.compile(r"https://assets\.actionnetwork\.com/\d+_([a-z0-9-]{2,8})\.png", re.I)
 
 
@@ -89,11 +90,17 @@ def fetch_splits(games, now, get_text=None, *, league="nfl"):
     if cutoff is None:
         return []
     tracked = {}
+    nicknames = {}
     for game in games:
         start = _instant(game["start_time"])
         if game.get("league", "nfl") == league and start is not None and start > cutoff:
             key = (board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league), start)
             tracked[key] = None if key in tracked else game["id"]
+            if league == "nfl":
+                for side, code in zip(("away", "home"), key[:2]):
+                    words = (game.get(side + "_name") or "").casefold().split()
+                    if words and code:
+                        nicknames.setdefault(words[-1], set()).add(code)
     if not tracked:
         return []
     if get_text is None:
@@ -110,18 +117,26 @@ def fetch_splits(games, now, get_text=None, *, league="nfl"):
         headers = list(card.walk(cls="event-header"))
         if len(markets) != 1 or len(headers) != 1:
             continue
-        logos = []
+        codes = []
         for img in headers[0].walk("img"):
             src = img.attrs.get("src", "")
             logo = logo_url.search(src)
             # ScoresAndOdds can mix both of its team-logo formats in one college game.
             if logo is None and league == "ncaaf":
                 logo = _COLLEGE_ASSET_LOGO.fullmatch(src)
-            logos.append(logo)
+            code = board_team_code(logo[1], league) if logo else None
+            # The alternate NFL logos contain a nickname and optional image version, not a team code.
+            # Require agreement between the filename, alt label and a unique fixture nickname.
+            if league == "nfl" and (asset := _NFL_ASSET_LOGO.fullmatch(src)):
+                nickname = asset[1].casefold()
+                matches = nicknames.get(nickname, set())
+                if img.attrs.get("alt", "").strip().casefold() == nickname and len(matches) == 1:
+                    code = next(iter(matches))
+            codes.append(code)
         times = [n.attrs.get("data-value") for n in headers[0].walk() if n.attrs.get("data-role") == "localtime"]
-        if len(logos) != 2 or not all(logos) or len(times) != 1:
+        if len(codes) != 2 or not all(codes) or len(times) != 1:
             continue
-        teams = tuple(board_team_code(logo[1], league) for logo in logos)
+        teams = tuple(codes)
         gid = tracked.get((*teams, _instant(times[0])))
         if gid is None:
             continue
