@@ -487,7 +487,7 @@
   }
 
   function betStrips(game) {
-    const plays = Array.isArray(game.plays) && game.plays.length ? game.plays : [game];
+    const plays = Array.isArray(game.plays) ? game.plays : [game];
     const seen = new Set(), strips = [];
     for (const play of plays) {
       const merged = { ...game, ...play }, key = [merged.market, merged.bet_side, merged.line, merged.pick].join("|");

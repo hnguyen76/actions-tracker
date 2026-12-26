@@ -2618,6 +2618,10 @@ const DATA = /*__DATA__*/null;
     return `${MARKET_LABEL[r.market] || r.market} · ${r.pick}${line}`;
   };
   const liveDecisionDetail = (r) => {
+    if (!r.plays.length) {
+      const fixture = T("Today_Games").find((g) => Number(g.game_id) === Number(r.game_id));
+      return fixtureInfo(fixture || r, "live:" + r.game_id);
+    }
     const detail = decisionDetail(r);
     const owners = (r.plays || [r]).filter(isOwnerBet);
     if (owners.length) {
@@ -3504,12 +3508,27 @@ const DATA = /*__DATA__*/null;
     }
     return { situation: fresh.situation, halftime_performance: fresh.halftime_performance };
   }
-  // one card per live game: the play row + the stored live game (colours, ESPN id) + the freshest score/drive
+  // The schedule can contain games with no Action picks at all. Prefer tracked IDs and
+  // metadata when available, and keep the schedule score as a fallback until ESPN responds.
+  function scoreboardFixtures() {
+    const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
+    for (const g of T("Today_Games")) {
+      if (!["nfl", "ncaaf", "nba"].includes(g.league) || !g.game_id) continue;
+      const id = Number(g.game_id);
+      if (["final", "postponed", "canceled", "suspended"].includes(g.state || g.status)) {
+        games.delete(id);
+        continue;
+      }
+      games.set(id, { ...g, ...games.get(id) });
+    }
+    return [...games.values()];
+  }
+  // One card per game. Score-only fixtures never enter the live bet summary or grading.
   function liveCards(rows) {
     const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
     const snapshots = new Map(T("Second_Half").map((s) => [Number(s.game_id), s]));
     return new Map(groupLiveRows(rows).map((group) => {
-      const score = scoreOf(group), venue = neutralVenueFor(group.game_id);
+      const score = scoreOf(group) || group, venue = neutralVenueFor(group.game_id);
       const half = halftimePerformanceForScore(score, browserLive.scores.get(Number(group.game_id)));
       const extra = score && window.ActionsSecondHalf ? ActionsSecondHalf.withESPNHalftime(
         { ...score, game_id: group.game_id }, browserLive.scores.get(Number(group.game_id))) : score;
@@ -3527,6 +3546,14 @@ const DATA = /*__DATA__*/null;
       const key = Number(row.game_id);
       if (!games.has(key)) games.set(key, { ...row, plays: [] });
       games.get(key).plays.push(row);
+    }
+    for (const game of scoreboardFixtures()) {
+      const key = Number(game.game_id);
+      if (games.has(key) || (state.league !== "ALL" && state.league !== game.league)) continue;
+      const score = scoreOf(game) || game;
+      if (score.state !== "live" || score.graded || !Number.isInteger(score.away_score)
+          || !Number.isInteger(score.home_score)) continue;
+      games.set(key, { ...game, plays: [] });
     }
     return [...games.values()];
   }
@@ -3876,6 +3903,7 @@ const DATA = /*__DATA__*/null;
   function renderLiveScoreboards(rows) {
     if (window.ActionsScoreboard) {
       const cards = liveCards(rows);
+      document.getElementById("inplay-card").hidden = !cards.size;
       const scoreHost = document.getElementById("live-scoreboards");
       if (!scoreHost.dataset.toggleBound) {
         scoreHost.dataset.toggleBound = "1";
@@ -3897,9 +3925,7 @@ const DATA = /*__DATA__*/null;
     }
   }
   function inPlayCard() {
-    const rows = rawFilter(liveInPlayRows());
-    document.getElementById("inplay-card").hidden = !rows.length;
-    renderLiveScoreboards(rows);
+    renderLiveScoreboards(rawFilter(liveInPlayRows()));
   }
 
   const liveSummaryTone = (plays) => {
@@ -6345,11 +6371,11 @@ const DATA = /*__DATA__*/null;
     }).sort((a, b) => (a.state === "live" ? 0 : 1) - (b.state === "live" ? 0 : 1) || Date.parse(a.start_time) - Date.parse(b.start_time));
   }
   function liveCandidateGames() {
-    const allTracked = currentTab() === "second-half";
+    const allTracked = currentTab() === "second-half" || currentTab() === "upcoming";
     const ids = new Set(T("Decision_Method").filter((r) => r.status !== "graded").map((r) => Number(r.game_id)));
     for (const table of ["In_Play", "Upcoming", "Owner_Bets"]) for (const r of T(table)) ids.add(Number(r.game_id));
-    return T("Live_Games").filter((g) => {
-      const age = Date.now() - Date.parse(g.start_time), s = scoreOf(g);
+    return scoreboardFixtures().filter((g) => {
+      const age = Date.now() - Date.parse(g.start_time), s = scoreOf(g) || g;
       return (allTracked || ids.has(Number(g.game_id))) && age >= 0 && age < 72 * 3600000 && !(s && (s.graded || s.state === "final"));
     });
   }
@@ -6370,9 +6396,7 @@ const DATA = /*__DATA__*/null;
     if (currentTab() !== "upcoming") return;
     updateFixtureScores();
     ownerTicketsCard();
-    const rows = rawFilter(allRows);
-    document.getElementById("inplay-card").hidden = !rows.length;
-    renderLiveScoreboards(rows);
+    renderLiveScoreboards(rawFilter(allRows));
   }
   async function refreshLiveScores() {
     if (document.hidden || browserLive.busy) return;

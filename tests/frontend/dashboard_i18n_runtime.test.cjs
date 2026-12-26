@@ -8,7 +8,7 @@ const { createI18n } = require('../../src/actions_tracker/templates/static/i18n.
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/actions_tracker/templates/index.html'), 'utf8');
 
 test('halftime ESPN performance augments WagerHub only for a fresh matching live score', () => {
-  const block = source.slice(source.indexOf('  function halftimePerformanceForScore('), source.indexOf('  // one card per live game:'));
+  const block = source.slice(source.indexOf('  function halftimePerformanceForScore('), source.indexOf('  function scoreboardFixtures('));
   const resolve = vm.runInNewContext(`${block}\n halftimePerformanceForScore`);
   const now = Date.parse('2026-12-05T18:40:00Z');
   const wager = {state: 'live', source: 'WagerHub', away_score: 17, home_score: 21};
