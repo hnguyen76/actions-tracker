@@ -1111,6 +1111,41 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
   .fixture-info .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Side-by-side football season averages, stacked in a narrow game panel. */
+.football-comparison {
+  container-type: inline-size; min-width: 0; color: var(--ink); padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: 12px; font-variant-numeric: tabular-nums;
+}
+.football-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; }
+.football-heading h4 { margin: 0; font-size: 1rem; }
+.football-heading small, .football-formula { color: var(--ink-2); font-size: .8rem; }
+.football-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 12px 20px; margin-block: 12px; }
+.football-tables table { table-layout: fixed; font-size: .875rem; }
+.football-tables th, .football-tables td { padding: 8px; }
+.football-tables th { position: static; white-space: normal; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; font-size: inherit; }
+.football-tables thead th { color: var(--ink); }
+.football-tables thead th:first-child { width: 52%; color: var(--accent); border-radius: 7px 0 0 7px; }
+.football-tables thead th:last-child { border-radius: 0 7px 7px 0; }
+.football-tables tbody th { font-weight: 400; color: var(--ink-2); background: transparent; }
+.football-tables tbody tr:last-child th { border: 0; }
+.football-tables .stat-best { color: var(--good); font-weight: 750; }
+.football-projection {
+  display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px 0; text-align: center; overflow-wrap: anywhere;
+  margin: 0; padding: 12px 0; background: var(--accent-wash); border-radius: 9px;
+}
+.football-projection > div { padding-inline: 6px; }
+.football-projection > div + div { border-inline-start: 1px solid var(--border-strong); }
+.football-projection dt { font-size: .8rem; color: var(--ink-2); }
+.football-projection dd { margin: 3px 0 0; font-weight: 700; font-size: 1.05rem; }
+.football-formula { margin-top: 9px; }
+.football-formula summary { cursor: pointer; color: var(--accent); }
+@container (max-width: 34rem) {
+  .football-projection { grid-template-columns: 1fr 1fr; }
+  .football-projection > div:first-child { grid-column: 1 / -1; }
+  .football-projection > div:nth-child(2) { border: 0; }
+  .football-tables th, .football-tables td { padding: 7px 4px; }
+}
+
 .fixture-history { margin-block: 12px; min-width: 0; }
 .fixture-history h4 { margin: 0 0 8px; }
 .fixture-history-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }

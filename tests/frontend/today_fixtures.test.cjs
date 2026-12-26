@@ -172,3 +172,67 @@ test("five-game tabs follow the fixture's away-at-home order and load the select
   assert.equal(tabs.children[1].attrs["aria-pressed"], "true");
   assert.match(results.textContent, /BUF L 37-40/);
 });
+
+function footballPanel(league, technique, state = 'scheduled') {
+  const {api, list} = dashboard({PLAYER_RANK_CATEGORY: {}, numberFormat: (max, min = max) =>
+    new Intl.NumberFormat('en-US', {maximumFractionDigits:max, minimumFractionDigits:min})});
+  api.renderTodayFixtures([game(1, league, '2026-12-27T01:00:00Z',
+    {technique, state, away_abbr:'WAS', home_abbr:'MIN'})], '2026-12-26');
+  const details = list.children[0];
+  details.open = true;
+  details.listeners.toggle();
+  return details.children[1].children.find(item => item.classList?.contains('football-comparison'));
+}
+
+test('football game info pairs all eight metrics by side and computes the exact pregame spread and total', () => {
+  const away = {side:'away', team:'WSH', per_game:{
+    totalPointsPerGame:22, yardsPerGame:338.1, passingYardsPerGame:214.9, rushingYardsPerGame:123.3,
+    totalPointsPerGameAllowed:23.4, yardsPerGameAllowed:362.7, passingYardsPerGameAllowed:261.6, rushingYardsPerGameAllowed:101.1,
+  }};
+  const home = {side:'home', team:'MIN', per_game:{
+    totalPointsPerGame:19.9, yardsPerGame:317.2, passingYardsPerGame:214.6, rushingYardsPerGame:102.6,
+    totalPointsPerGameAllowed:16.3, yardsPerGameAllowed:305.4, passingYardsPerGameAllowed:195.6, rushingYardsPerGameAllowed:109.9,
+  }};
+  const panel = footballPanel('nfl', [home, away]);
+  const [, tables, projection, explanation] = panel.children;
+  const rows = tables.children.flatMap(table => {
+    const [header, body] = table.children;
+    assert.deepEqual(header.children[0].children.slice(1).map(cell => cell.textContent), ['WAS', 'MIN']);
+    return body.children;
+  });
+  assert.deepEqual(rows.map(row => row.attrs['data-stat']), Object.keys(away.per_game));
+  for (const row of rows) {
+    const key = row.attrs['data-stat'];
+    const [, a, h] = row.children;
+    assert.equal(Number(a.textContent), away.per_game[key]);
+    assert.equal(Number(h.textContent), home.per_game[key]);
+    const awayBetter = key.endsWith('Allowed') ? away.per_game[key] < home.per_game[key] : away.per_game[key] > home.per_game[key];
+    assert.equal(a.classList.contains('stat-best'), awayBetter);
+    assert.equal(h.classList.contains('stat-best'), !awayBetter);
+  }
+  assert.match(projection.textContent, /WAS 19\.15 – MIN 21\.65 Spread dự kiến MIN -2\.5 Total dự kiến 40\.8/);
+  assert.match(explanation.textContent, /WAS = \(22\.0 \+ 16\.3\) ÷ 2 = 19\.15/);
+  assert.match(explanation.textContent, /Spread MIN = 19\.15 − 21\.65 = -2\.5/);
+  assert.match(explanation.textContent, /Total = 19\.15 \+ 21\.65 = 40\.8/);
+  assert.match(explanation.textContent, /MIN = \(19\.9 \+ 23\.4\) ÷ 2 = 21\.65/);
+});
+
+test('college projections use only scoring averages, preserve zeroes, handle PK and stay off NBA cards', () => {
+  const pair = (a, b, c, d) => [
+    {side:'away', per_game:{totalPointsPerGame:a, totalPointsPerGameAllowed:b}},
+    {side:'home', per_game:{totalPointsPerGame:c, totalPointsPerGameAllowed:d}},
+  ];
+  const teams = pair(19.9, 16.3, 26.5, 24.5);
+  const live = footballPanel('ncaaf', teams, 'live');
+  assert.match(live.textContent, /WAS 22\.2 – MIN 21\.4 Spread dự kiến WAS -0\.8 Total dự kiến 43\.6/);
+  assert.match(footballPanel('ncaaf', pair(0, 0, 0, 0), 'final').textContent, /Spread dự kiến PK Total dự kiến 0\.0/);
+  assert.match(footballPanel('nfl', pair(20.1, 19.9, 20.2, 20)).textContent, /Spread dự kiến PK/);
+  assert.equal(footballPanel('nba', teams), undefined);
+  for (const partial of [[], teams.slice(1), pair(15, null, 20, 21), pair(12, 10, '—', 22), pair(10, 12, 23, NaN)]) {
+    const panel = footballPanel('nfl', partial);
+    assert.match(panel.textContent, /Chưa đủ số liệu điểm để dự báo/);
+    assert.doesNotMatch(panel.textContent, /Spread dự kiến|Total dự kiến|NaN/);
+    assert.ok(panel.children[1].children.every(table => table.children[1].children.every(row =>
+      row.children.every(cell => !cell.classList.contains('stat-best')) || row.children.every(cell => cell.textContent !== '—'))));
+  }
+});
