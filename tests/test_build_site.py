@@ -198,7 +198,23 @@ def test_locale_change_rerenders_locally_without_reset_or_fetch(tmp_path):
     assert "refreshData(" not in locale_block and "refreshLiveScores(" not in locale_block and "refreshSoccerLive(" not in locale_block
     assert "filters(" not in locale_block and "tabs(" not in locale_block
     assert locale_block.count("I18N.translateDOM(document)") == 0
-    assert 'params.delete("t"); params.set("v", published)' in html
+    assert 'params.delete("t"); params.set("v", pendingReload)' in html
+
+
+def test_auto_redraws_keep_the_reading_place(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    assert '<script src="reading-place.js?v=' in html and (tmp_path / "site" / "reading-place.js").exists()
+    # New data, live scores and soccer polls redraw inside the keeper, so the text being read stays put.
+    assert "keepReadingPlace(() => { header(); render(); })" in html
+    assert "function updateLiveCard() { keepReadingPlace(drawLiveCard); }" in html
+    assert "keepReadingPlace(renderSoccerLive)" in html
+    # A new design reloads the page only near the top, or once the reader leaves or scrolls back up.
+    assert "if (window.scrollY < 120) reloadToPending();" in html
+    assert "if (pendingReload && window.scrollY < 40) reloadToPending();" in html
+    assert "reloadToPending(); }" in html
+    # Schedule cards carry a key so a card can be found again after games are added above it.
+    assert '"data-key": "fixture-" + (game.schedule_id' in html
 
 
 def test_language_picker_keeps_globe_visible_above_native_select(tmp_path):

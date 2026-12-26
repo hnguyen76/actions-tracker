@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="scoreboard.css?v=__STATIC_V__">
 <script src="i18n.js?v=__STATIC_V__"></script>
 <script src="data-refresh.js?v=__STATIC_V__"></script>
+<script src="reading-place.js?v=__STATIC_V__"></script>
 <script src="scoreboard.js?v=__STATIC_V__"></script>
 <script src="live-scores.js?v=__STATIC_V__"></script>
 <script src="second-half.js?v=__STATIC_V__"></script>
@@ -3299,7 +3300,8 @@ const DATA = /*__DATA__*/null;
             bigMoney ? el("span", { class: "fixture-money", title: "Tiền > vé 10+", "aria-label": "Tiền > vé 10+", text: " · 💰" }) : "",
             heavy ? el("span", { class: "fixture-money", title: "Vé và tiền ≥ 70%", "aria-label": "Vé và tiền ≥ 70%", text: " · 🔥" }) : "")),
         score);
-      const details = el("details", { class: "fixture-game" }, summary);
+      const details = el("details", { class: "fixture-game",
+        "data-key": "fixture-" + (game.schedule_id || game.game_id || game.espn_event_id || match) }, summary);
       let drawn = false;
       function showInfo() {
         if (details.open) {
@@ -4720,7 +4722,7 @@ const DATA = /*__DATA__*/null;
       const half = new Map(T("Soccer_Half_Lines").map((r) => [String(r.event_id), r]));
       soccerLive.games = await ActionsSoccerLive.fetchLive(undefined, Date.now(), half);
       soccerLive.at = Date.now();
-      renderSoccerLive();
+      keepReadingPlace(renderSoccerLive);
     } catch (e) { /* keep the last summary through a failed poll */ }
     finally {
       soccerLive.busy = false;
@@ -6279,27 +6281,14 @@ const DATA = /*__DATA__*/null;
     clearTimeout(browserLive.timer);
     if (!document.hidden) browserLive.timer = setTimeout(refreshLiveScores, delay);
   }
-  function preserveLiveViewport(update) {
-    const selector = '.asb-card[data-game-id], .crow[data-game-id]';
-    const visible = [...document.querySelectorAll(selector)].find((node) => node.getBoundingClientRect().bottom > 0);
-    const anchor = visible && { game: visible.dataset.gameId, scoreboard: visible.classList.contains('asb-card'), top: visible.getBoundingClientRect().top };
-    const x = window.scrollX, y = window.scrollY;
-    const root = document.documentElement;
-    const previous = root.style.overflowAnchor;
-    root.style.overflowAnchor = 'none';
-    try {
-      update();
-      const replacement = anchor && [...document.querySelectorAll(selector)].find((node) =>
-        node.dataset.gameId === anchor.game && node.classList.contains('asb-card') === anchor.scoreboard);
-      const delta = replacement ? replacement.getBoundingClientRect().top - anchor.top : 0;
-      if (Math.abs(delta) > 0.5) window.scrollTo({ left: x, top: y + delta, behavior: 'instant' });
-    } finally { root.style.overflowAnchor = previous; }
-  }
-  function updateLiveCard() {
+  // Every redraw the page makes on its own keeps the text being read where it is (see reading-place.js).
+  const keepReadingPlace = (update) => window.ActionsReadingPlace ? ActionsReadingPlace.keep(update) : update();
+  function updateLiveCard() { keepReadingPlace(drawLiveCard); }
+  function drawLiveCard() {
     const allRows = liveInPlayRows();
     renderLiveSummary(allRows);
     if (currentTab() === "second-half") {
-      preserveLiveViewport(() => secondHalfTab({ liveOnly: true, refreshLive: false }));
+      secondHalfTab({ liveOnly: true, refreshLive: false });
       return;
     }
     if (currentTab() !== "upcoming") return;
@@ -6307,7 +6296,7 @@ const DATA = /*__DATA__*/null;
     ownerTicketsCard();
     const rows = rawFilter(allRows);
     document.getElementById("inplay-card").hidden = !rows.length;
-    preserveLiveViewport(() => renderLiveScoreboards(rows));
+    renderLiveScoreboards(rows);
   }
   async function refreshLiveScores() {
     if (document.hidden || browserLive.busy) return;
@@ -6362,6 +6351,17 @@ const DATA = /*__DATA__*/null;
     return delay;
   }
   let nextDataRefresh = Date.now() + dataRefreshDelay();
+  // A newly published design reloads the page, which drops the reader at the top. While they are reading
+  // further down, wait until they scroll back to the top or leave the page.
+  let pendingReload = null;
+  function reloadToPending() {
+    if (!pendingReload) return;
+    const params = new URLSearchParams(location.search);
+    params.delete("t"); params.set("v", pendingReload);
+    pendingReload = null;
+    location.replace(location.pathname + "?" + params.toString() + location.hash);
+  }
+  window.addEventListener("scroll", () => { if (pendingReload && window.scrollY < 40) reloadToPending(); }, { passive: true });
   let dataRefreshing = false;
   function updateRefreshCountdown() {
     const node = document.getElementById("refresh-countdown");
@@ -6385,22 +6385,20 @@ const DATA = /*__DATA__*/null;
       }
       // Preserve the selected tab and query parameters when a new design is published.
       if (result.type === "reload") {
-        const published = result.siteVersion;
-        const params = new URLSearchParams(location.search);
-        params.delete("t"); params.set("v", published);
-        location.replace(location.pathname + "?" + params.toString() + location.hash);
+        pendingReload = result.siteVersion;
+        if (window.scrollY < 120) reloadToPending();
         return;
       }
       if (result.type === "timestamp") {
         D.generated_at = result.generatedAt;
-        header();
+        keepReadingPlace(header);
         return;
       }
       if (result.type !== "update") return;
       D = result.data;
       pickCount = null; boardStatus = null; boardRow = null; scoreMap = null; atsByGame = null; weatherMap = null; signalMap = null; pregameSnapshotMap = null;
       expertCommentsMap = null; pregamePlayoffMap = null; matchNewsByGame = null; mediaPicksByGame = null;
-      header(); render();
+      keepReadingPlace(() => { header(); render(); });
     } catch (e) { /* offline or not published: keep what is shown */ }
     finally {
       dataRefreshing = false;
@@ -6414,7 +6412,7 @@ const DATA = /*__DATA__*/null;
     else updateRefreshCountdown();
   }, 1000);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clearTimeout(browserLive.timer);
+    if (document.hidden) { clearTimeout(browserLive.timer); reloadToPending(); }
     else { refreshData(); refreshLiveScores(); }
   });
 
