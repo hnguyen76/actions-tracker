@@ -47,9 +47,10 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   data). Read it for analysis only. Same for `data/history/*.csv` unless asked.
 - Rules in `src/actions_tracker/rules.py` are frozen forward tests: do not change their thresholds unless the
   owner explicitly asks to drop/replace one. Never recommend real-money bets on rules still being tested.
-- The Decision card's "Cách của bạn" (current rule: the docstring of `analysis/my_method.py`): from 2026-12-01,
-  spread, total and moneyline in NFL/NCAAF/NBA when the majority side has at least 5 distinct experts; Mon–Fri ET
-  follow that side, Sat–Sun fade it. Older rows keep the rule of their date. A shown pick and its line stay
+- The Decision card's "Cách của bạn" (current rule: the docstring of `analysis/my_method.py`): from 2026-12-26
+  (owner's option C), spread, total and moneyline in NFL/NCAAF/NBA, Mon–Fri ET only: follow the majority side when
+  it has at least 3 distinct experts. Sat–Sun is not bet (the weekend fade stays tracked in the Results tab).
+  2026-12-01 to 12-25: 5 experts, Mon–Fri follow, Sat–Sun fade. Older rows keep the rule of their date. A shown pick and its line stay
   locked through grading. The owner MAY change it any time — follow the
   "Sửa Cách của bạn" section of the project skill `.claude/skills/bettingskill/SKILL.md` (back-test first).
 - 2H: from 2026-11-29 only the NFL 2H spread strategy is staked (0.5u, owner's choice); 2H totals, NBA, NCAAF and

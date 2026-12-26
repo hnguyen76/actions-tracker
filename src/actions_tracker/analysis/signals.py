@@ -16,7 +16,7 @@ import pandas as pd
 
 from actions_tracker.analysis.consensus import bucket_of
 from actions_tracker.analysis.split_results import excluded_from_average
-from actions_tracker.analysis.my_method import (CURRENT_METHOD_FROM, CURRENT_MIN_VOTES, MIN_PICKS,
+from actions_tracker.analysis.my_method import (CURRENT_METHOD_FROM, MIN_PICKS, current_min_votes,
                                                 WEEKEND_FOLLOW_FROM)
 from actions_tracker.config import FORM_UNITS, TZ
 
@@ -216,7 +216,7 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, s
     if current_rule:
         if "votes" not in graded:
             return None
-        graded = graded[(pd.to_numeric(graded["votes"], errors="coerce") >= CURRENT_MIN_VOTES)
+        graded = graded[(pd.to_numeric(graded["votes"], errors="coerce") >= current_min_votes(et_date))
                         & (graded["market"] == getattr(play, "market", None))]
     if day_group == "T7-CN":
         if not current_rule:

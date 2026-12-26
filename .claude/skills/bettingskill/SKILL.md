@@ -235,6 +235,11 @@ quy tắc đó; khi đó nói rõ kết quả forward test cũ không còn so s�
 
 ### Nhật ký cách bet
 
+- 26/12/2026: owner chọn **cách C**. Từ 26/12 (giờ ET), T2–6 theo bên đông khi bên đó có **≥ 3 expert**
+  (trước đó ≥ 5); T7–CN **không đặt**, chỉ theo dõi đánh ngược ở tab Kết quả. Kèo cuối tuần đã hiện trước khi đổi
+  vẫn giữ và chấm như cũ; chỉ ngừng tạo kèo cuối tuần mới. Back-test trước khi đổi: live 5/11–14/12 T2–6 ≥ 3 đi 72-45 (61,5%,
+  +20u), T2–6 ≥ 5 đi 16-13; T7–CN đánh ngược ≥ 5 đi 42-53 (−15u). Lịch sử mùa (đếm picks): T2–6 ≥ 3 53,9%,
+  T7–CN đánh ngược ≥ 5 50,4%. Từ 1/12 đến 14/12 cách cũ đi 15-25 (−11,6u), thua chủ yếu cuối tuần.
 - 30/11/2026: không đổi ngưỡng hay stake; sửa tính nhất quán của kèo đã phát. Một kèo trong
   **Cách của bạn** chỉ xuất hiện khi có line thật, rồi khóa pick/line/odds/tỷ lệ expert/stake ở lần đầu đủ
   điều kiện trước kickoff. Pick expert hoặc line đến muộn không được làm kèo đã phát biến mất hay đổi giá;

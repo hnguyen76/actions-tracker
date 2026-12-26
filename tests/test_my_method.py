@@ -326,3 +326,63 @@ def test_half_unit_weekend_play_has_half_unit_profit_and_weighted_roi():
     row = season_summary(plays).query("league == 'nfl' and week == 12 and day_group == 'T7-CN'").iloc[0]
     assert round(row.units, 4) == round(100 / 110 * .5 - 1, 4)
     assert round(row.roi, 4) == round((100 / 110 * .5 - 1) / 1.5, 4)
+
+
+def test_option_c_follows_weekdays_from_three_experts_and_drops_weekends():
+    cg = _cg([
+        # Mon 2026-12-28: 3 experts on the majority -> follow (was 5 before option C)
+        dict(game_id=40, league="nfl", market="spread", start_time="2026-12-28T18:00:00Z", side="home",
+             votes=3, total_votes=5, side_result="win"),
+        # Mon, only 2 experts -> not part of the method
+        dict(game_id=41, league="nba", market="total", start_time="2026-12-29T00:00:00Z", side="over",
+             votes=2, total_votes=3, side_result="win"),
+        # Sun 2026-12-27: weekend is tracked only now -> no pick, even with 6 experts
+        dict(game_id=42, league="nfl", market="spread", start_time="2026-12-27T18:00:00Z", side="home",
+             votes=6, total_votes=7, side_result="loss"),
+        # Fri 2026-12-25 keeps the five-expert rule of its date
+        dict(game_id=43, league="nba", market="spread", start_time="2026-12-25T20:00:00Z", side="away",
+             votes=3, total_votes=4, side_result="win"),
+    ])
+    picks = pd.DataFrame([dict(game_id=40, market="spread", pick_side="home", line=-3.0, close_line=-3.5)])
+    out = decision_method_plays(cg, picks).set_index("game_id")
+    assert set(out.index) == {40}
+    assert (out.loc[40, "method"], out.loc[40, "pick"], out.loc[40, "line"], out.loc[40, "result"]) == \
+        ("follow", "HOM", -3.5, "win")
+    ledger = my_method_plays(cg, picks).set_index("game_id")
+    assert set(ledger.index) == {40}
+
+
+def test_option_c_keeps_weekend_picks_already_shown_and_issues_no_new_ones(tmp_path):
+    conn = db.connect(tmp_path / "option_c.db")
+    row = dict(league="nfl", market="spread", match="A@B", crowd="B", total_votes=8, bet_side="home", pick="B",
+               line=-3.0, odds=-110, stake_u=1.0, status="pending", result=None)
+    rows = pd.DataFrame([
+        row | dict(game_id=50, start_time="2026-12-26T18:00:00Z", et_date="2026-12-26", day_group="T7-CN",
+                   votes=6, method="fade", bet_side="away", pick="A"),     # Saturday, already started
+        row | dict(game_id=51, start_time="2026-12-27T18:00:00Z", et_date="2026-12-27", day_group="T7-CN",
+                   votes=6, method="fade", bet_side="away", pick="A"),     # Sunday, shown before C -> kept
+        row | dict(game_id=52, start_time="2026-12-28T18:00:00Z", et_date="2026-12-28", day_group="T2-6",
+                   votes=3, method="follow"),                              # Monday, 3 experts -> kept
+    ], columns=DECISION_PLAY_COLS)
+    # Locks issued under the rule before option C (written directly: that rule needed five experts).
+    cols = ["game_id", "market", "league", "start_time", "et_date", "day_group", "match", "crowd", "votes",
+            "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "locked_at", "line_source",
+            "line_captured_at"]
+    seeded = rows.assign(locked_at="2026-12-26T00:00:00Z", line_source="ESPN", line_captured_at="2026-12-26T00:00:00Z")
+    for r in seeded[cols].itertuples(index=False):
+        conn.execute(f"INSERT INTO decision_method_locks({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                     tuple(r))
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 3
+    out = lock_decision_method_plays(conn, pd.DataFrame(columns=DECISION_PLAY_COLS), pd.DataFrame(),
+                                     "2026-12-26T21:00:00Z")
+    kept = sorted(int(x[0]) for x in conn.execute("SELECT game_id FROM decision_method_locks"))
+    assert kept == [50, 51, 52]
+    assert set(pd.to_numeric(out["game_id"]).astype(int)) == {50, 51, 52}
+    # A new weekend candidate is never issued under option C.
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) "
+                 "VALUES (53,'spread','away',3,-110,'2026-12-26T20:55:00Z','ESPN')")
+    out = lock_decision_method_plays(conn, decision_method_plays(_cg([dict(
+        game_id=53, league="nfl", market="spread", start_time="2026-12-27T18:00:00Z", side="home",
+        votes=6, total_votes=8, side_result=None, status=None)]), pd.DataFrame()), pd.DataFrame(), "2026-12-26T21:00:00Z")
+    assert 53 not in set(pd.to_numeric(out["game_id"]).astype(int))
+    conn.close()
