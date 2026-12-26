@@ -4,7 +4,7 @@ A scheduled task (scripts/alert_task.py, every 5 minutes) calls `python -m actio
 with picks kicks off within ALERT_WINDOW_MIN minutes and has not been announced yet, fresh data is collected
 first, then one message per kickoff time is sent: every game at that time with its spread / total / moneyline
 decision, the same as the "Quyết định" card on the dashboard (rule/consensus totals need
-TOTAL_MIN_EXPERTS; the user's weekday method can start at two majority-side experts). Credentials live in
+TOTAL_MIN_EXPERTS; the user's method follows its dated thresholds). Credentials live in
 gitignored files: .telegram_bot_token and .telegram_chat_id.
 """
 

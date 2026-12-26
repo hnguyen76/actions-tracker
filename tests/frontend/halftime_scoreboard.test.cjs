@@ -280,6 +280,13 @@ test('bet strip: pick and margin, no state pill and no ATS explanation line', ()
   assert.equal(h.nodes('asb-bet-ats').length, 0);
 });
 
+test('an explicitly empty play list renders the score without a bet strip', () => {
+  const h = harness();
+  h.api.render(h.host, [game({ plays: [], market: 'spread', bet_side: 'away', line: 10 })]);
+  assert.equal(h.nodes('asb-score').length, 2);
+  assert.equal(h.nodes('asb-bet').length, 0);
+});
+
 test('one live game keeps every distinct spread and total bet strip', () => {
   const h = harness();
   h.api.render(h.host, [game({ plays: [

@@ -190,9 +190,8 @@ def _weekly_pick_record(play, method_plays: pd.DataFrame) -> tuple[str, str, str
 def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, str, dict] | None:
     """Season record for this share bucket, never mixed with the live expert count.
 
-    The record is matched to the dated method. From 2026-12-01, both weekday follow and weekend fade rows
-    require at least five experts on the majority side across every supported market. Older rows preserve the
-    weekend spread-only behavior active on their date.
+    Match the market and majority-side threshold for the kickoff date. Before December 2026,
+    weekend rows use the spread-only behavior active on their date.
     """
     day_group = getattr(play, "day_group", None)
     if play is None or history_plays is None or history_plays.empty or day_group not in ("T2-6", "T7-CN"):
@@ -208,7 +207,8 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, s
     bucket = bucket_of(100.0 * float(votes) / float(total))
     method = getattr(play, "method", None)
     if method not in ("follow", "fade"):
-        method = "follow" if day_group == "T2-6" or str(getattr(play, "et_date", "")) >= WEEKEND_FOLLOW_FROM else "fade"
+        follow_weekend = WEEKEND_FOLLOW_FROM <= et_date < CURRENT_METHOD_FROM
+        method = "follow" if day_group == "T2-6" or follow_weekend else "fade"
     graded = history_plays[
         (history_plays["day_group"] == day_group)
         & history_plays["side_result"].isin(["win", "loss", "push"])
@@ -216,7 +216,8 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, s
     if current_rule:
         if "votes" not in graded:
             return None
-        graded = graded[(pd.to_numeric(graded["votes"], errors="coerce") >= current_min_votes(et_date))
+        minimum = current_min_votes(et_date)
+        graded = graded[(pd.to_numeric(graded["votes"], errors="coerce") >= minimum)
                         & (graded["market"] == getattr(play, "market", None))]
     if day_group == "T7-CN":
         if not current_rule:
@@ -249,10 +250,10 @@ def _history_pick_record(play, history_plays: pd.DataFrame) -> tuple[str, str, s
     tone = "🟢" if wins > losses else "🔴" if losses > wins else "⚪"
     push_text = f" · {pushes} hòa" if pushes else ""
     label = bucket.replace("-", "–")
-    period = ("Mon–Fri · follow, ≥5 expert" if day_group == "T2-6" and current_rule else
+    period = (f"Mon–Fri · follow, ≥{minimum} expert" if day_group == "T2-6" and current_rule else
               "Mon–Fri · follow" if day_group == "T2-6" else
               "Sat–Sun · follow ≥75%, ≥5 expert" if method == "follow" else
-              "Sat–Sun · fade, ≥5 expert" if current_rule else "Sat–Sun · fade spread")
+              f"Sat–Sun · fade, ≥{minimum} expert" if current_rule else "Sat–Sun · fade spread")
     text = (f"Lịch sử mùa NFL/NCAAF ({period}, pick_count) · {label}%: {len(graded)} trận"
             f" · {wins} thắng · {losses} thua{push_text}")
     return _signal(tone, text, "season_ratio_record", period=period, bucket=label,

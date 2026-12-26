@@ -48,8 +48,8 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 - Rules in `src/actions_tracker/rules.py` are frozen forward tests: do not change their thresholds unless the
   owner explicitly asks to drop/replace one. Never recommend real-money bets on rules still being tested.
 - The Decision card's "Cách của bạn" (current rule: the docstring of `analysis/my_method.py`): from 2026-12-26
-  (owner's option C), spread, total and moneyline in NFL/NCAAF/NBA, Mon–Fri ET only: follow the majority side when
-  it has at least 3 distinct experts. Sat–Sun is not bet (the weekend fade stays tracked in the Results tab).
+  for spread, total and moneyline in NFL/NCAAF/NBA, follow the majority with at least 3 distinct experts
+  on Mon–Fri ET and fade the majority with at least 5 distinct experts on Sat–Sun ET.
   2026-12-01 to 12-25: 5 experts, Mon–Fri follow, Sat–Sun fade. Older rows keep the rule of their date. A shown pick and its line stay
   locked through grading. The owner MAY change it any time — follow the
   "Sửa Cách của bạn" section of the project skill `.claude/skills/bettingskill/SKILL.md` (back-test first).

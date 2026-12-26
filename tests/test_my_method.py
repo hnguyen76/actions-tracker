@@ -1,4 +1,4 @@
-"""The user's dated method, including legacy rules and the current five-expert threshold."""
+"""The user's dated method, including legacy rules and the weekday/weekend expert thresholds."""
 
 import pandas as pd
 
@@ -328,7 +328,7 @@ def test_half_unit_weekend_play_has_half_unit_profit_and_weighted_roi():
     assert round(row.roi, 4) == round((100 / 110 * .5 - 1) / 1.5, 4)
 
 
-def test_option_c_follows_weekdays_from_three_experts_and_drops_weekends():
+def test_follow_three_weekdays_and_fade_five_weekends_by_kickoff_et():
     cg = _cg([
         # Mon 2026-12-28: 3 experts on the majority -> follow (was 5 before option C)
         dict(game_id=40, league="nfl", market="spread", start_time="2026-12-28T18:00:00Z", side="home",
@@ -336,23 +336,36 @@ def test_option_c_follows_weekdays_from_three_experts_and_drops_weekends():
         # Mon, only 2 experts -> not part of the method
         dict(game_id=41, league="nba", market="total", start_time="2026-12-29T00:00:00Z", side="over",
              votes=2, total_votes=3, side_result="win"),
-        # Sun 2026-12-27: weekend is tracked only now -> no pick, even with 6 experts
+        # Sun 2026-12-27: six on the home side qualify for the fade.
         dict(game_id=42, league="nfl", market="spread", start_time="2026-12-27T18:00:00Z", side="home",
              votes=6, total_votes=7, side_result="loss"),
+        # Even 4 of 7 and 4 of 4 fall below the weekend floor.
+        dict(game_id=44, league="nfl", market="spread", start_time="2026-12-28T01:20:00Z", side="away",
+             votes=4, total_votes=7, side_result="win"),
+        dict(game_id=45, league="ncaaf", market="total", start_time="2026-12-26T20:00:00Z", side="under",
+             votes=4, total_votes=4, side_result="win"),
+        # Monday UTC is still Sunday ET.
+        dict(game_id=46, league="nba", market="total", start_time="2026-12-28T01:00:00Z", side="under",
+             votes=5, total_votes=9, side_result="win"),
+        dict(game_id=47, league="ncaaf", market="ml", start_time="2026-12-26T21:00:00Z", side="away",
+             votes=5, total_votes=5, side_result="loss"),
         # Fri 2026-12-25 keeps the five-expert rule of its date
         dict(game_id=43, league="nba", market="spread", start_time="2026-12-25T20:00:00Z", side="away",
              votes=3, total_votes=4, side_result="win"),
     ])
     picks = pd.DataFrame([dict(game_id=40, market="spread", pick_side="home", line=-3.0, close_line=-3.5)])
     out = decision_method_plays(cg, picks).set_index("game_id")
-    assert set(out.index) == {40}
+    assert set(out.index) == {40, 42, 46, 47}
+    for gid, pick, result in [(42, "AWY", "win"), (46, "Over", "loss"), (47, "HOM", "win")]:
+        assert tuple(out.loc[gid, ["method", "pick", "stake_u", "result"]]) == ("fade", pick, 1.0, result)
     assert (out.loc[40, "method"], out.loc[40, "pick"], out.loc[40, "line"], out.loc[40, "result"]) == \
         ("follow", "HOM", -3.5, "win")
     ledger = my_method_plays(cg, picks).set_index("game_id")
-    assert set(ledger.index) == {40}
+    assert set(ledger.index) == {40, 42}
+    assert ledger.loc[42, "method"] == "fade"
 
 
-def test_option_c_keeps_weekend_picks_already_shown_and_issues_no_new_ones(tmp_path):
+def test_weekend_fade_keeps_previous_locks_and_issues_new_ones_pregame(tmp_path):
     conn = db.connect(tmp_path / "option_c.db")
     row = dict(league="nfl", market="spread", match="A@B", crowd="B", total_votes=8, bet_side="home", pick="B",
                line=-3.0, odds=-110, stake_u=1.0, status="pending", result=None)
@@ -364,7 +377,7 @@ def test_option_c_keeps_weekend_picks_already_shown_and_issues_no_new_ones(tmp_p
         row | dict(game_id=52, start_time="2026-12-28T18:00:00Z", et_date="2026-12-28", day_group="T2-6",
                    votes=3, method="follow"),                              # Monday, 3 experts -> kept
     ], columns=DECISION_PLAY_COLS)
-    # Locks issued under the rule before option C (written directly: that rule needed five experts).
+    # Simulate existing weekend and weekday locks.
     cols = ["game_id", "market", "league", "start_time", "et_date", "day_group", "match", "crowd", "votes",
             "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "locked_at", "line_source",
             "line_captured_at"]
@@ -378,11 +391,33 @@ def test_option_c_keeps_weekend_picks_already_shown_and_issues_no_new_ones(tmp_p
     kept = sorted(int(x[0]) for x in conn.execute("SELECT game_id FROM decision_method_locks"))
     assert kept == [50, 51, 52]
     assert set(pd.to_numeric(out["game_id"]).astype(int)) == {50, 51, 52}
-    # A new weekend candidate is never issued under option C.
+    # A fresh weekend candidate and quote issue a new pick only once.
     conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) "
                  "VALUES (53,'spread','away',3,-110,'2026-12-26T20:55:00Z','ESPN')")
-    out = lock_decision_method_plays(conn, decision_method_plays(_cg([dict(
+    current = decision_method_plays(_cg([dict(
         game_id=53, league="nfl", market="spread", start_time="2026-12-27T18:00:00Z", side="home",
-        votes=6, total_votes=8, side_result=None, status=None)]), pd.DataFrame()), pd.DataFrame(), "2026-12-26T21:00:00Z")
-    assert 53 not in set(pd.to_numeric(out["game_id"]).astype(int))
+        votes=5, total_votes=8, side_result=None, status=None)]), pd.DataFrame())
+    out = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-26T21:00:00Z")
+    assert sorted(out.game_id) == [50, 51, 52, 53]
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) "
+                 "VALUES (53,'spread','away',4,-108,'2026-12-26T21:01:00Z','ESPN')")
+    out = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-26T21:02:00Z")
+    assert sorted(out.game_id) == [50, 51, 52, 53]
+    locked = out.set_index("game_id")
+    assert locked.loc[51, "line"] == -3
+    assert tuple(locked.loc[53, ["method", "pick", "line", "odds", "stake_u"]]) == ("fade", "AWY", 3, -110, 1)
+    conn.close()
+
+
+def test_weekend_resumption_never_backfills_already_started_games(tmp_path):
+    conn = db.connect(tmp_path / "no_backfill.db")
+    cg = _cg([dict(game_id=60, league="nfl", market=market, start_time="2026-12-26T18:00:00Z", side=side,
+                   votes=5, total_votes=8, side_result=None, status=None)
+              for market, side in [("spread", "home"), ("total", "under"), ("ml", "home")]])
+    current = decision_method_plays(cg, pd.DataFrame())
+    assert len(current) == 3
+    issued = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-26T18:00:00Z")
+    assert issued.empty
+    assert merge_locked_weekend_method(my_method_plays(cg, pd.DataFrame()), issued).empty
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 0
     conn.close()

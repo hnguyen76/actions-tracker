@@ -3,6 +3,7 @@
 import json
 
 import pandas as pd
+import pytest
 
 from actions_tracker.analysis.signals import (SIGNAL_COLS, expert_pick_totals, expert_sides,
                                              include_live_decisions, signals)
@@ -282,12 +283,13 @@ def test_new_weekend_follow_signal_never_mixes_the_old_fade_record():
     assert any("Sat–Sun · follow ≥75%, ≥5 expert" in text and "1 thắng · 1 thua" in text for text in texts)
 
 
-def test_current_weekend_signal_uses_same_market_and_five_majority_vote_floor():
+@pytest.mark.parametrize("date", ["2026-12-05", "2026-12-26"])
+def test_current_weekend_signal_uses_same_market_and_five_majority_vote_floor(date):
     decisions = _df([dict(game_id=90, market="total", bet_side="over")],
                     ["game_id", "market", "bet_side"])
     plays = pd.DataFrame([dict(
-        game_id=90, league="nba", market="total", start_time="2026-12-05T20:00:00Z",
-        et_date="2026-12-05", day_group="T7-CN", method="fade", votes=5, total_votes=8, result=None,
+        game_id=90, league="nba", market="total", start_time=f"{date}T20:00:00Z",
+        et_date=date, day_group="T7-CN", method="fade", votes=5, total_votes=8, result=None,
     )])
     history = pd.DataFrame([
         dict(day_group="T7-CN", market="total", bucket="60-75", side_result="loss", votes=5, total_votes=8),
@@ -300,6 +302,22 @@ def test_current_weekend_signal_uses_same_market_and_five_majority_vote_floor():
     row = got[got["signal_kind"] == "season_ratio_record"].iloc[0]
     assert row["text"] == ("Lịch sử mùa NFL/NCAAF (Sat–Sun · fade, ≥5 expert, pick_count) · 60–75%: "
                            "2 trận · 1 thắng · 1 thua")
+
+
+def test_weekday_signal_uses_three_majority_votes_after_dec_26():
+    decisions = pd.DataFrame([dict(game_id=90, market="spread", bet_side="away")])
+    plays = pd.DataFrame([dict(
+        game_id=90, league="nfl", market="spread", start_time="2026-12-28T20:00:00Z",
+        et_date="2026-12-28", day_group="T2-6", method="follow", votes=3, total_votes=5, result=None,
+    )])
+    history = pd.DataFrame([
+        dict(day_group="T2-6", market="spread", bucket="60-75", side_result="loss", votes=2, total_votes=3),
+        dict(day_group="T2-6", market="spread", bucket="60-75", side_result="win", votes=3, total_votes=5),
+    ])
+    got = signals(decisions, **_NO, forecast=pd.DataFrame(), method_plays=plays, history_plays=history)
+    row = got[got["signal_kind"] == "season_ratio_record"].iloc[0]
+    assert row["text"] == ("Lịch sử mùa NFL/NCAAF (Mon–Fri · follow, ≥3 expert, pick_count) · 60–75%: "
+                           "1 trận · 1 thắng · 0 thua")
 
 
 def test_parse_open_and_summary():

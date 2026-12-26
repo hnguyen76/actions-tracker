@@ -86,7 +86,7 @@ def decisions(rule_plays: pd.DataFrame, rule_summary: pd.DataFrame, upcoming: pd
             continue
         if m is not None:  # same side: keep a passed bet; otherwise the user's method is the visible action
             reason = f"{_mine_reason(m)} — cùng bên với quy tắc · " + reason
-            # A collecting/failed rule must not hide the user's weekday decision (especially a 2-expert total).
+            # A collecting/failed rule must not hide the user's locked decision.
             # A passed rule remains a real bet because that is the stronger action.
             action = "bet" if action == "bet" else "mine"
             if action == "mine":
