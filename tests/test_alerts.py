@@ -227,3 +227,21 @@ def test_rising_message_lists_heavy_markets():
     rows = _board({1: 5, 2: 12}).to_dict("records")
     [msg] = alerts.rising_messages(rows[:1], heavy=rows[1:])
     assert msg.index("Kèo vừa lên") < msg.index("Kèo đang ≥ 10 picks</b> · 1 kèo") < msg.index("(12 picks)")
+
+
+def test_weekend_alert_keeps_frozen_fade_total_when_consensus_drops():
+    from actions_tracker.analysis.decisions import decisions
+
+    now = "2026-12-26T18:00:00Z"
+    game = dict(id=5, league="ncaaf", start_time="2026-12-26T18:15:00Z", home_abbr="UNC", away_abbr="ILL")
+    method = pd.DataFrame([dict(game_id=5, league="ncaaf", start_time=game["start_time"], et_date="2026-12-26",
+                                match="ILL@UNC", market="total", method="fade", crowd="Under", votes=5, total_votes=5,
+                                bet_side="over", pick="Over", line=47.5, stake_u=1.0, status="pending")])
+    tables = {
+        "Decision_Method": method,
+        "Decisions": decisions(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), now, method),
+        "Upcoming_Board": pd.DataFrame([dict(game_id=5, market="total", total_votes=4)]),
+    }
+    [msg] = alerts.build_messages([game], tables, now)
+    assert "⭐ Total: <b>Over 47,5</b> · 5 expert lúc phát · 4 hiện tại · ĐẶT 1u" in msg
+    assert "ngược đám đông Under 5/5" in msg

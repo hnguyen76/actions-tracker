@@ -45,7 +45,8 @@ keeping established betting terms in English (spread, total, moneyline, favorite
   explicitly asks to remove, replace, or modify a rule. Do not present unvalidated rules as real-money advice.
 - Historical Decision rows keep the method active on their ET date. From 2026-12-01, "Cách của bạn" uses
   spread/total/moneyline in NFL/NCAAF/NBA when the majority side has at least 5 distinct expert picks:
-  Monday–Friday follows that side and Saturday–Sunday fades it, at 1u. Once shown, a recommendation and its
+  Monday–Friday follows that side and Saturday–Sunday fades it, at 1u. From 2026-12-26 ET the weekday
+  minimum is 3 distinct experts and the weekend minimum remains 5. Once shown, a recommendation and its
   line remain locked through grading. The Nov 29–30 weekend keeps its former 75% follow rule and sizing.
 - `Research_Journal` is private: `build_site` must remove it from the embedded page data and expose it only
   through the password-checked Cloudflare Pages Worker route. Never copy betting-skill/playbook prose into a

@@ -116,3 +116,23 @@ def test_unverified_method_not_shown_as_actionable_pick():
     rule = pd.DataFrame([play("r1", 1, "away", "BUF", line=-3, market="spread", start=start)])
     result = decisions(rule, summary(r1="collecting"), pd.DataFrame(), now, method).iloc[0]
     assert (result.action, result.pick, result.stake_u) == ("paper", "BUF -3", 0.0)
+
+
+def test_restored_weekend_decision_counts_distinct_experts_on_one_side():
+    from actions_tracker.analysis.consensus import consensus_games
+    from actions_tracker.analysis.my_method import decision_method_plays
+
+    now = "2026-12-26T18:00:00Z"
+    pick = dict(league="nba", game_id=4, market="ml", start_time="2026-12-27T01:00:00Z",
+                created_at=now, status="scheduled", away_abbr="NYK", home_abbr="BOS",
+                side_result=None, close_odds=-105, opp_close_odds=-115, line_source=None)
+    rows = [pick | dict(expert_id=i, pick_side="home") for i in (1, 2, 3, 4, 4)]
+    rows.append(pick | dict(expert_id=6, pick_side="away"))
+    picks = pd.DataFrame(rows)
+    assert decision_method_plays(consensus_games(picks), picks).empty
+    rows.append(pick | dict(expert_id=5, pick_side="home"))
+    picks = pd.DataFrame(rows)
+    method = decision_method_plays(consensus_games(picks), picks)
+    [result] = decisions(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), now, method).itertuples()
+    assert (result.action, result.pick, result.stake_u) == ("mine", "NYK", 1.0)
+    assert "ngược đám đông BOS 5/6" in result.reason

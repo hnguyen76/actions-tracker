@@ -235,6 +235,7 @@ quy tắc đó; khi đó nói rõ kết quả forward test cũ không còn so s�
 
 ### Nhật ký cách bet
 
+- 26/12/2026 (cập nhật sau cách C) Chủ tài khoản bật lại Fade T7–CN từ 5 expert cùng phía đa số, giữ Follow T2–6 từ 3 expert theo ngày ET cho NFL/NCAAF/NBA, spread/total/ML. Giữ line đã phát, không thêm hồi tố. Back-test NFL/NCAAF đến 14/11 theo lượt pick, T2–6 82–70–3 (n=152, 53,95%, ROI +1,72%), T7–CN 170–167–4 (n=337, 50,45%, ROI −3,58%). Hòa vốn ở giá −110 là 52,38%.
 - 26/12/2026: owner chọn **cách C**. Từ 26/12 (giờ ET), T2–6 theo bên đông khi bên đó có **≥ 3 expert**
   (trước đó ≥ 5); T7–CN **không đặt**, chỉ theo dõi đánh ngược ở tab Kết quả. Kèo cuối tuần đã hiện trước khi đổi
   vẫn giữ và chấm như cũ; chỉ ngừng tạo kèo cuối tuần mới. Back-test trước khi đổi: live 5/11–14/12 T2–6 ≥ 3 đi 72-45 (61,5%,
