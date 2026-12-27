@@ -3480,7 +3480,10 @@ const DATA = /*__DATA__*/null;
       h.classList.toggle("is-empty", !list.length);
       host.hidden = !list.length;
       if (market === "ml") h.hidden = !list.length;
-      renderTable("decide-table-" + market, list, cols, null, Object.assign({}, DECISION_HOT, { detail: decisionDetail }));
+      // Details (splits, signals, news) open on a tap: on a wide screen every pick used to show them, which pushed
+      // the live scores thousands of pixels down.
+      renderTable("decide-table-" + market, list, cols, null, Object.assign({}, DECISION_HOT,
+        { detail: decisionDetail, collapsibleDetail: true, lazyDetail: true }));
     };
     section("spread");
     section("total");

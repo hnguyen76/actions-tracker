@@ -136,7 +136,7 @@ def test_news_command_refreshes_and_rebuilds_without_collecting_picks(tmp_path, 
     assert 'Donate for me' in html and 'https://venmo.com/u/H13unguyen' in html
     assert 'id="zelle-donate"' in html and 'https://enroll.zellepay.com/qr-codes?data=' in html
     assert '4708945321' in html and 'navigator.clipboard.writeText(number)' in html
-    assert 'const DECISION_HOT' in html and 'Object.assign({}, DECISION_HOT, { detail: decisionDetail })' in html
+    assert 'const DECISION_HOT' in html and '{ detail: decisionDetail, collapsibleDetail: true, lazyDetail: true }' in html
 
 
 def test_build_command_uses_existing_database_without_network(tmp_path, monkeypatch):
