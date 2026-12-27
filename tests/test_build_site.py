@@ -647,3 +647,10 @@ def test_every_chart_is_skipped_when_chartjs_did_not_load():
     for i in starts:
         line_start = html.rfind("\n", 0, i)
         assert "typeof Chart" in html[max(0, i - 1500):i], html[line_start:i + 40]
+
+
+def test_decision_pick_details_open_on_tap_not_by_default(tmp_path):
+    # On a wide screen (PC, car browser) every pick's details used to be open, pushing live scores far down.
+    html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
+    call = html[html.index('renderTable("decide-table-" + market'):]
+    assert "collapsibleDetail: true, lazyDetail: true" in call[:300]
