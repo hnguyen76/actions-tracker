@@ -23,6 +23,7 @@
 <script src="scoreboard.js?v=__STATIC_V__"></script>
 <script src="live-scores.js?v=__STATIC_V__"></script>
 <script src="second-half.js?v=__STATIC_V__"></script>
+<script src="football-schedule.js?v=__STATIC_V__"></script>
 <script src="snapshot-loader.js?v=__STATIC_V__"></script>
 <script src="soccer.js?v=__STATIC_V__"></script>
 <script src="soccer-live.js?v=__STATIC_V__"></script>
@@ -1192,13 +1193,15 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
   </section>
 
   <section class="panel" id="tab-playoff">
-    <div class="card playoff-predict-card">
+    <div class="card fs-calendar" id="cfp-schedule" hidden></div>
+    <div class="card fs-calendar" id="nfl-schedule" hidden></div>
+    <div class="card playoff-predict-card" id="nfl-projection" data-fold="nfl-projection">
       <div class="playoff-head"><h2>🏈 NFL · Cây playoff dự đoán</h2><span class="pill info">5.000 MÔ PHỎNG</span></div>
       <p class="note">Kết quả mỗi trận làm thay đổi record, point differential và lịch còn lại; S21 chạy lại mô hình rồi tự đổi seed trong cây.</p>
       <div class="prediction-summary" id="nfl-prediction-summary"></div>
       <div class="bracket-scroll"><div class="bracket-grid nfl-bracket" id="nfl-prediction-tree"></div></div>
     </div>
-    <div class="card playoff-predict-card">
+    <div class="card playoff-predict-card" id="cfp-projection">
       <div class="playoff-head"><h2>🏆 NCAAF · Cây CFP dự đoán</h2><span class="pill info">TOP 12</span></div>
       <p class="note">Dựa trên CFP rank, record, point differential và conference leader. Seed 1–4 được nghỉ vòng đầu.</p>
       <div class="prediction-summary" id="ncaaf-prediction-summary"></div>
@@ -1214,7 +1217,8 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     </div>
     <div class="card playoff-hero" data-fold="cfp">
       <div class="playoff-head"><h2>🏆 NCAAF · CFP</h2><span class="pill info">TOP 12</span></div>
-      <p class="note">CFP Rankings + 5 conference leaders · % là dự đoán của site, không phải ESPN.</p>
+      <p id="cfp-projection-info" class="note">CFP Rankings + 5 conference leaders · % là dự đoán của site, không phải ESPN.</p>
+      <p id="cfp-field-info" class="note" hidden>Bảng xếp hạng tại ngày chọn đội và kết quả từng vòng là hai thông tin riêng. Seed là vị trí trong nhánh đấu.</p>
       <div class="table-scroll" id="ncaaf-playoff-table"></div>
     </div>
     <div class="card" data-fold="ncaaf-standings">
@@ -1227,7 +1231,7 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <h2>ⓘ Mô hình</h2>
       <div class="model-grid">
         <p><b>NFL</b><span>Record + point differential + sân nhà + lịch còn lại. Division winners trước, sau đó 3 wildcards; tiebreak được xấp xỉ.</span></p>
-        <p><b>NCAAF</b><span>CFP rank + record + point differential + đội đang dẫn conference. Auto-bid dùng 5 conference leaders cao nhất hiện tại.</span></p>
+        <p id="cfp-model-info"><b>NCAAF</b><span>CFP rank + record + point differential + đội đang dẫn conference. Auto-bid dùng 5 conference leaders cao nhất hiện tại.</span></p>
       </div>
     </div>
     <div class="card playoff-hero" id="nba-playoff-card" data-fold="nba-standings" hidden>
@@ -5652,7 +5656,8 @@ const DATA = /*__DATA__*/null;
     r.logo ? el("img", { src: r.logo, alt: "", loading: "lazy" }) : null,
     el("b", { text: r.abbr || r.team || "–" }));
   const playoffChance = (r) => {
-    const value = Math.round(Number(r.playoff_prob || 0) * 100);
+    if (r.playoff_prob == null) return el("span", { text: r.seed ? "#" + r.seed : "–" });
+    const value = Math.round(Number(r.playoff_prob) * 100);
     const diff = Number(r.point_diff || 0);
     const facts = r.league === "nfl"
       ? `Seed hiện tại #${r.seed || "–"} · conference ${r.conf_record || "–"} · DIFF ${diff > 0 ? "+" : ""}${num(diff)}`
@@ -5661,13 +5666,39 @@ const DATA = /*__DATA__*/null;
       el("span", { class: "playoff-meter" }, el("i", { style: `width:${value}%` })),
       el("span", { class: "playoff-chance-label", text: "Cuối mùa" }), el("b", { text: `${value}%` }));
   };
-  const playoffStatus = (r) => r.picture === "field"
-    ? el("span", { class: "pill win", text: r.bid || "IN" })
-    : r.picture === "bubble" ? el("span", { class: "pill info", text: "BUBBLE" })
-      : el("span", { class: "pill dim", text: "OUT" });
-  const playoffRowClass = (r) => r.picture === "field" ? "playoff-in" : r.picture === "bubble" ? "playoff-bubble" : "";
+  const nflClinched = (r) => ["x", "y", "z", "*"].includes(r.clincher);
+  const playoffStatus = (r) => {
+    if (r.league === "nfl" && r.clincher != null) {
+      const label = r.clincher === "e" ? "Đã bị loại" : r.clincher === "z" ? "Vô địch bảng"
+        : nflClinched(r) ? "Đã vào playoff" : "Đang tranh suất";
+      return el("span", { class: "pill " + (nflClinched(r) ? "win" : r.clincher === "e" ? "dim" : "info"), text: label });
+    }
+    if (r.model === "CFP") {
+      const label = { field: "Trong nhánh đấu", eliminated: "Đã bị loại", champion: "Vô địch" };
+      return el("span", { class: "pill " + (["field", "champion"].includes(r.picture) ? "win" : "dim"),
+        text: label[r.picture] || "–" });
+    }
+    return r.picture === "field"
+      ? el("span", { class: "pill win", text: r.bid || "IN" })
+      : r.picture === "bubble" ? el("span", { class: "pill info", text: "BUBBLE" })
+        : el("span", { class: "pill dim", text: "OUT" });
+  };
+  const playoffRowClass = (r) => r.league === "nfl" && r.clincher != null
+    ? (nflClinched(r) ? "playoff-in" : r.seed && r.seed <= 7 ? "playoff-bubble" : "")
+    : ["field", "champion"].includes(r.picture) ? "playoff-in" : r.picture === "bubble" ? "playoff-bubble" : "";
 
   function playoffTab() {
+    const nflGames = T("NFL_Schedule"), cfpGames = T("CFP_Schedule");
+    const official = T("NCAAF_Playoff").some(r => r.model === "CFP");
+    if (window.FootballSchedule) {
+      FootballSchedule.render(document.getElementById("cfp-schedule"), cfpGames, T("NCAAF_Standings"), { el, tr });
+      FootballSchedule.render(document.getElementById("nfl-schedule"), nflGames, T("NFL_Standings"), { el, tr });
+    }
+    for (const id of ["cfp-projection", "cfp-projection-info", "cfp-model-info"])
+      document.getElementById(id).hidden = official;
+    document.getElementById("cfp-field-info").hidden = !official;
+    const nflSet = nflGames.some(g => g.round === "wildcard" && g.home_id && g.away_id);
+    document.getElementById("nfl-projection").hidden = nflSet;
     const bracketTeam = (r, seed) => el("div", { class: "bracket-team", title: r && r.projection_reason || "" },
       el("span", { class: "bracket-seed", text: seed ? `#${seed}` : "–" }),
       r && r.logo ? el("img", { src: r.logo, alt: "", loading: "lazy" }) : null,
@@ -5688,6 +5719,7 @@ const DATA = /*__DATA__*/null;
         bracketMatch("Seed #1 vs seed thấp nhất còn lại", { seed: 1, team: byConfSeed(conf, 1) }, null),
         bracketMatch("Hai đội thắng còn lại", null, null),
       ]));
+      nflRounds.push(bracketRound(conf + " Championship", [bracketMatch(conf, null, null)]));
     }
     nflRounds.push(bracketRound("Super Bowl", [bracketMatch("AFC Champion vs NFC Champion", null, null)]));
     document.getElementById("nfl-prediction-tree").replaceChildren(...(nflField.length ? nflRounds : [
@@ -5716,14 +5748,14 @@ const DATA = /*__DATA__*/null;
       el("span", {}, el("b", { text: "Field dự đoán" }), ` · ${[1,2,3,4,5,6,7,8,9,10,11,12].map((s) => (cfpSeed(s) || {}).abbr || "–").join(" · ")}`));
     const nflCols = [
       { label: "Seed nay → dự đoán", num: true,
-        value: (r) => `${r.seed || "–"} → ${r.projected_seed || "đang tính"}`, sort: (r) => r.projected_seed || 99 },
+        value: (r) => `${r.seed || "–"} → ${r.projected_seed || "–"}`, sort: (r) => r.seed || 99 },
       { label: "Đội", value: playoffTeam, sort: (r) => r.team },
       { label: "W-L", value: (r) => r.record },
       { label: "DIV", value: (r) => String(r.division || "").replace(/^AFC |^NFC /, "") },
       { label: "Dự báo", value: playoffChance, sort: (r) => r.playoff_prob },
-      { label: "", value: playoffStatus, sort: (r) => r.picture },
+      { label: "Trạng thái", value: playoffStatus, sort: (r) => r.clincher },
     ];
-    const nfl = T("NFL_Playoff");
+    const nfl = T("NFL_Playoff").slice().sort((a, b) => (a.seed || 99) - (b.seed || 99));
     for (const conf of ["AFC", "NFC"]) renderTable(`nfl-playoff-${conf.toLowerCase()}`,
       nfl.filter((r) => r.conference === conf), nflCols, null, { rowClass: playoffRowClass });
 
@@ -5734,8 +5766,8 @@ const DATA = /*__DATA__*/null;
       { label: "W-L", value: (r) => r.record },
       { label: "CONF", value: (r) => r.conference },
       { label: "DIFF", num: true, value: (r) => (r.point_diff > 0 ? "+" : "") + num(r.point_diff), sort: (r) => r.point_diff },
-      { label: "%", value: playoffChance, sort: (r) => r.playoff_prob },
-      { label: "", value: playoffStatus, sort: (r) => r.picture },
+      ...(official ? [] : [{ label: "%", value: playoffChance, sort: (r) => r.playoff_prob }]),
+      { label: "Trạng thái", value: playoffStatus, sort: (r) => r.picture },
     ], null, { rowClass: playoffRowClass });
 
     const select = document.getElementById("playoff-ncaaf-conf");
@@ -6174,7 +6206,7 @@ const DATA = /*__DATA__*/null;
     "nba-all": (r) => ({ title: `${fmtShort(r.start_time)} · ${r.away_abbr} @ ${r.home_abbr}`, right: MARKET_LABEL[r.market] || r.market,
       sub: `${boardSide(r, "a")} · ${boardSide(r, "b")}` }),
     "nfl-playoff-": (r) => ({ title: playoffTeam(r), right: playoffChance(r),
-      sub: [`Seed nay #${r.seed || "–"} · ${r.record} · CONF ${r.conf_record || "–"} · DIFF ${Number(r.point_diff) > 0 ? "+" : ""}${num(r.point_diff)} · `, playoffStatus(r)] }),
+      sub: [`${tr("Seed hiện tại")} #${r.seed || "–"} · ${r.record} · CONF ${r.conf_record || "–"} · DIFF ${Number(r.point_diff) > 0 ? "+" : ""}${num(r.point_diff)} · `, playoffStatus(r)] }),
     "ncaaf-playoff-table": (r) => ({ title: playoffTeam(r), right: playoffChance(r),
       sub: [`CFP ${r.rank || "NR"} · ${r.record} · ${r.conference} · `, playoffStatus(r)] }),
     "nba-playoff-": (r) => { const move = Number(r.seed_change || 0);

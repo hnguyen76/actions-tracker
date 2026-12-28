@@ -167,3 +167,55 @@ def test_pregame_playoff_matches_aliases_and_keeps_unranked_ncaaf_standings():
     assert (was.abbr, was.seed, was.playoff_prob, was.picture) == ("WSH", 11, .18, "outside")
     assert (mia.abbr, mia.record, mia.picture) == ("MIA", "6-5", "outside")
     assert pd.isna(mia.seed)
+
+
+def test_standings_use_full_record_for_bowl_games_and_keep_nfl_clinch_codes():
+    from actions_tracker.playoffs import _standing_row
+
+    team = _entry(61, "UGA", 11, 0, 1)
+    team["stats"] = [s for s in team["stats"] if s["name"] != "losses"]
+    next(s for s in team["stats"] if s["name"] == "overall")["displayValue"] = "12-1"
+    row = _standing_row(team, "ncaaf", "SEC", "", NOW)
+    assert (row["wins"], row["losses"], row["record"]) == (12, 1, "12-1")
+    nfl = _entry(2, "BUF", 13, 2, 1)
+    nfl["stats"].append({"name": "clincher", "displayValue": "z"})
+    assert _standing_row(nfl, "nfl", "AFC", "EAST", NOW)["clincher"] == "z"
+
+
+def test_official_field_overrides_estimates_without_overwriting_cfp_poll():
+    from actions_tracker.playoffs import official_cfp
+
+    teams = [{"team_id": str(i), "abbr": f"T{i}"} for i in range(1, 15)]
+    poll = [dict(row, rank=i, seed=i, projected_seed=i, playoff_prob=.8)
+            for i, row in enumerate(teams[:11] + [teams[12]], 1)]
+    games = [dict(away_id=str(i), away_seed=i, home_id=str(i - 1), home_seed=i - 1, state="final",
+                  round="first", away_score=7, home_score=14) for i in (6, 8, 10, 12)]
+    assert official_cfp(teams, poll, games) == poll
+    games.extend(dict(away_id=str(i), away_seed=i, home_id=str(i - 1), home_seed=i - 1, state="scheduled",
+                      round="quarter", away_score=None, home_score=None) for i in (2, 4))
+    field = {r["team_id"]: r for r in official_cfp(teams, poll, games)}
+    assert field["12"]["rank"] is None and field["12"]["seed"] == 12
+    assert field["13"]["rank"] == 12 and field["13"]["seed"] is None
+    assert field["12"]["picture"] == "eliminated"
+    assert sum(r["picture"] == "field" for r in field.values()) == 8
+    assert all(r["playoff_prob"] is None and r["projected_seed"] is None for r in field.values())
+    games.append(dict(round="title", away_id="1", away_seed=1, home_id="5", home_seed=5,
+                      away_score=17, home_score=20, state="final"))
+    final = {r["team_id"]: r for r in official_cfp(teams, poll, games)}
+    assert (final["5"]["picture"], final["1"]["picture"]) == ("champion", "eliminated")
+
+
+def test_playoff_calendar_cached_offline_preserves_finals_and_drops_old_seasons(tmp_path):
+    from actions_tracker.playoffs import _keep_schedule
+
+    conn = db.connect(tmp_path / "calendar.db")
+    games = [dict(event_id="1", state="final", start_time="2026-12-30T18:00:00Z"),
+             dict(event_id="2", state="scheduled", start_time="2027-01-01T18:00:00Z")]
+    _save(conn, "ncaaf", [], [], NOW, schedule=games)
+    _save(conn, "nfl", [], [], NOW, schedule=games[1:])
+    assert _keep_schedule(conn, "ncaaf", 2026, []) == games
+    assert _keep_schedule(conn, "ncaaf", 2026, [games[0] | {"state": "scheduled"}]) == games
+    assert _keep_schedule(conn, "ncaaf", 2027, []) == []
+    tables = load_playoff_tables(conn)
+    assert tables["NFL_Schedule"].to_dict("records") == games[1:]
+    assert tables["CFP_Schedule"].to_dict("records") == games
