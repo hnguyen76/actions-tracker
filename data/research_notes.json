@@ -1,6 +1,26 @@
 {
   "notes": [
     {
+      "id": "2026-12-27-nfl-fade-splits",
+      "et_date": "2026-12-27",
+      "league": "nfl",
+      "status": "hypothesis",
+      "title": "27/12 · NFL · Ngược expert vẫn có thể cùng phía public",
+      "observation": "7 kèo Fade trước trận trên 5 trận NFL, 4 thắng, 2 thua, 1 hòa, +1,68u. Spread 3–1–1 và total 1–1. Theo trung bình vé trước giờ đá, JAC −3 (64,4%) và CAR −2,5 (65,8%) cùng thắng, CLE +3 (81,2%) hòa. Cả ba đi ngược phía đa số expert dù nhận từ 60% vé. Hai kèo Under ngược phía đa số vé có kết quả khác nhau. JAC–DAL có 54 điểm, dưới 56,5. CLE–BAL có 43 điểm, vượt 42,5.",
+      "hypothesis": "Có thể tỷ lệ vé giúp phân biệt các tình huống Fade expert. Ba spread cùng phía từ 60% vé chỉ là quan sát ban đầu.",
+      "follow_up": "Giữ ngưỡng 60% vé. So sánh riêng theo giải, spread và total, dùng line đã khóa cùng tỷ lệ vé cuối trước trận. Đếm cả số trận vì JAC–DAL và CLE–BAL mỗi trận có hai kèo. Tách riêng 2H."
+    },
+    {
+      "id": "2026-12-26-ncaaf-fade-projection",
+      "et_date": "2026-12-26",
+      "league": "ncaaf",
+      "status": "hypothesis",
+      "title": "26/12 · NCAAF · Cả ba dự phóng cùng phía Fade",
+      "observation": "3 kèo trước trận, 2 thắng, 1 thua, +0,80u. Marshall–Central Michigan có 65 điểm, thắng Over 42,5 với dự phóng 47,45. Illinois–North Carolina có 49 điểm, thắng Over 47,5 với dự phóng 49,25. Dự phóng JMU thắng 8,25 điểm ủng hộ PITT +10, nhưng JMU thắng 31–17 nên PITT thua spread.",
+      "hypothesis": "Hai kèo Over cùng phía với số đông vé và dự phóng đều thắng. Mẫu ba trận chưa đủ để kết luận dự phóng cải thiện kết quả Fade.",
+      "follow_up": "Lưu dự phóng và line tại thời điểm phát. So sánh nhóm cùng phía và ngược phía theo từng thị trường, tách tỷ lệ vé khỏi tỷ lệ tiền và ghi rõ các nguồn dùng line khác nhau."
+    },
+    {
       "id": "2026-11-30-car-tb-no-clear-trap",
       "et_date": "2026-11-30",
       "start_time": "2026-12-01T01:15:00.000Z",

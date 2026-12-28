@@ -3,7 +3,7 @@
 The ESPN rows are the source of truth for records/seeds/rankings.  ``playoff_prob`` is
 our estimate, never an ESPN probability.  The NFL model simulates the remaining
 regular-season schedule; the NCAAF model scores the current CFP ranking, record,
-point differential and current conference-leader position.
+point differential and current conference-leader position until the CFP field is set.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ import pandas as pd
 import requests
 
 from actions_tracker.matching import normalize
+from actions_tracker.postseason import CFP_SCHEDULE, schedule_rows
 
 REFRESH_HOURS = 6
-PLAYOFF_CACHE_VERSION = 2
+PLAYOFF_CACHE_VERSION = 3
 NFL_SIMS = 5000
 NFL_STANDINGS = ("https://site.api.espn.com/apis/v2/sports/football/nfl/standings"
                  "?region=us&lang=en&contentorigin=espn&type=0&level=3")
@@ -38,7 +39,7 @@ CFP_RANKING = ("https://sports.core.api.espn.com/v2/sports/football/leagues/coll
 
 STANDING_COLS = ["league", "team_id", "team", "abbr", "logo", "conference", "division", "record",
                  "conf_record", "wins", "losses", "ties", "point_diff", "seed", "captured_at", "season"]
-PLAYOFF_COLS = STANDING_COLS + ["rank", "rank_source", "rank_published_at", "playoff_prob", "picture", "bid", "model", "projected_seed",
+PLAYOFF_COLS = STANDING_COLS + ["clincher", "rank", "rank_source", "rank_published_at", "playoff_prob", "picture", "bid", "model", "projected_seed",
                                     "projection_reason"]
 NBA_COLS = STANDING_COLS + ["previous_seed", "seed_change", "picture", "bid", "season_type"]
 PREGAME_COLS = ["game_id", "league", "side", "team_id", "team", "abbr", "logo", "conference", "division",
@@ -86,6 +87,12 @@ def _display(stats: dict, name: str, default="–") -> str:
 def _standing_row(entry: dict, league: str, conference: str, division: str, captured_at: str, season=None) -> dict:
     team, stats = entry.get("team", {}), _stats(entry)
     logos = team.get("logos") or []
+    # College football can omit losses and report only regular-season wins.
+    record = _display(stats, "overall")
+    parts = re.fullmatch(r"(\d+)-(\d+)(?:-(\d+))?", record)
+    counts = [float(n or 0) for n in parts.groups()] if parts else [
+        float(_value(stats, key)) for key in ("wins", "losses", "ties")
+    ]
     return {
         "league": league,
         "team_id": str(team.get("id") or ""),
@@ -94,11 +101,10 @@ def _standing_row(entry: dict, league: str, conference: str, division: str, capt
         "logo": logos[0].get("href") if logos else None,
         "conference": conference,
         "division": division,
-        "record": _display(stats, "overall"),
+        "record": record,
         "conf_record": _display(stats, "vsconf"),
-        "wins": float(_value(stats, "wins")),
-        "losses": float(_value(stats, "losses")),
-        "ties": float(_value(stats, "ties")),
+        "wins": counts[0], "losses": counts[1], "ties": counts[2],
+        "clincher": _display(stats, "clincher", "") if league == "nfl" else "",
         "point_diff": float(_value(stats, "pointDifferential", _value(stats, "differential"))),
         "seed": int(_value(stats, "playoffSeed")) or None,
         "captured_at": captured_at,
@@ -318,8 +324,9 @@ def _record_pct(record: str | None) -> float:
 
 
 def _save(conn: sqlite3.Connection, league: str, standings: list[dict], playoff: list[dict], captured_at: str,
-          source_at: str | None = None) -> None:
-    payload = json.dumps({"schema_version": PLAYOFF_CACHE_VERSION, "standings": standings, "playoff": playoff},
+          source_at: str | None = None, schedule: list[dict] | None = None) -> None:
+    payload = json.dumps({"schema_version": PLAYOFF_CACHE_VERSION, "standings": standings, "playoff": playoff,
+                          "schedule": schedule or []},
                          ensure_ascii=False, separators=(",", ":"))
     conn.execute("""INSERT INTO playoff_cache(league,payload,captured_at,source_at) VALUES (?,?,?,?)
                     ON CONFLICT(league) DO UPDATE SET payload=excluded.payload,
@@ -345,29 +352,97 @@ def _cache_supports_predictions(conn: sqlite3.Connection) -> bool:
     return bool(nfl) and all("projected_seed" in row for row in nfl)
 
 
+def official_cfp(standings: list[dict], poll: list[dict], schedule: list[dict]) -> list[dict]:
+    """Use tournament seeds, never national ranks, to resolve the actual twelve participants."""
+    seeds, eliminated, champion = {}, set(), None
+    for game in schedule:
+        for side in ("away", "home"):
+            team_id, seed = game[side + "_id"], game[side + "_seed"]
+            if team_id and seed and seeds.setdefault(team_id, seed) != seed:
+                return poll
+        a, h = game["away_score"], game["home_score"]
+        if game["state"] == "final" and a is not None and h is not None and a != h:
+            eliminated.add(game["home_id"] if a > h else game["away_id"])
+            if game["round"] == "title":
+                champion = game["away_id"] if a > h else game["home_id"]
+    if (len(seeds) != 12 or set(seeds.values()) != set(range(1, 13))
+            or not seeds.keys() <= {row["team_id"] for row in standings}):
+        return poll
+    ranked = {row["team_id"]: row for row in poll if row.get("rank")}
+    result = []
+    for team in standings:
+        key = team["team_id"]
+        if key not in seeds and key not in ranked:
+            continue
+        status = ("champion" if key == champion else "eliminated" if key in eliminated
+                  else "field" if key in seeds else "outside")
+        row = ranked.get(key, {})
+        result.append({**team, "rank": row.get("rank"), "rank_source": row.get("rank_source"),
+                       "rank_published_at": row.get("rank_published_at"),
+                       "seed": seeds.get(key), "projected_seed": None, "picture": status,
+                       "model": "CFP", "bid": "CFP" if key in seeds else "", "playoff_prob": None})
+    return sorted(result, key=lambda r: (r["seed"] or 99, r["rank"] or 99))
+
+
+def _keep_schedule(conn, league, season, games):
+    """Carry a full schedule through a transient outage or truncated board, never across seasons."""
+    row = conn.execute("SELECT payload FROM playoff_cache WHERE league=?", (league,)).fetchone()
+    try:
+        old = json.loads(row[0]).get("schedule", []) if row else []
+        old = [g for g in old if int(g["start_time"][:4]) - (int(g["start_time"][5:7]) < 7) == season]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return games
+    previous = {g["event_id"]: g for g in old}
+    if not previous:
+        return games
+    merged = {g["event_id"]: g for g in games}
+    for key, game in previous.items():
+        if key in merged:
+            if game["state"] == "final" and merged[key]["state"] != "final":
+                merged[key] = game
+        elif len(games) < len(old):
+            merged[key] = game
+    return sorted(merged.values(), key=lambda g: (g["start_time"], g["event_id"]))
+
+
 def refresh_playoff_picture(conn: sqlite3.Connection, now: str, get=requests.get, force: bool = False) -> int:
     cache = conn.execute("SELECT count(*), min(captured_at) FROM playoff_cache").fetchone()
     oldest = cache[1]
-    if (not force and cache[0] >= 3 and oldest and _cache_supports_predictions(conn)
-            and pd.Timestamp(oldest) > pd.Timestamp(now) - pd.Timedelta(hours=REFRESH_HOURS)):
-        return 0
     stamp = pd.Timestamp(now)
+    interval = 1 if stamp.month in (12, 1, 2) else REFRESH_HOURS
+    if (not force and cache[0] >= 3 and oldest and _cache_supports_predictions(conn)
+            and pd.Timestamp(oldest) > stamp - pd.Timedelta(hours=interval)):
+        return 0
     season = stamp.year if stamp.month >= 7 else stamp.year - 1
     nfl_data = _json(get, NFL_STANDINGS)
     nfl_rows = parse_nfl_standings(nfl_data, now)
     nfl_schedule = _json(get, NFL_SCHEDULE.format(season=season))
     # ESPN's ``dates=YYYY`` follows the calendar, while NFL weeks 17–18 are in January.
     january = _json(get, NFL_SCHEDULE.format(season=season + 1))
-    nfl_schedule["events"] = list(nfl_schedule.get("events", [])) + list(january.get("events", []))
+    nfl_schedule["events"] = [
+        event for board in (nfl_schedule, january) for event in board.get("events", [])
+        if str((event.get("season") or {}).get("year", season)) == str(season)
+    ]
+    nfl_games = schedule_rows("nfl", nfl_schedule, season, now)
+    nfl_games = _keep_schedule(conn, "nfl", season, nfl_games)
     nfl_playoff = nfl_projection(nfl_rows, nfl_schedule, now, season)
-    _save(conn, "nfl", nfl_rows, nfl_playoff, now, nfl_data.get("season", {}).get("displayName"))
+    _save(conn, "nfl", nfl_rows, nfl_playoff, now, nfl_data.get("season", {}).get("displayName"), nfl_games)
 
     ncaaf_data = _json(get, NCAAF_STANDINGS.format(season=season))
     ncaaf_rows = parse_ncaaf_standings(ncaaf_data, now)
     ranking_index = _json(get, NCAAF_RANKINGS.format(season=season))
     ranking = _cfp_payload(ranking_index, season, get)
     ncaaf_playoff = ncaaf_projection(ncaaf_rows, ranking)
-    _save(conn, "ncaaf", ncaaf_rows, ncaaf_playoff, now, ranking.get("lastUpdated"))
+    cfp_games = []
+    if stamp.month in (12, 1, 2):
+        try:
+            board = _json(get, CFP_SCHEDULE.format(season=season))
+            cfp_games = schedule_rows("ncaaf", board, season, now)
+        except (PlayoffError, requests.RequestException):
+            pass  # The published games retain their own capture timestamps on a failed refresh.
+    cfp_games = _keep_schedule(conn, "ncaaf", season, cfp_games)
+    ncaaf_playoff = official_cfp(ncaaf_rows, ncaaf_playoff, cfp_games)
+    _save(conn, "ncaaf", ncaaf_rows, ncaaf_playoff, now, ranking.get("lastUpdated"), cfp_games)
 
     previous_nba = {}
     cached = conn.execute("SELECT payload FROM playoff_cache WHERE league='nba'").fetchone()
@@ -385,6 +460,8 @@ def refresh_playoff_picture(conn: sqlite3.Connection, now: str, get=requests.get
 
 def load_playoff_tables(conn: sqlite3.Connection) -> dict[str, pd.DataFrame]:
     out = {
+        "NFL_Schedule": pd.DataFrame(),
+        "CFP_Schedule": pd.DataFrame(),
         "NFL_Standings": pd.DataFrame(columns=STANDING_COLS),
         "NFL_Playoff": pd.DataFrame(columns=PLAYOFF_COLS),
         "NCAAF_Standings": pd.DataFrame(columns=STANDING_COLS),
@@ -401,6 +478,9 @@ def load_playoff_tables(conn: sqlite3.Connection) -> dict[str, pd.DataFrame]:
         except (TypeError, json.JSONDecodeError):
             continue
         prefix = str(row["league"]).upper()
+        if prefix in ("NFL", "NCAAF"):
+            key = "NFL_Schedule" if prefix == "NFL" else "CFP_Schedule"
+            out[key] = pd.DataFrame(payload.get("schedule", []))
         standing_cols = NBA_COLS if prefix == "NBA" else STANDING_COLS
         playoff_cols = NBA_COLS if prefix == "NBA" else PLAYOFF_COLS
         out[f"{prefix}_Standings"] = pd.DataFrame(payload.get("standings", []), columns=standing_cols)

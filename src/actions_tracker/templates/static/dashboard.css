@@ -1181,3 +1181,33 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-spark-now { opacity: 1; }
 .crowd-spark-mid { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px dashed var(--ink-2); opacity: .7; pointer-events: none; }
 @container (max-width: 390px) { .crowd-spark { grid-area: track; height: 26px; } }
+
+/* Football calendar in the standings tab */
+.fs-calendar { min-width: 0; }
+.fs-calendar .playoff-head a { color: var(--accent); font-size: 13px; font-weight: 600; }
+.fs-rounds { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(120px,100%),1fr)); gap: 6px; margin: 15px 0; }
+.fs-rounds button { display: grid; gap: 4px; padding: 9px 4px; min-width: 0; background: var(--surface-2);
+  border-radius: 11px; border: 1px solid var(--border-strong); color: var(--ink-2); cursor: pointer; font: inherit;
+  font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; }
+.fs-rounds small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.fs-rounds button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-wash); }
+.fs-games { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(265px,100%),1fr)); gap: 10px; }
+.fs-game { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); overflow-wrap: anywhere; }
+.fs-when, .fs-info { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 5px 10px; color: var(--ink-2); font-size: 13px; }
+.fs-when b { color: var(--accent); }
+.fs-bowl { color: var(--ink-2); font-weight: 600; font-size: 14px; }
+.fs-team { display: flex; gap: 7px; align-items: center; line-height: 1.3; }
+.fs-team img { flex-shrink: 0; width: 23px; height: 23px; object-fit: contain; }
+.fs-team small { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.fs-team strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+.fs-winner { color: var(--good); }
+.fs-info { margin-top: auto; }
+.fs-info:not(:empty) { border-top: 1px solid var(--border-strong); padding-top: 10px; }
+.fs-stamp { display: block; color: var(--muted); margin-top: 10px; }
+.fs-done { grid-column: 1 / -1; }
+.fs-done summary { color: var(--ink-2); padding: 6px 0; cursor: pointer; }
+@media (max-width: 560px) {
+  .fs-rounds { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
