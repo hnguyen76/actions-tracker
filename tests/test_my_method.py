@@ -137,7 +137,7 @@ def test_current_spread_ledger_uses_five_majority_votes_and_fades_weekend():
             out.loc[41, "stake_u"]) == ("fade", "AWY", 4.5, "win", 1.0)
 
 
-def test_decision_is_locked_at_first_line_and_survives_late_consensus_drop(tmp_path):
+def test_decision_locks_just_before_kickoff_and_survives_late_consensus_drop(tmp_path):
     conn = db.connect(tmp_path / "locks.db")
     first = pd.DataFrame([{
         "game_id": 20, "league": "nfl", "market": "spread", "start_time": "2026-11-30T01:20:00Z",
@@ -146,13 +146,18 @@ def test_decision_is_locked_at_first_line_and_survives_late_consensus_drop(tmp_p
         "line": 6.5, "odds": -105, "stake_u": .5, "status": "pending", "result": None,
     }], columns=DECISION_PLAY_COLS)
     conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (20,'spread','away',6.5,-105,'2026-11-30T00:00:00Z','ESPN')")
-    locked = lock_decision_method_plays(conn, first, pd.DataFrame(), "2026-11-30T00:00:00Z")
+    # 80 minutes before kickoff: shown, not locked yet.
+    early = lock_decision_method_plays(conn, first, pd.DataFrame(), "2026-11-30T00:00:00Z")
+    assert len(early) == 1 and conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 0
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (20,'spread','away',6.5,-105,'2026-11-30T01:09:00Z','ESPN')")
+    locked = lock_decision_method_plays(conn, first, pd.DataFrame(), "2026-11-30T01:11:00Z")
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 1
     assert (locked.iloc[0]["pick"], locked.iloc[0]["line"], locked.iloc[0]["votes"],
             locked.iloc[0]["total_votes"]) == ("LV", 6.5, 7, 9)
 
     # Two late CLE picks drop LV below 75%, so the dynamic method has no row. The issued play remains.
     still_locked = lock_decision_method_plays(
-        conn, pd.DataFrame(columns=DECISION_PLAY_COLS), pd.DataFrame(), "2026-11-30T01:00:00Z")
+        conn, pd.DataFrame(columns=DECISION_PLAY_COLS), pd.DataFrame(), "2026-11-30T01:15:00Z")
     assert len(still_locked) == 1 and still_locked.iloc[0]["line"] == 6.5
     assert still_locked.iloc[0]["stake_u"] == .5 and still_locked.iloc[0]["status"] == "pending"
 
@@ -174,8 +179,11 @@ def test_method_change_retires_only_future_locks_that_no_longer_qualify(tmp_path
         "votes": 2, "total_votes": 3, "method": "follow", "bet_side": "home", "pick": "B",
         "line": -3.0, "odds": -110, "stake_u": 1.0, "status": "pending", "result": None,
     }], columns=DECISION_PLAY_COLS)
-    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) VALUES (30,'spread','home',-3,-110,'2026-11-30T20:00:00Z','ESPN')")
-    lock_decision_method_plays(conn, old, pd.DataFrame(), "2026-11-30T20:00:00Z")
+    # A lock written days ahead under the former "lock the first time it qualifies" behaviour.
+    conn.execute("INSERT INTO decision_method_locks(game_id,market,league,start_time,et_date,day_group,match,crowd,"
+                 "votes,total_votes,method,bet_side,pick,line,odds,stake_u,locked_at) VALUES "
+                 "(30,'spread','nfl','2026-12-04T20:00:00Z','2026-12-04','T2-6','A@B','B',2,3,'follow','home','B',"
+                 "-3,-110,1,'2026-11-30T20:00:00Z')")
     assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 1
 
     current = lock_decision_method_plays(
@@ -365,19 +373,18 @@ def test_follow_three_weekdays_and_fade_five_weekends_by_kickoff_et():
     assert ledger.loc[42, "method"] == "fade"
 
 
-def test_weekend_fade_keeps_previous_locks_and_issues_new_ones_pregame(tmp_path):
-    conn = db.connect(tmp_path / "option_c.db")
+def test_started_locks_stay_and_early_ones_are_decided_again_before_kickoff(tmp_path):
+    conn = db.connect(tmp_path / "window.db")
     row = dict(league="nfl", market="spread", match="A@B", crowd="B", total_votes=8, bet_side="home", pick="B",
                line=-3.0, odds=-110, stake_u=1.0, status="pending", result=None)
     rows = pd.DataFrame([
         row | dict(game_id=50, start_time="2026-12-26T18:00:00Z", et_date="2026-12-26", day_group="T7-CN",
-                   votes=6, method="fade", bet_side="away", pick="A"),     # Saturday, already started
+                   votes=6, method="fade", bet_side="away", pick="A"),     # already started -> kept
         row | dict(game_id=51, start_time="2026-12-27T18:00:00Z", et_date="2026-12-27", day_group="T7-CN",
-                   votes=6, method="fade", bet_side="away", pick="A"),     # Sunday, shown before C -> kept
+                   votes=6, method="fade", bet_side="away", pick="A"),     # locked a day early -> released
         row | dict(game_id=52, start_time="2026-12-28T18:00:00Z", et_date="2026-12-28", day_group="T2-6",
-                   votes=3, method="follow"),                              # Monday, 3 experts -> kept
+                   votes=3, method="follow"),                              # locked two days early -> released
     ], columns=DECISION_PLAY_COLS)
-    # Simulate existing weekend and weekday locks.
     cols = ["game_id", "market", "league", "start_time", "et_date", "day_group", "match", "crowd", "votes",
             "total_votes", "method", "bet_side", "pick", "line", "odds", "stake_u", "locked_at", "line_source",
             "line_captured_at"]
@@ -385,27 +392,30 @@ def test_weekend_fade_keeps_previous_locks_and_issues_new_ones_pregame(tmp_path)
     for r in seeded[cols].itertuples(index=False):
         conn.execute(f"INSERT INTO decision_method_locks({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                      tuple(r))
-    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks").fetchone()[0] == 3
     out = lock_decision_method_plays(conn, pd.DataFrame(columns=DECISION_PLAY_COLS), pd.DataFrame(),
                                      "2026-12-26T21:00:00Z")
-    kept = sorted(int(x[0]) for x in conn.execute("SELECT game_id FROM decision_method_locks"))
-    assert kept == [50, 51, 52]
-    assert set(pd.to_numeric(out["game_id"]).astype(int)) == {50, 51, 52}
-    # A fresh weekend candidate and quote issue a new pick only once.
+    assert [int(x[0]) for x in conn.execute("SELECT game_id FROM decision_method_locks")] == [50]
+    assert sorted(out.game_id) == [50]
+    # Game 53 qualifies the day before: shown from the latest picks, but not locked.
     conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) "
                  "VALUES (53,'spread','away',3,-110,'2026-12-26T20:55:00Z','ESPN')")
     current = decision_method_plays(_cg([dict(
         game_id=53, league="nfl", market="spread", start_time="2026-12-27T18:00:00Z", side="home",
         votes=5, total_votes=8, side_result=None, status=None)]), pd.DataFrame())
     out = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-26T21:00:00Z")
-    assert sorted(out.game_id) == [50, 51, 52, 53]
+    assert sorted(out.game_id) == [50, 53]
+    assert conn.execute("SELECT COUNT(*) FROM decision_method_locks WHERE game_id=53").fetchone()[0] == 0
+    shown = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-27T17:48:00Z").set_index("game_id")
+    assert shown.loc[53, "line"] == 3 and conn.execute(
+        "SELECT COUNT(*) FROM decision_method_locks WHERE game_id=53").fetchone()[0] == 0
+    # 9 minutes before kickoff it locks at the fresh quote; a later quote does not move it.
     conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) "
-                 "VALUES (53,'spread','away',4,-108,'2026-12-26T21:01:00Z','ESPN')")
-    out = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-26T21:02:00Z")
-    assert sorted(out.game_id) == [50, 51, 52, 53]
-    locked = out.set_index("game_id")
-    assert locked.loc[51, "line"] == -3
-    assert tuple(locked.loc[53, ["method", "pick", "line", "odds", "stake_u"]]) == ("fade", "AWY", 3, -110, 1)
+                 "VALUES (53,'spread','away',3.5,-108,'2026-12-27T17:49:00Z','ESPN')")
+    lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-27T17:51:00Z")
+    conn.execute("INSERT INTO line_snapshots(game_id,market,side,line,odds,captured_at,source) "
+                 "VALUES (53,'spread','away',4,-110,'2026-12-27T17:55:00Z','ESPN')")
+    out = lock_decision_method_plays(conn, current, pd.DataFrame(), "2026-12-27T17:57:00Z").set_index("game_id")
+    assert tuple(out.loc[53, ["method", "pick", "line", "odds"]]) == ("fade", "AWY", 3.5, -108)
     conn.close()
 
 

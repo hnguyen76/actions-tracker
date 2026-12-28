@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phone (Termux) / home Linux box: scheduled collection plus an always-on lightweight site sync.
 #   auto_update.sh update   every 15 min: `run --budget` (picks, ESPN lines/scores, news, rules)
-#   auto_update.sh alert    every 5 min:  Telegram message ~15 min before kickoff (collects first when due)
+#   auto_update.sh alert    every 5 min:  Telegram message ~10 min before kickoff, when picks lock (collects first)
 #   auto_update.sh live     every 5 min:  ESPN live scores + finals (light)
 #   auto_update.sh news     every 15 min overnight: the first pass each ET hour scans the full slate; others refresh news
 #   auto_update.sh traffic  hourly: cookieless traffic summary + health/anomaly alert to Telegram

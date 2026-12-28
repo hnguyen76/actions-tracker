@@ -6,7 +6,7 @@ from actions_tracker import alerts, db
 from actions_tracker.cli import alert, telegram_setup
 
 NOW = "2026-11-14T23:00:00.000Z"          # Sat 18:00 ET
-SOON = "2026-11-14T23:15:00.000Z"         # 18:15 ET -> due
+SOON = "2026-11-14T23:08:00.000Z"         # 18:08 ET -> due (alert and lock 10 minutes before)
 LATER = "2026-11-15T00:30:00.000Z"        # 19:30 ET -> not yet
 
 
@@ -43,7 +43,7 @@ def test_due_games_only_soon_with_picks_and_not_sent(tmp_path):
 def test_message_lists_games_and_hides_small_totals(tmp_path):
     c = _db(tmp_path)
     [msg] = alerts.build_messages(alerts.due_games(c, NOW), _tables(), NOW)
-    assert "18:15 ET Sat 14/11" in msg and "còn 15 phút" in msg and "2 trận" in msg
+    assert "18:08 ET Sat 14/11" in msg and "còn 8 phút" in msg and "2 trận" in msg
     assert "NCAAF · FLA @ UK" in msg and "📝 Spread: UK -3 · 5 expert\n" in msg
     assert "Under 46,5" not in msg                       # total with 3 experts is hidden, like on the dashboard
     assert "▫️ Spread: Đa số chọn UCF (4/5) · 5 expert · bỏ qua" in msg
