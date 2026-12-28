@@ -20,7 +20,7 @@ import requests
 
 from actions_tracker.config import TZ
 
-ALERT_WINDOW_MIN = 18     # the task runs every 5 minutes -> the message arrives about 13-18 minutes before kickoff
+ALERT_WINDOW_MIN = 10     # every 5 minutes -> 5-10 minutes before kickoff, when the pick locks (my_method.LOCK_LEAD_MIN)
 TOTAL_MIN_EXPERTS = 5     # same filter as the Total section of the dashboard
 TG_LIMIT = 3800           # Telegram allows 4096 characters per message
 TG_SEND_ATTEMPTS = 3      # keep a transient network/rate-limit error from losing the pregame alert

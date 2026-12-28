@@ -704,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--budget", action="store_true",
                    help="hourly schedule: fetch lines only before kickoffs and scores sparingly (saves credits)")
     r.add_argument("--offline", help="folder with {league}_picks.html and odds_{league}_{scores|odds}.json")
-    a = sub.add_parser("alert", help="send a Telegram message ~15 minutes before kickoff (run every 5 minutes)")
+    a = sub.add_parser("alert", help="send a Telegram message ~10 minutes before kickoff, when picks lock (run every 5 minutes)")
     a.add_argument("--leagues", default=",".join(k for k, on in LEAGUES.items() if on))
     a.add_argument("--db", default="data/actions.db")
     a.add_argument("--report", default="reports/actions_report.xlsx")

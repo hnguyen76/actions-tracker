@@ -33,6 +33,10 @@ _OTHER = {"home": "away", "away": "home", "over": "under", "under": "over"}
 # These constants preserve the input floor and dated behavior before CURRENT_METHOD_FROM. Do not raise the
 # input floor: old rows still need to be reconstructed under the rule that was active on their date.
 WEEKDAY_DECISION_VOTES = 2
+# Owner, 2026-12-28: lock a pick 10 minutes before kickoff, on the expert count at that time. The pregame Telegram
+# run (every 5 minutes, alerts.ALERT_WINDOW_MIN = 10) collects fresh picks and lines first, so it always locks.
+# Before the window the shown pick follows the latest picks (latest book line) and may change or disappear.
+LOCK_LEAD_MIN = 10
 WEEKDAY_DECISION_LEAGUES = ("nfl", "ncaaf", "nba")
 WEEKDAY_DECISION_MARKETS = ("spread", "total", "ml")
 DECISION_PLAY_COLS = ["game_id", "league", "market", "start_time", "et_date", "day_group", "match", "crowd",
@@ -202,12 +206,11 @@ def decision_method_plays(cg: pd.DataFrame, picks: pd.DataFrame) -> pd.DataFrame
 
 def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, picks: pd.DataFrame,
                                now: str) -> pd.DataFrame:
-    """Freeze a recommendation the first time it qualifies, until it can be graded at that exact line.
+    """Freeze a recommendation in the last LOCK_LEAD_MIN minutes before kickoff, until it is graded at that line.
 
-    Expert picks can arrive or change minutes before kickoff. Recomputing the method on every refresh used
-    to make a recommendation disappear (or move its line) after it had already been shown. Only pending
-    pregame recommendations are inserted; old rows remain the historical calculation used before this lock
-    existed. ``INSERT OR IGNORE`` makes every later refresh idempotent.
+    Before the window the recommendation follows the latest expert picks (it can change side or disappear);
+    inside it the first qualifying row is frozen with a fresh book quote, so a pick that experts send at the
+    last minute cannot move it after the pregame Telegram. ``INSERT OR IGNORE`` keeps later refreshes idempotent.
     """
     now_dt = pd.to_datetime(now, utc=True, errors="coerce")
     if pd.isna(now_dt):
@@ -220,6 +223,21 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
         conn.execute("ALTER TABLE decision_method_locks ADD COLUMN line_captured_at TEXT")
 
     snapshot_cols = {r[1] for r in conn.execute("PRAGMA table_info(line_snapshots)")}
+
+    def latest_quote(row):
+        """Newest pregame book line for a pick not locked yet (shown, never graded from it)."""
+        if "source" not in snapshot_cols:
+            return None
+        start = pd.to_datetime(row.start_time, utc=True, errors="coerce")
+        for line, odds, source, captured in conn.execute(
+                "SELECT line, odds, source, captured_at FROM line_snapshots WHERE game_id=? AND market=? AND side=? "
+                "AND source IN ('WagerHub','ESPN') AND line IS NOT NULL ORDER BY captured_at DESC",
+                (int(row.game_id), row.market, row.bet_side)).fetchall():
+            when = pd.to_datetime(captured, utc=True, errors="coerce")
+            if (abs(float(line) * 2 - round(float(line) * 2)) < 1e-8 and pd.notna(when) and pd.notna(start)
+                    and when < start and when <= now_dt):
+                return float(line), odds, source, captured
+        return None
 
     def real_quote(row):
         if "source" not in snapshot_cols:
@@ -244,6 +262,11 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
     # those future locks; anything already started remains immutable historical evidence. Without this small
     # migration, a 2-expert row frozen under the former weekday rule would remain visible after the owner
     # explicitly raised today's floor to five experts.
+    stamp = lambda ts: ts.strftime("%Y-%m-%dT%H:%M:%S.%f")[:23] + "Z"  # noqa: E731
+    # Locks made earlier than the window (the former "first time it qualifies" rule) are released so the game is
+    # decided again on the expert count just before kickoff.
+    released = conn.execute("DELETE FROM decision_method_locks WHERE start_time > ?",
+                           (stamp(now_dt + pd.Timedelta(minutes=LOCK_LEAD_MIN)),)).rowcount > 0
     retired = False
     today_et = now_dt.tz_convert(TZ).strftime("%Y-%m-%d")
     if today_et >= WEEKDAY_CHANGE_FROM:
@@ -265,7 +288,8 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
     if current is not None and not current.empty:
         for row in current.itertuples(index=False):
             start = pd.to_datetime(row.start_time, utc=True, errors="coerce")
-            if row.status == "graded" or pd.isna(start) or start <= now_dt:
+            if (row.status == "graded" or pd.isna(start) or start <= now_dt
+                    or start - now_dt > pd.Timedelta(minutes=LOCK_LEAD_MIN)):
                 continue
             quote = real_quote(row) if row.market != "ml" else None
             if row.market != "ml" and quote is None:
@@ -297,7 +321,7 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
                 (*values, now),
             )
             inserted = True
-    if inserted or retired:
+    if inserted or retired or released:
         conn.commit()
 
     locked = pd.read_sql_query(
@@ -352,7 +376,17 @@ def lock_decision_method_plays(conn: sqlite3.Connection, current: pd.DataFrame, 
         unpriced_upcoming = ((starts > now_dt) | (starts >= cutoff)) & (dynamic["market"] != "ml")
         # Weekend issuance was briefly paused on Dec 26. Even moneylines must have a pregame lock
         # to appear on the restored weekend ledger. Never reconstruct a play after kickoff.
-        dynamic = dynamic[~unpriced_upcoming & ~_restored_weekend(dynamic)]
+        # Until it locks, an upcoming spread/total is shown at the newest real book line (never an expert median).
+        upcoming = (starts > now_dt) & (dynamic["market"] != "ml")
+        dynamic = dynamic.astype(object).copy()
+        for idx in dynamic.index[upcoming]:
+            quote = latest_quote(dynamic.loc[idx])
+            if quote is None:
+                continue
+            dynamic.loc[idx, ["line", "odds", "line_source", "line_captured_at"]] = list(quote)
+            unpriced_upcoming.loc[idx] = False
+        # A weekend play never appears after kickoff without a lock; before kickoff it shows like any other.
+        dynamic = dynamic[~unpriced_upcoming & ~(_restored_weekend(dynamic) & ~(starts > now_dt))]
     out = pd.concat([dynamic, locked], ignore_index=True)[DECISION_PLAY_COLS]
     return out.sort_values(["start_time", "market"], ascending=[False, True], kind="stable") \
         .reset_index(drop=True).astype(object)

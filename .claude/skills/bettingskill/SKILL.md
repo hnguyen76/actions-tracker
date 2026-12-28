@@ -219,7 +219,7 @@ Người dùng **được phép** đổi cách bet của chính họ bất cứ 
 | Số picks tối thiểu và giải áp dụng | `MIN_PICKS`, `LEAGUES`, `WEEKDAY_DECISION_*` trong `src/actions_tracker/analysis/my_method.py` |
 | Ngày theo / ngày đánh ngược (T2–6 theo, T7–CN ngược, giờ ET) | `my_method_plays` (`weekday = local.day_of_week <= 4`) và `season_plays` cùng file |
 | Kèo nào vào bảng "Quyết định" | `src/actions_tracker/analysis/decisions.py` (action `mine`) |
-| Tin Telegram 15 phút trước trận | `src/actions_tracker/alerts.py` (`due_games`, `build_messages`) |
+| Tin Telegram 10 phút trước trận (lúc khoá kèo) | `src/actions_tracker/alerts.py` (`due_games`, `build_messages`) |
 | Tô vàng (≥ 8 picks và đồng thuận) | `HOT` trong `src/actions_tracker/templates/index.html` |
 
 Cách làm:
@@ -235,6 +235,11 @@ quy tắc đó; khi đó nói rõ kết quả forward test cũ không còn so s�
 
 ### Nhật ký cách bet
 
+- 28/12/2026: owner: không khoá kèo quá sớm. Kèo **Cách của bạn** chỉ khoá **10 phút trước giờ banh lăn**
+  (`LOCK_LEAD_MIN` trong `my_method.py`), theo số expert lúc đó, ở line thật mới nhất (≤ 15 phút). Trước đó kèo
+  đi theo picks mới nhất và line nhà cái mới nhất, có thể đổi bên hoặc biến mất. Tin Telegram chuyển sang 10 phút
+  trước trận (`ALERT_WINDOW_MIN` = 10) để trùng lúc khoá. Các khoá sớm của trận chưa đá được mở lại. Lý do:
+  ARMY@VT 28/12 khoá VT −1,5 lúc 36 tiếng trước trận với 3/4 expert; tới giờ đá đa số đổi sang ARMY 6–3, VT thua.
 - 26/12/2026 (cập nhật sau cách C) Chủ tài khoản bật lại Fade T7–CN từ 5 expert cùng phía đa số, giữ Follow T2–6 từ 3 expert theo ngày ET cho NFL/NCAAF/NBA, spread/total/ML. Giữ line đã phát, không thêm hồi tố. Back-test NFL/NCAAF đến 14/11 theo lượt pick, T2–6 82–70–3 (n=152, 53,95%, ROI +1,72%), T7–CN 170–167–4 (n=337, 50,45%, ROI −3,58%). Hòa vốn ở giá −110 là 52,38%.
 - 26/12/2026: owner chọn **cách C**. Từ 26/12 (giờ ET), T2–6 theo bên đông khi bên đó có **≥ 3 expert**
   (trước đó ≥ 5); T7–CN **không đặt**, chỉ theo dõi đánh ngược ở tab Kết quả. Kèo cuối tuần đã hiện trước khi đổi
