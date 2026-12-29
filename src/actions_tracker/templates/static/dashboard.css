@@ -1111,7 +1111,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
   .fixture-info .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Side-by-side football season averages, stacked in a narrow game panel. */
+/* Side-by-side ESPN season averages, stacked in a narrow game panel. */
 .football-comparison {
   container-type: inline-size; min-width: 0; color: var(--ink); padding: 12px;
   border: 1px solid var(--border-strong); border-radius: 12px; font-variant-numeric: tabular-nums;
@@ -1122,7 +1122,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .football-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 12px 20px; margin-block: 12px; }
 .football-tables table { table-layout: fixed; font-size: .875rem; }
 .football-tables th, .football-tables td { padding: 8px; }
-.football-tables th { position: static; white-space: normal; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; font-size: inherit; }
+.football-tables th { position: static; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; font-size: inherit; }
 .football-tables thead th { color: var(--ink); }
 .football-tables thead th:first-child { width: 52%; color: var(--accent); border-radius: 7px 0 0 7px; }
 .football-tables thead th:last-child { border-radius: 0 7px 7px 0; }

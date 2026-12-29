@@ -173,7 +173,7 @@ test("five-game tabs follow the fixture's away-at-home order and load the select
   assert.match(results.textContent, /BUF L 37-40/);
 });
 
-function footballPanel(league, technique, state = 'scheduled') {
+function comparisonPanel(league, technique, state = 'scheduled') {
   const {api, list} = dashboard({PLAYER_RANK_CATEGORY: {}, numberFormat: (max, min = max) =>
     new Intl.NumberFormat('en-US', {maximumFractionDigits:max, minimumFractionDigits:min})});
   api.renderTodayFixtures([game(1, league, '2026-12-27T01:00:00Z',
@@ -193,7 +193,7 @@ test('football game info pairs all eight metrics by side and computes the exact 
     totalPointsPerGame:19.9, yardsPerGame:317.2, passingYardsPerGame:214.6, rushingYardsPerGame:102.6,
     totalPointsPerGameAllowed:16.3, yardsPerGameAllowed:305.4, passingYardsPerGameAllowed:195.6, rushingYardsPerGameAllowed:109.9,
   }};
-  const panel = footballPanel('nfl', [home, away]);
+  const panel = comparisonPanel('nfl', [home, away]);
   const [, tables, projection, explanation] = panel.children;
   const rows = tables.children.flatMap(table => {
     const [header, body] = table.children;
@@ -217,22 +217,77 @@ test('football game info pairs all eight metrics by side and computes the exact 
   assert.match(explanation.textContent, /MIN = \(19\.9 \+ 23\.4\) ÷ 2 = 21\.65/);
 });
 
-test('college projections use only scoring averages, preserve zeroes, handle PK and stay off NBA cards', () => {
+test('college projections use only scoring averages, preserve zeroes, handle PK and stay isolated from other leagues', () => {
   const pair = (a, b, c, d) => [
     {side:'away', per_game:{totalPointsPerGame:a, totalPointsPerGameAllowed:b}},
     {side:'home', per_game:{totalPointsPerGame:c, totalPointsPerGameAllowed:d}},
   ];
   const teams = pair(19.9, 16.3, 26.5, 24.5);
-  const live = footballPanel('ncaaf', teams, 'live');
+  const live = comparisonPanel('ncaaf', teams, 'live');
   assert.match(live.textContent, /WAS 22\.2 – MIN 21\.4 Spread dự kiến WAS -0\.8 Total dự kiến 43\.6/);
-  assert.match(footballPanel('ncaaf', pair(0, 0, 0, 0), 'final').textContent, /Spread dự kiến PK Total dự kiến 0\.0/);
-  assert.match(footballPanel('nfl', pair(20.1, 19.9, 20.2, 20)).textContent, /Spread dự kiến PK/);
-  assert.equal(footballPanel('nba', teams), undefined);
+  assert.match(comparisonPanel('ncaaf', pair(0, 0, 0, 0), 'final').textContent, /Spread dự kiến PK Total dự kiến 0\.0/);
+  assert.match(comparisonPanel('nfl', pair(20.1, 19.9, 20.2, 20)).textContent, /Spread dự kiến PK/);
+  assert.equal(comparisonPanel('soccer', teams), undefined);
+  assert.doesNotMatch(comparisonPanel('nba', teams).textContent, /Spread dự kiến|yards/);
   for (const partial of [[], teams.slice(1), pair(15, null, 20, 21), pair(12, 10, '—', 22), pair(10, 12, 23, NaN)]) {
-    const panel = footballPanel('nfl', partial);
+    const panel = comparisonPanel('nfl', partial);
     assert.match(panel.textContent, /Chưa đủ số liệu điểm để dự báo/);
     assert.doesNotMatch(panel.textContent, /Spread dự kiến|Total dự kiến|NaN/);
     assert.ok(panel.children[1].children.every(table => table.children[1].children.every(row =>
       row.children.every(cell => !cell.classList.contains('stat-best')) || row.children.every(cell => cell.textContent !== '—'))));
+  }
+});
+
+test('NBA uses ESPN scoring averages, compares NBA stats by direction, and keeps the scheduled sides', () => {
+  const away = {side:'away', team:'WSH', per_game:{
+    avgPoints:108.4, fieldGoalPct:45, threePointFieldGoalPct:37.5, avgAssists:25.6,
+    avgPointsAgainst:116.1, avgRebounds:41, avgSteals:8.4, avgBlocks:4.4, avgTeamTurnovers:0.6, avgTotalTurnovers:16.2,
+  }};
+  const home = {side:'home', team:'MIN', per_game:{
+    avgPoints:113.5, fieldGoalPct:46, threePointFieldGoalPct:36, avgAssists:25.6,
+    avgPointsAgainst:113.1, avgRebounds:45, avgSteals:7.3, avgBlocks:4.1, avgTeamTurnovers:0.9, avgTotalTurnovers:12.9,
+  }};
+  for (const state of ['scheduled', 'live', 'final']) {
+    const panel = comparisonPanel('nba', [home, away], state);
+    const [, tables, projection, explanation] = panel.children;
+    const rows = tables.children.flatMap(table => {
+      const [header, body] = table.children;
+      assert.deepEqual(header.children[0].children.slice(1).map(cell => cell.textContent), ['WAS', 'MIN']);
+      return body.children;
+    });
+    assert.deepEqual(rows.map(row => row.attrs['data-stat']), Object.keys(away.per_game).filter(key => key !== 'avgTeamTurnovers'));
+    for (const row of rows) {
+      const key = row.attrs['data-stat'];
+      const [, a, h] = row.children;
+      const suffix = key.endsWith('Pct') ? '%' : '';
+      assert.equal(a.textContent, away.per_game[key] + suffix);
+      assert.equal(h.textContent, home.per_game[key] + suffix);
+      const diff = (away.per_game[key] - home.per_game[key]) * (['avgPointsAgainst','avgTotalTurnovers'].includes(key) ? -1 : 1);
+      assert.equal(a.classList.contains('stat-best'), diff > 0);
+      assert.equal(h.classList.contains('stat-best'), diff < 0);
+    }
+    assert.doesNotMatch(panel.textContent, /yards|NaN/);
+    assert.match(projection.textContent, /WAS 110\.75 – MIN 114\.8 Spread dự kiến MIN -4\.05 Total dự kiến 225\.55/);
+    assert.match(explanation.textContent, /WAS = \(108\.4 \+ 113\.1\) ÷ 2 = 110\.75/);
+    assert.match(explanation.textContent, /MIN = \(113\.5 \+ 116\.1\) ÷ 2 = 114\.8/);
+  }
+});
+
+test('NBA missing averages never imply zero and other missing stats do not block the forecast', () => {
+  const pair = (a, b, c, d) => [
+    {side:'away', per_game:{avgPoints:a, avgPointsAgainst:b, fieldGoalPct:45}},
+    {side:'home', per_game:{avgPoints:c, avgPointsAgainst:d, fieldGoalPct:101}},
+  ];
+  const pk = comparisonPanel('nba', pair(110.1,109.9,110.2,110));
+  assert.match(pk.textContent, /Spread dự kiến PK Total dự kiến 220\.1/);
+  const fg = pk.children[1].children[0].children[1].children[1];
+  assert.equal(fg.children[2].textContent, '—');
+  assert.ok(!fg.children[1].classList.contains('stat-best'));
+  assert.match(comparisonPanel('nba',pair(122,108,106,114)).textContent, /WAS -11\.0 Total dự kiến 225\.0/);
+  for (const partial of [[], pair(106, 110, 100, 114).slice(1), pair(100, null, 99, 108),
+    pair(100, 115, '—', 111), pair(-1, 115, 98, 111), pair(105, 104, 99, NaN)]) {
+    const panel = comparisonPanel('nba', partial);
+    assert.match(panel.textContent, /Chưa đủ số liệu điểm để dự báo/);
+    assert.doesNotMatch(panel.textContent, /Spread dự kiến|Total dự kiến|NaN/);
   }
 });

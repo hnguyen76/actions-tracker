@@ -3091,18 +3091,46 @@ const DATA = /*__DATA__*/null;
     return { panel, draw };
   }
 
-  const footballStats = [
-    ["totalPointsPerGame", "Điểm ghi được", "Điểm để đối thủ ghi"],
-    ["yardsPerGame", "Tổng yards", "Tổng yards cho phép"],
-    ["passingYardsPerGame", "Yards chuyền", "Yards chuyền cho phép"],
-    ["rushingYardsPerGame", "Yards chạy", "Yards chạy cho phép"],
-  ];
-  const footballKeys = new Set(footballStats.flatMap(([key]) => [key, key + "Allowed"]));
-  const isFootball = (game) => game.league === "nfl" || game.league === "ncaaf";
+  // Season averages from the pregame ESPN summary. Each row names the better direction.
+  const footballStats = {
+    scored: "totalPointsPerGame", allowed: "totalPointsPerGameAllowed",
+    groups: [
+      ["Tấn công", [
+        ["totalPointsPerGame", "Điểm ghi được", "↑"],
+        ["yardsPerGame", "Tổng yards", "↑"],
+        ["passingYardsPerGame", "Yards chuyền", "↑"],
+        ["rushingYardsPerGame", "Yards chạy", "↑"],
+      ]],
+      ["Phòng thủ", [
+        ["totalPointsPerGameAllowed", "Điểm để đối thủ ghi", "↓"],
+        ["yardsPerGameAllowed", "Tổng yards cho phép", "↓"],
+        ["passingYardsPerGameAllowed", "Yards chuyền cho phép", "↓"],
+        ["rushingYardsPerGameAllowed", "Yards chạy cho phép", "↓"],
+      ]],
+    ],
+  };
+  const nbaStats = {
+    scored: "avgPoints", allowed: "avgPointsAgainst",
+    groups: [
+      ["Tấn công", [
+        ["avgPoints", "Điểm ghi được", "↑"],
+        ["fieldGoalPct", "Tỷ lệ ném rổ", "↑"],
+        ["threePointFieldGoalPct", "Tỷ lệ ném 3 điểm", "↑"],
+        ["avgAssists", "Kiến tạo", "↑"],
+      ]],
+      ["Phòng thủ & kiểm soát bóng", [
+        ["avgPointsAgainst", "Điểm để đối thủ ghi", "↓"],
+        ["avgRebounds", "Bắt bóng bật bảng", "↑"],
+        ["avgSteals", "Cướp bóng", "↑"],
+        ["avgBlocks", "Chắn bóng", "↑"],
+        ["avgTotalTurnovers", "Mất bóng", "↓"],
+      ]],
+    ],
+  };
+  const comparisonStats = { nfl: footballStats, ncaaf: footballStats, nba: nbaStats };
 
-  function footballProjection(away, home) {
-    const inputs = [away.totalPointsPerGame, home.totalPointsPerGameAllowed,
-      home.totalPointsPerGame, away.totalPointsPerGameAllowed];
+  function teamProjection(away, home, { scored, allowed }) {
+    const inputs = [away[scored], home[allowed], home[scored], away[allowed]];
     if (!inputs.every(n => Number.isFinite(n) && n >= 0)) return null;
     // ESPN stores tenths. Keep the two sums in integer tenths until the final division
     // so an exact tie stays PK and the total never uses rounded team projections.
@@ -3111,27 +3139,29 @@ const DATA = /*__DATA__*/null;
     return { away: a / 20, home: h / 20, awaySpread: (h - a) / 20, total: (a + h) / 20 };
   }
 
-  function footballComparison(game) {
+  function teamComparison(game, stats) {
     const sides = ["away", "home"];
     const teams = sides.map(side => (game.technique || []).find(team => team.side === side));
     const names = sides.map((side, i) => game[side + "_abbr"] || teams[i]?.team || game[side + "_name"] ||
       tr(side === "away" ? "Đội khách" : "Đội nhà"));
     const [away, home] = teams.map(team => team?.per_game || {});
-    const statTable = (defense) => {
-      const title = defense ? "Phòng thủ" : "Tấn công";
+    const arrow = direction => el("span", { "aria-hidden": "true", text: "\u00a0" + direction });
+    const statTable = ([title, metrics]) => {
+      const uniform = metrics.every(([, , direction]) => direction === metrics[0][2]);
       const head = el("tr", {},
-        el("th", { scope: "col" }, title, el("span", { "aria-hidden": "true", text: defense ? " ↓" : " ↑" })),
+        el("th", { scope: "col" }, title, uniform ? arrow(metrics[0][2]) : null),
         ...names.map(team => el("th", { scope: "col", class: "num", text: team })));
-      const rows = footballStats.map(([stat, offenseLabel, defenseLabel]) => {
-        const key = defense ? stat + "Allowed" : stat;
-        const values = [away[key], home[key]];
+      const rows = metrics.map(([key, label, direction]) => {
+        const percent = key.endsWith("Pct");
+        const values = [away[key], home[key]].map(n =>
+          Number.isFinite(n) && n >= 0 && (!percent || n <= 100) ? n : null);
         const comparable = values.every(Number.isFinite);
         return el("tr", { "data-stat": key },
-          el("th", { scope: "row", text: defense ? defenseLabel : offenseLabel }),
+          el("th", { scope: "row" }, el("span", { "data-i18n": label, text: label }), uniform ? null : arrow(direction)),
           ...values.map((value, i) => {
-            const better = comparable && (defense ? value < values[1 - i] : value > values[1 - i]);
+            const better = comparable && (direction === "↓" ? value < values[1 - i] : value > values[1 - i]);
             return el("td", { class: better ? "num stat-best" : "num",
-              text: Number.isFinite(value) ? num(value, 1) : "—" });
+              text: value == null ? "—" : num(value, 1) + (percent ? "%" : "") });
           }));
       });
       return el("table", { "aria-label": title }, el("thead", {}, head), el("tbody", {}, ...rows));
@@ -3140,8 +3170,8 @@ const DATA = /*__DATA__*/null;
     const panel = el("section", { class: "football-comparison" },
       el("div", { class: "football-heading" }, el("h4", { text: "So sánh hai đội · ESPN" }),
         el("small", { text: "Trung bình mỗi trận mùa này" })),
-      el("div", { class: "football-tables" }, statTable(false), statTable(true)));
-    const projection = footballProjection(away, home);
+      el("div", { class: "football-tables" }, ...stats.groups.map(statTable)));
+    const projection = teamProjection(away, home, stats);
     if (!projection) {
       panel.append(el("p", { class: "note", text: "Chưa đủ số liệu điểm để dự báo." }));
       return panel;
@@ -3157,15 +3187,16 @@ const DATA = /*__DATA__*/null;
       metric("Điểm dự kiến", score), metric("Spread dự kiến", spread), metric("Total dự kiến", fmt(total))),
       el("details", { class: "football-formula" }, el("summary", { text: "Cách tính trước trận" }),
         el("p", { text: "Điểm dự kiến của mỗi đội là trung bình giữa số điểm đội đó ghi được và số điểm đối thủ cho phép mỗi trận." }),
-        ...[away, home].map((team, i) => el("div", { text: names[i] + " = (" + fmt(team.totalPointsPerGame) +
-          " + " + fmt((i ? away : home).totalPointsPerGameAllowed) + ") ÷ 2 = " + fmt(projection[sides[i]]) })),
+        ...[away, home].map((team, i) => el("div", { text: names[i] + " = (" + fmt(team[stats.scored]) +
+          " + " + fmt((i ? away : home)[stats.allowed]) + ") ÷ 2 = " + fmt(projection[sides[i]]) })),
         el("div", { text: tr("Spread") + (awaySpread === 0 ? " = PK" :
           " " + favorite + " = " + fmt(low) + " − " + fmt(high) + " = " + fmt(-Math.abs(awaySpread))) }),
         el("div", { text: tr("Total") + " = " + fmt(projection.away) + " + " + fmt(projection.home) + " = " + fmt(total) })));
     return panel;
   }
 
-  function fixtureTechnique(game) {
+  function fixtureTechnique(game, comparison) {
+    const compared = new Set(comparison?.groups.flatMap(([, rows]) => rows.map(([key]) => key)));
     const teams = (game.technique || []).map((team) => {
       const rows = [];
       const field = (label, value) => {
@@ -3178,7 +3209,7 @@ const DATA = /*__DATA__*/null;
       field("Cầu thủ dẫn đầu", (team.leaders || []).join(" · "));
       field("Chấn thương", (team.injuries || []).join(" · "));
       const stats = Object.entries(team.per_game || {}).filter(([key, value]) =>
-        value != null && !(isFootball(game) && footballKeys.has(key))).map(([key, value]) => {
+        value != null && !compared.has(key)).map(([key, value]) => {
         const label = PLAYER_RANK_CATEGORY[key] || key.replace(/([a-z])([A-Z])/g, "$1 $2");
         return tr(label) + " " + value;
       });
@@ -3215,7 +3246,8 @@ const DATA = /*__DATA__*/null;
       return text ? [el("p", {}, el("b", { text: MARKET_LABEL[market.market] }), " · ", text)] : [];
     });
     content.append(detailBlock("Expert", expertRows.length ? el("div", {}, ...expertRows) : tr("Chưa có picks xác minh")));
-    if (isFootball(game)) content.append(footballComparison(game));
+    const stats = comparisonStats[game.league];
+    if (stats) content.append(teamComparison(game, stats));
     const players = playerComparison({ signal_args: { items: game.player_rankings || [] } }, game);
     const rankingNote = game.player_rankings_checked_at
       ? [tr("Chưa có cầu thủ của hai đội trong top 10 ở các chỉ số đã quét."), splitTime(game.player_rankings_checked_at)].join(" · ")
@@ -3303,7 +3335,7 @@ const DATA = /*__DATA__*/null;
     }
     else contextBlock("Weather", "Thời tiết (giờ đá)", weatherCell);
     if (blocks.length) content.append(el("div", { class: "detail-grid" }, ...blocks));
-    const technique = fixtureTechnique(game);
+    const technique = fixtureTechnique(game, stats);
     if (technique) content.append(technique);
     const leaguePath = { nba: "nba", nfl: "nfl", ncaaf: "college-football" }[game.league];
     if (leaguePath && /^\d+$/.test(String(game.espn_event_id || ""))) {
