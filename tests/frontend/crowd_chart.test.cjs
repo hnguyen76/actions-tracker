@@ -434,3 +434,22 @@ test('an hour when the books moved the spread gets a green (up) or red (down) bo
   const still=board(withHistory());     // the line never moved: no borders
   assert.equal(byClass(still.host,'crowd-spark-up').length+byClass(still.host,'crowd-spark-down').length,0);
 });
+
+test('the slider caption names the line at the chosen hour and colours a move into it', () => {
+  const input=withHistory();
+  const lines=[6, 7, 6.5];
+  input[0].timeline.history.draftkings=hours.map((time,i)=>[time, quote([side('DAL',lines[i],30+10*i,20+10*i),side('SEA',-lines[i],70-10*i,80-10*i)])]);
+  input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',lines[i],60-5*i,60),side('SEA',-lines[i],40+5*i,40)])]);
+  const b=board(input);
+  const note=()=>byClass(b.host,'crowd-timeline-line')[0];
+  assert.match(b.hour(), /Spread DAL \+6[.,]5 \(\+7 → \+6[.,]5\)$/);       // latest: moved down into it
+  assert.match(note().className, /crowd-line-down/);
+  const r=b.range();
+  r.value='1'; r.events.input();
+  assert.match(b.hour(), /2026-12-07T21:00:00Z · Spread DAL \+7 \(\+6 → \+7\)$/);
+  assert.match(note().className, /crowd-line-up/);
+  r.value='0'; r.events.input();
+  assert.match(b.hour(), /Spread DAL \+6$/);                                 // first hour: no move
+  assert.doesNotMatch(note().className, /crowd-line-(up|down)/);
+  assert.match(r.getAttribute('aria-valuetext'), /Spread DAL \+6$/);
+});
