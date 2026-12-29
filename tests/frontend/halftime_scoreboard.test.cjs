@@ -435,3 +435,20 @@ test('a card without the collapse flag is complete and has no toggle', () => {
   assert.equal(h.nodes('asb-toggle').length, 0);
   assert.ok(!h.nodes('asb-card')[0].className.split(' ').includes('asb-collapsed'));
 });
+
+test('the tracked-only 2H forecast sits under the 2H line in the same form', () => {
+  const h = harness();
+  const forecast = { away_2h: 9.56, home_2h: 15.34, spread_home_2h: -5.79, total_2h: 24.9, away_plays_1h: 39, home_plays_1h: 42 };
+  h.api.render(h.host, [game({ away_abbr: 'ECU', home_abbr: 'SC', second_half: { away: 8.5, home: -8.5, total: 27.5 },
+    half_projection: forecast })]);
+  assert.equal(h.nodes('asb-2h')[0].textContent, '⏱ 2H · ECU +8.5 · SC -8.5 · Total 27.5');
+  const row = h.nodes('asb-2h-forecast')[0];
+  assert.equal(row.textContent, '🧪 2H · ECU 9.6 – SC 15.3 · SC -5.8 · Total 24.9');
+  assert.match(row.attributes.title, /chỉ theo dõi.*ECU 39 · SC 42/);
+  const card = h.nodes('asb-card')[0];
+  assert.ok(card.children.indexOf(h.nodes('asb-2h')[0]) < card.children.indexOf(row));   // right under the 2H line
+  h.api.render(h.host, [game({ away_abbr: 'ECU', home_abbr: 'SC', half_projection: { ...forecast, spread_home_2h: 2 } })]);
+  assert.match(h.nodes('asb-2h-forecast')[0].textContent, /· ECU -2 ·/);      // the away team favored after the break
+  h.api.render(h.host, [game({ away_abbr: 'ECU', home_abbr: 'SC', half_projection: { away_2h: null } })]);
+  assert.equal(h.nodes('asb-2h-forecast').length, 0);
+});

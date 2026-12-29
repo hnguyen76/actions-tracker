@@ -57,6 +57,9 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   "Sửa Cách của bạn" section of the project skill `.claude/skills/bettingskill/SKILL.md` (back-test first).
 - 2H: from 2026-11-29 only the NFL 2H spread strategy is staked (0.5u, owner's choice); 2H totals, NBA, NCAAF and
   soccer 2H stay tracked only.
+- 🧪 2H forecast (`analysis/half_projection.py`, owner 2026-12-29, tracked only, never a bet): NFL/NCAAF 2H points =
+  pregame closing line less the 1H line, adjusted for 1H plays (the phone stores them with the halftime snapshot).
+  Back-test: 1H yards added nothing and no version beat the book's 2H line; leans 1.5+ off the line are graded.
 - Analysis and reports: use the `bettingskill` project skill.
 
 ## Design (owner's preference)

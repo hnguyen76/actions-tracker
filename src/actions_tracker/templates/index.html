@@ -3534,6 +3534,7 @@ const DATA = /*__DATA__*/null;
   function liveCards(rows) {
     const games = new Map(T("Live_Games").map((g) => [Number(g.game_id), g]));
     const snapshots = new Map(T("Second_Half").map((s) => [Number(s.game_id), s]));
+    const forecasts = new Map(T("Half_Projection").map((p) => [Number(p.game_id), p]));
     return new Map(groupLiveRows(rows).map((group) => {
       const score = scoreOf(group) || group, venue = neutralVenueFor(group.game_id);
       const half = halftimePerformanceForScore(score, browserLive.scores.get(Number(group.game_id)));
@@ -3541,6 +3542,7 @@ const DATA = /*__DATA__*/null;
         { ...score, game_id: group.game_id }, browserLive.scores.get(Number(group.game_id))) : score;
       const base = { ...group, ...games.get(Number(group.game_id)), ...withBroadcastFallback(extra, score),
         ...(half || {}),
+        half_projection: forecasts.get(Number(group.game_id)) || null,
         neutral_site: venue ? true : null, venue: venue && venue.venue,
         venue_city: venue && venue.city, venue_state: venue && venue.state };
       const resolved = window.ActionsSecondHalf ? ActionsSecondHalf.withLockedLines(base, snapshots.get(Number(group.game_id))) : base;
@@ -4968,7 +4970,16 @@ const DATA = /*__DATA__*/null;
       return el("div", { class: "second-half-strategy-result" }, el("span", { text: scope }),
         el("b", { text: `${num(r.wins)}-${num(r.losses)}-${num(r.pushes)} · ${pct(r.win_pct)}` }),
         el("small", { text: `ROI ${signed(r.roi)} · ${Number(r.units) >= 0 ? "+" : ""}${num(r.units, 2)}u` }));
-    }));
+    }), ...halfForecastRecord());
+  }
+  // tracked-only 2H forecast (Half_Projection): graded leans 1.5+ points off the 2H line, totals and spreads
+  function halfForecastRecord() {
+    const rows = T("Half_Projection");
+    const tally = (key) => ["win", "loss", "push"].map((r) => rows.filter((row) => row[key] === r).length).join("-");
+    if (!rows.some((row) => row.result_total || row.result_spread)) return [];
+    return [el("div", { class: "second-half-strategy-result" }, el("span", { text: "🧪 2H" }),
+      el("b", { text: `${tr("Total")} ${tally("result_total")} · ${tr("Spread")} ${tally("result_spread")}` }),
+      el("small", { text: "Chỉ theo dõi" }))];
   }
 
   function secondHalfTab(options = {}) {

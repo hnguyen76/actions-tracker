@@ -687,7 +687,7 @@ tbody tr { transition: background-color .14s ease; }
 .asb-ball-marker { width: 30px; height: 30px; }
 .asb-yard-numbers { margin-top: 9px; }
 .asb-last-play { margin-top: 13px; }
-.asb-bet, .asb-2h { border-radius: 14px; background: var(--surface); }
+.asb-bet, .asb-2h, .asb-2h-forecast { border-radius: 14px; background: var(--surface); }
 .live-card-pregame { padding: 14px 18px 16px; }
 
 footer { padding-bottom: 52px; }
