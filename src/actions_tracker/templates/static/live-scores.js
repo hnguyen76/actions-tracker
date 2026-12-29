@@ -33,6 +33,13 @@
     const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
     return p.year + p.month + p.day;
   }
+  // the half-time break: "Halftime", or "End of 2nd Quarter" (STATUS_END_PERIOD, period 2), which ESPN sometimes keeps
+  // for the whole break (ECU @ SC, 2026-12-29)
+  const statusIsHalftime = (status) => {
+    const type = status && status.type || {}, text = [type.shortDetail, type.detail, type.description].filter(Boolean).join(" ");
+    return type.name === "STATUS_HALFTIME" || /^halftime$/i.test(type.shortDetail || type.description || "")
+      || (type.state === "in" && Number(status.period) === 2 && (type.name === "STATUS_END_PERIOD" || /\bend of (the )?2nd\b/i.test(text)));
+  };
   function parseEvent(raw) {
     const comp = (raw.competitions || [])[0];
     if (!comp) return null;
@@ -45,7 +52,7 @@
       away_score: score(away.score), home_score: score(home.score),
       state: type.state === "in" ? "live" : type.state === "post" && type.completed === true ? "final" : "scheduled",
       detail: type.shortDetail || type.detail || "",
-      is_halftime: type.name === "STATUS_HALFTIME" || /^halftime$/i.test(type.shortDetail || type.description || ""),
+      is_halftime: statusIsHalftime(status),
       season_type: Number(raw.season && raw.season.type) || null,
       situation: root.ActionsScoreboard ? root.ActionsScoreboard.parseSituation(raw) : null,
     };
@@ -98,7 +105,7 @@
     const comp = summary.header && Array.isArray(summary.header.competitions) && summary.header.competitions[0];
     const status = comp && comp.status || {}, type = status.type || {};
     const period = Number(status.period);
-    const atHalf = type.name === "STATUS_HALFTIME" || /^halftime$/i.test(type.shortDetail || type.description || "");
+    const atHalf = statusIsHalftime(status);
     if (!atHalf || type.state !== "in" || !Number.isFinite(period) || period !== 2) return null;
     const competitors = Array.isArray(comp.competitors) ? comp.competitors : [];
     const teams = gameTeams(summary, event), situation = event.situation || {};

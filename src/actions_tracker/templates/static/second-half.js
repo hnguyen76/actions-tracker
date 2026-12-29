@@ -89,7 +89,7 @@
     const situation = game && game.situation || {};
     const period = finite(situation.period);
     return game && game.state === "live" && (period === null || period < 3)
-      && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail || "")));
+      && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME|\bend of (the )?2nd\b/i.test(String(game.detail || "")));
   }
 
   // First-half score: the saved halftime snapshot, the score at halftime, or Q1+Q2 once the second half has

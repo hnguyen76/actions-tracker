@@ -61,7 +61,9 @@
     const statusType = status.type && typeof status.type === "object" ? status.type : {};
     const period = integer(status.period);
     const result = {
-      is_halftime: statusType.name === "STATUS_HALFTIME" || /\bhalftime\b/i.test([statusType.detail, statusType.shortDetail, statusType.description].filter(Boolean).join(" ")),
+      is_halftime: statusType.name === "STATUS_HALFTIME" || /\bhalftime\b/i.test([statusType.detail, statusType.shortDetail, statusType.description].filter(Boolean).join(" "))
+        || (statusType.state === "in" && period === 2 && (statusType.name === "STATUS_END_PERIOD"
+          || /\bend of (the )?2nd\b/i.test([statusType.detail, statusType.shortDetail].filter(Boolean).join(" ")))),
       possession: possessionId && awayId !== homeId ? (possessionId === awayId ? "away" : possessionId === homeId ? "home" : null) : null,
       possession_text: text(raw.possessionText),
       down_distance: text(raw.shortDownDistanceText) || text(raw.downDistanceText),
@@ -574,7 +576,7 @@
     const final = game && game.state === "final", live = game && game.state === "live";
     const period = integer(situation.period), detail = String(game && game.detail || "");
     const halftime = live && (period === null || period < 3)
-      && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(detail));
+      && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME|\bend of (the )?2nd\b/i.test(detail));
     if (final) return tr(game.graded ? "Hết trận" : "Hết trận · chờ chấm");
     if (halftime) return tr("Halftime");
     if (live && text(situation.clock) && period !== null && period > 0)
@@ -593,7 +595,7 @@
     const situation = game.situation && typeof game.situation === "object" ? game.situation : {};
     const final = game.state === "final", live = game.state === "live";
     const period = integer(situation.period);
-    const halftime = live && (period === null || period < 3) && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME/i.test(String(game.detail || "")));
+    const halftime = live && (period === null || period < 3) && (situation.is_halftime === true || /\bhalftime\b|STATUS_HALFTIME|\bend of (the )?2nd\b/i.test(String(game.detail || "")));
     const collapsible = typeof game.collapsed === "boolean", compact = game.collapsed === true;
     const card = node("article", "asb-card" + (compact ? " asb-collapsed" : ""));
     card.dataset.gameId = String(game.game_id);

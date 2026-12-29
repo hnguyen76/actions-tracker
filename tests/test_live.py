@@ -705,3 +705,17 @@ def test_halftime_snapshot_stores_first_half_plays_once(tmp_path, monkeypatch):
     row = c.execute("SELECT away_plays_1h, home_plays_1h FROM second_half_snapshots WHERE game_id = 1").fetchone()
     assert tuple(row) == (38, 42) and calls == ["ncaaf"]          # one summary request per game
     assert list(live.second_half_table(c)[["away_plays_1h", "home_plays_1h"]].iloc[0]) == [38, 42]
+
+
+def test_end_of_second_quarter_counts_as_halftime():
+    status = lambda name, period, detail, state="in": {"period": period, "type": {  # noqa: E731
+        "name": name, "state": state, "shortDetail": detail, "detail": detail}}
+    assert live.status_is_halftime(status("STATUS_HALFTIME", 2, "Halftime"))
+    # ESPN kept this for the whole break of ECU @ SC on 2026-12-29, so no 2H line or forecast was saved
+    assert live.status_is_halftime(status("STATUS_END_PERIOD", 2, "End of 2nd Quarter"))
+    assert live.status_is_halftime(status("STATUS_SOMETHING", 2, "End of 2nd"))
+    assert not live.status_is_halftime(status("STATUS_END_PERIOD", 1, "End of 1st Quarter"))
+    assert not live.status_is_halftime(status("STATUS_END_PERIOD", 3, "End of 3rd Quarter"))
+    assert not live.status_is_halftime(status("STATUS_IN_PROGRESS", 2, "0:33 - 2nd Quarter"))
+    board = {"events": [{**BOARD["events"][0], "status": status("STATUS_END_PERIOD", 2, "End of 2nd Quarter")}]}
+    assert live.parse_scoreboard(board)[0]["is_halftime"] is True
