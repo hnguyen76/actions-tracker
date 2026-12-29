@@ -310,7 +310,7 @@
     return group;
   }
 
-  function historyControls(host, markets, market, opts, redraw) {
+  function historyControls(host, markets, market, opts, redraw, lineFor = () => null) {
     if (!market.timeline && !opts.historyStatus) return null;
     const { history = {}, forecasts = {} } = market.timeline || {};
     const times = [...new Set(Object.values(history).flatMap(series => series.map(point => point[0])))].sort();
@@ -320,8 +320,18 @@
     const title = hour => opts.tr("Lịch sử split theo giờ") + " · " + (hour ? opts.splitTime(hour) : opts.tr("Mới nhất"));
     const status = opts.historyStatus === "loading" ? "Đang tải dữ liệu…"
       : opts.historyStatus === "error" ? "Không tải được dữ liệu." : "Chưa có dữ liệu";
-    const words = node("span", "", times.length ? title(times[selected])
+    const hourText = node("span", "", times.length ? title(times[selected])
       : opts.tr("Lịch sử split theo giờ") + " · " + opts.tr(status));
+    const words = node("span");
+    words.append(hourText);
+    // the line at that hour, green/red when it moved into that hour (the bordered column)
+    const lineNote = node("span", "crowd-timeline-line");
+    const showLine = hour => {
+      const line = times.length ? lineFor(hour) : null;
+      lineNote.textContent = line ? " · " + line.text : "";
+      lineNote.className = "crowd-timeline-line" + (line?.move ? " crowd-line-" + line.move : "");
+    };
+    showLine(times[selected] || null);
     const range = node("input");
     range.type = "range";
     range.min = "0";
@@ -338,9 +348,10 @@
         const hour = times[nearest()] || null;
         if (hour === opts.selection.hour) return;
         opts.selection.hour = hour;
-        words.textContent = title(hour);
-        range.setAttribute("aria-valuetext", words.textContent);
+        hourText.textContent = title(hour);
         redraw();
+        showLine(hour);
+        range.setAttribute("aria-valuetext", words.textContent);
       };
       const snap = () => {
         const index = times.indexOf(opts.selection.hour);
@@ -363,6 +374,8 @@
         range.addEventListener(name, finish);
       }
     }
+    words.append(lineNote);
+    range.setAttribute("aria-valuetext", words.textContent);
     caption.append(words, range);
     wrap.append(caption);
     if (opts.historyStatus === "error" && opts.retryHistory) {
@@ -502,7 +515,22 @@
     if (summary) rows.append(summary);
     for (const source of sources) rows.append(sourceGroup(source, market, opts, bars));
     figure.append(rows);
-    return { market, switches, figure, bars };
+    return { market, switches, figure, bars, series, labels };
+  }
+
+  // The market's spread (left side) or total at the slider's hour, and the move into that hour if the line changed.
+  function lineAt(shown, hour, opts) {
+    const kind = shown.market.market;
+    if (kind === "ml" || !shown.series) return null;
+    const points = shown.series.filter(point => Number.isFinite(point.line));
+    const index = hour ? points.findLastIndex(point => point.time <= hour) : points.length - 1;
+    if (index < 0) return null;
+    const text = value => (kind === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
+    const now = points[index].line, before = index > 0 ? points[index - 1].line : null;
+    const head = kind === "total" ? opts.tr("Total") : opts.tr("Spread") + " " + opts.tr(shown.labels[0]);
+    const moved = before != null && before !== now;
+    return { text: head + " " + text(now) + (moved ? " (" + text(before) + " → " + text(now) + ")" : ""),
+      move: moved ? (now > before ? "up" : "down") : null };
   }
 
   // Each new bar is first drawn as wide as the old one is right now, then slides to its own share (CSS transition).
@@ -536,7 +564,7 @@
     };
     const root = node("div", "crowd-splits");
     root.append(shown.switches);
-    const controls = historyControls(host, markets, shown.market, opts, redraw);
+    const controls = historyControls(host, markets, shown.market, opts, redraw, hour => lineAt(shown, hour, opts));
     if (controls) root.append(controls);
     root.append(shown.figure);
     host.replaceChildren(root);
