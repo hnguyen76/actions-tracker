@@ -214,13 +214,17 @@
         const values = books.map(source => shareA(source.sides, metric)).filter(value => value != null);
         share[metric] = values.length >= 2 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
       }
-      points.push({ time, ...share });
+      // the books' median spread (side A) or total at that hour, to mark the hours the line moved
+      const lines = market.market === "ml" ? [] : books.map(source => source.sides[0]?.line)
+        .filter(Number.isFinite).sort((x, y) => x - y);
+      const line = lines.length ? (lines[(lines.length - 1) >> 1] + lines[lines.length >> 1]) / 2 : null;
+      points.push({ time, ...share, line });
     }
     return points.filter(point => FIELDS.book.some(metric => point[metric] != null)).length >= 2 ? points : null;
   }
 
   // One strip per metric: a column per hour, above the 50% line toward side A, below toward side B.
-  function summaryStrip(series, metric, labels, opts, at) {
+  function summaryStrip(series, metric, labels, opts, at, market = "spread") {
     const shown = series.filter(point => point[metric] != null);
     if (shown.length < 2) return null;
     const row = node("div", "crowd-metric-row crowd-spark-row");
@@ -236,14 +240,22 @@
     strip.setAttribute("role", "img");
     strip.setAttribute("aria-label", opts.tr("Σ theo giờ") + " · " + opts.tr(labels[0]) + " " +
       pct(shown[0][metric]) + " → " + pct(shown.at(-1)[metric]));
+    const lineText = value => (market === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
+    let before = null;
     for (const point of shown) {
       const share = point[metric], side = share >= 50 ? "a" : "b";
-      const column = node("span", "crowd-spark-col" + (point.time === current ? " crowd-spark-now" : ""));
+      // the hour the market's spread or total moved: green border when the number went up, red when it went down
+      const moved = Number.isFinite(before) && Number.isFinite(point.line) && point.line !== before
+        ? (point.line > before ? " crowd-spark-up" : " crowd-spark-down") : "";
+      const column = node("span", "crowd-spark-col" + (point.time === current ? " crowd-spark-now" : "") + moved);
       const fill = node("i", "crowd-spark-" + side);
       fill.style.height = Math.max(2, Math.round(Math.abs(share - 50) / reach * 48)) + "%";
       column.append(fill);
       column.title = opts.splitTime(point.time) + " · " + opts.tr(labels[0]) + " " + pct(share) + " · " +
-        opts.tr(labels[1]) + " " + pct(100 - share);
+        opts.tr(labels[1]) + " " + pct(100 - share) +
+        (moved ? " · " + opts.tr(market === "total" ? "Total" : "Spread") + " " + lineText(before) + " → " + lineText(point.line) : "");
+      if (moved) column.setAttribute("data-line-move", lineText(before) + "→" + lineText(point.line));
+      if (Number.isFinite(point.line)) before = point.line;
       strip.append(column);
     }
     strip.append(node("i", "crowd-spark-mid"));
@@ -291,7 +303,7 @@
     }
     if (series) {
       for (const metric of FIELDS.book) {
-        const strip = summaryStrip(series, metric, labels, opts, opts.selection.hour);
+        const strip = summaryStrip(series, metric, labels, opts, opts.selection.hour, opts.selection.market);
         if (strip) group.append(strip);
       }
     }

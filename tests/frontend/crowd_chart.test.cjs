@@ -417,3 +417,20 @@ test('FOX totals keep their labels but never move the average, baseline or hourl
   assert.doesNotMatch(b.source('fox').textContent,/⚠/);
   assert.deepEqual(b.values('all','tickets_pct'),['54%','46%']);
 });
+
+test('an hour when the books moved the spread gets a green (up) or red (down) border on both strips', () => {
+  const input=withHistory();
+  const lines=[6, 7, 6.5];     // DAL +6 -> +7 (up) -> +6.5 (down), the same on both books
+  input[0].timeline.history.draftkings=hours.map((time,i)=>[time, quote([side('DAL',lines[i],30+10*i,20+10*i),side('SEA',-lines[i],70-10*i,80-10*i)])]);
+  input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',lines[i],60-5*i,60),side('SEA',-lines[i],40+5*i,40)])]);
+  const b=board(input);
+  for (const metric of ['tickets_pct','money_pct']) {
+    const cols=byClass(byClass(b.source('all'),'crowd-spark-row').find(r=>r.dataset.metric===metric),'crowd-spark-col');
+    assert.deepEqual(cols.map(c=>c.className.includes('crowd-spark-up')),[false,true,false]);
+    assert.deepEqual(cols.map(c=>c.className.includes('crowd-spark-down')),[false,false,true]);
+    assert.equal(cols[1].getAttribute('data-line-move'),'+6→+7');
+    assert.match(cols[2].title,/Spread \+7 → \+6[.,]5/);
+  }
+  const still=board(withHistory());     // the line never moved: no borders
+  assert.equal(byClass(still.host,'crowd-spark-up').length+byClass(still.host,'crowd-spark-down').length,0);
+});
