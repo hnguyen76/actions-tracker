@@ -974,6 +974,8 @@
     "Đóng": ["Close", "关闭", "Cerrar", "बंद करें", "닫기"],
     "Mở": ["Open", "打开", "Abrir", "खोलें", "열기"],
     "Halftime": ["Halftime", "中场", "Descanso", "हाफटाइम", "하프타임"],
+    "Dự báo 2H, chỉ theo dõi: line trước trận và số play hiệp 1 ({away} {awayPlays} · {home} {homePlays})": ["2H forecast, tracking only: pregame line and first-half plays ({away} {awayPlays} · {home} {homePlays})", "下半场预测（仅跟踪）：赛前盘口与上半场进攻次数（{away} {awayPlays} · {home} {homePlays}）", "Pronóstico 2T, solo seguimiento: línea previa y jugadas del primer tiempo ({away} {awayPlays} · {home} {homePlays})", "2H अनुमान, केवल ट्रैकिंग: मैच से पहले की लाइन और पहले हाफ के प्ले ({away} {awayPlays} · {home} {homePlays})", "후반 예측(추적용): 경기 전 라인과 전반 플레이 수 ({away} {awayPlays} · {home} {homePlays})"],
+    "Chỉ theo dõi": ["Tracking only", "仅跟踪", "Solo seguimiento", "केवल ट्रैकिंग", "추적용"],
     "Thống kê hiệp 1 · ESPN": ["First-half stats · ESPN", "上半场数据 · ESPN", "Estadísticas del primer tiempo · ESPN", "पहले हाफ के आँकड़े · ESPN", "전반전 통계 · ESPN"],
     "Chỉ số": ["Statistic", "数据", "Estadística", "आँकड़ा", "통계"],
     "First downs": ["First downs", "首次进攻", "Primeros intentos", "फर्स्ट डाउन", "퍼스트 다운"],

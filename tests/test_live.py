@@ -653,3 +653,55 @@ def test_espn_half_prop_does_not_invent_opposing_spread():
     body = {"items": [{"type": {"name": "2nd half spread"}, "team": {"$ref": "/teams/2"},
                        "current": {"target": {"value": -3.5}}}]}
     assert live._half_props(body, "2nd", "1", "2") == {"away": None, "home": -3.5, "total": None}
+
+
+def _summary_at_half(event_id="1", period=2, name="STATUS_HALFTIME"):
+    stat = lambda **kw: [{"name": k, "displayValue": v} for k, v in kw.items()]  # noqa: E731
+    return {"header": {"id": event_id, "competitions": [{"status": {"period": period, "type": {"name": name}}}]},
+            "boxscore": {"teams": [
+                {"team": {"id": "8"}, "homeAway": "home",
+                 "statistics": stat(rushingAttempts="22", completionAttempts="16/18", sacksYardsLost="2-11")},
+                {"team": {"id": "17"}, "homeAway": "away",
+                 "statistics": stat(rushingAttempts="21", completionAttempts="10-17")}]}}
+
+
+def test_box_plays_counts_rushes_pass_attempts_and_sacks():
+    assert live._box_plays({"rushingAttempts": "21", "completionAttempts": "10/17"}) == 38
+    assert live._box_plays({"rushingAttempts": "22", "completionAttempts": "16-18", "sacksYardsLost": "2-11"}) == 42
+    assert live._box_plays({"completionAttempts": "10/17"}) is None
+    assert live._box_plays({"rushingAttempts": "21", "completionAttempts": "--"}) is None
+
+
+def test_halftime_plays_read_the_summary_only_at_halftime_and_match_teams_by_espn_id():
+    event = {"event_id": "1", "situation": {"away_espn_id": "17", "home_espn_id": "8"}}
+    urls = []
+
+    def get(body):
+        class R:
+            status_code = 200
+
+            def json(self):
+                return body
+        return lambda url, **kwargs: urls.append(url) or R()
+
+    assert live._halftime_plays(get(_summary_at_half()), "ncaaf", event) == (38, 42)
+    assert urls[-1].endswith("/sports/football/college-football/summary?event=1")
+    assert live._halftime_plays(get(_summary_at_half(period=3, name="STATUS_IN_PROGRESS")), "nfl", event) == (None, None)
+    assert live._halftime_plays(get(_summary_at_half(event_id="9")), "nfl", event) == (None, None)
+    before = len(urls)
+    assert live._halftime_plays(get(_summary_at_half()), "nba", event) == (None, None) and len(urls) == before
+
+
+def test_halftime_snapshot_stores_first_half_plays_once(tmp_path, monkeypatch):
+    c = _db(tmp_path)
+    monkeypatch.setattr(live, "_halftime_odds", lambda *args: (
+        {"away": None, "home": None, "total": None}, {"away": 3.5, "home": -3.5, "total": 24.5}))
+    calls = []
+    monkeypatch.setattr(live, "_halftime_plays", lambda get, league, event: calls.append(league) or (38, 42))
+    event = {"event_id": "1", "state": "in", "is_halftime": True, "away_score": 24, "home_score": 21,
+             "situation": {"away_espn_id": "17", "home_espn_id": "8"}}
+    for _ in range(2):
+        live._store_halftime_snapshots(c, "ncaaf", {1: event}, {1}, NOW, lambda *a, **k: None)
+    row = c.execute("SELECT away_plays_1h, home_plays_1h FROM second_half_snapshots WHERE game_id = 1").fetchone()
+    assert tuple(row) == (38, 42) and calls == ["ncaaf"]          # one summary request per game
+    assert list(live.second_half_table(c)[["away_plays_1h", "home_plays_1h"]].iloc[0]) == [38, 42]

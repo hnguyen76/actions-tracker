@@ -549,6 +549,26 @@
     return row;
   }
 
+  // from halftime: the tracked-only 2H forecast (analysis/half_projection.py), in the same form as the 2H line above
+  // it so the two read side by side, e.g. "🧪 2H · ECU 9.6 – SC 15.3 · SC -5.8 · Total 24.9"
+  function halfProjectionLine(game) {
+    const p = game.half_projection;
+    const value = (key) => p && p[key] !== null && p[key] !== undefined && p[key] !== "" ? Number(p[key]) : NaN;
+    const away = value("away_2h"), home = value("home_2h"), spread = value("spread_home_2h");
+    if (![away, home, spread].every(Number.isFinite)) return null;
+    const one = (value) => usNumber(Math.round(value * 10) / 10);
+    const favorite = spread < 0 ? "home" : "away";
+    const row = node("div", "asb-2h-forecast");
+    row.setAttribute("title", tr("Dự báo 2H, chỉ theo dõi: line trước trận và số play hiệp 1 ({away} {awayPlays} · {home} {homePlays})", {
+      away: abbreviation(game, "away"), home: abbreviation(game, "home"),
+      awayPlays: p.away_plays_1h ?? "–", homePlays: p.home_plays_1h ?? "–" }));
+    row.append(node("span", "asb-2h-label", "🧪 2H"),
+      node("span", "", " · "), node("span", "asb-2h-val", abbreviation(game, "away") + " " + one(away) + " – " + abbreviation(game, "home") + " " + one(home)),
+      node("span", "", " · "), node("span", "asb-2h-val", spread === 0 ? "PK" : abbreviation(game, favorite) + " " + one(-Math.abs(spread))),
+      node("span", "", " · "), node("span", "asb-2h-val", tr("Total") + " " + one(away + home)));
+    return row;
+  }
+
   function statusLabel(game) {
     const situation = game && game.situation && typeof game.situation === "object" ? game.situation : {};
     const final = game && game.state === "final", live = game && game.state === "live";
@@ -682,6 +702,10 @@
       const second = secondHalfLine(game);
       if (second) card.append(second);
     }
+    if (live && game.half_projection) {
+      const forecast = halfProjectionLine(game);
+      if (forecast) card.append(forecast);
+    }
     if (live && !halftime) {
       const items = [];
       if (situation.possession === "away" || situation.possession === "home")
@@ -746,7 +770,7 @@
     current.dataset.gameId = fresh.dataset.gameId;
     const label = typeof fresh.getAttribute === "function" ? fresh.getAttribute("aria-label") : fresh.attributes["aria-label"];
     if (label) current.setAttribute("aria-label", label);
-    const order = ["asb-meta", "asb-broadcast", "asb-neutral-venue", "asb-main", "asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"];
+    const order = ["asb-meta", "asb-broadcast", "asb-neutral-venue", "asb-main", "asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-2h-forecast", "asb-situation", "asb-drive"];
     patchBlock(current, fresh, "asb-meta", order, "live-card-pregame");
     patchBlock(current, fresh, "asb-broadcast", order, "live-card-pregame");
     patchBlock(current, fresh, "asb-neutral-venue", order, "live-card-pregame");
@@ -754,7 +778,7 @@
     if (!main || !freshMain) main = patchBlock(current, fresh, "asb-main", order, "live-card-pregame");
     else for (const name of ["asb-away", "asb-quarters", "asb-home"])
       patchBlock(main, freshMain, name, ["asb-away", "asb-quarters", "asb-home"]);
-    for (const name of ["asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-situation", "asb-drive"])
+    for (const name of ["asb-half-performance", "asb-nba-visual", "asb-bets", "asb-bet", "asb-live-odds", "asb-2h", "asb-2h-forecast", "asb-situation", "asb-drive"])
       patchBlock(current, fresh, name, order, "live-card-pregame");
     return current;
   }

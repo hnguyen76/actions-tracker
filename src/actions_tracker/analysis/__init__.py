@@ -13,6 +13,7 @@ from actions_tracker.analysis.decisions import decisions
 from actions_tracker.live import live_games_table, scores_table, second_half_table
 from actions_tracker.weather import venue_table, weather_table
 from actions_tracker.analysis.in_play import in_play
+from actions_tracker.analysis.half_projection import half_projection_table
 from actions_tracker.analysis.second_half import (second_half_plays, second_half_strategy,
                                                   second_half_strategy_summary, second_half_summary)
 from actions_tracker.analysis.line_movement import line_movement_tables
@@ -164,6 +165,7 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
         "Soccer_2H_Plays": soccer_2h,
         "Soccer_2H_Summary": soccer_second_half_summary(soccer_2h),
         "Second_Half": second_half_table(conn),
+        "Half_Projection": half_projection_table(conn),
         "Second_Half_Plays": half_plays,
         "Second_Half_Summary": second_half_summary(half_plays),
         "Second_Half_Strategy": second_half_strategy(),
