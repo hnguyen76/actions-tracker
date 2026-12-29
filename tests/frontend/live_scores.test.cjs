@@ -598,3 +598,19 @@ test('a compact card fetches no graphics: no NBA court, and the football drive o
     assert.equal(nbaCalls.filter(x=>x.includes('/summary?')).length,expected,`graphics ${open}`);
   }
 });
+
+test('ESPN "End of 2nd Quarter" during the break is halftime; the end of other quarters is not', () => {
+  const at = (period, name, detail) => { const raw = event(); raw.status = { period, type: { name, state: 'in', shortDetail: detail, detail } };
+    raw.competitions[0].status = raw.status; return api.parseEvent(raw); };
+  assert.equal(at(2, 'STATUS_END_PERIOD', 'End of 2nd Quarter').is_halftime, true);
+  assert.equal(at(2, 'STATUS_HALFTIME', 'Halftime').is_halftime, true);
+  assert.equal(at(1, 'STATUS_END_PERIOD', 'End of 1st Quarter').is_halftime, false);
+  assert.equal(at(3, 'STATUS_END_PERIOD', 'End of 3rd Quarter').is_halftime, false);
+  assert.equal(at(2, 'STATUS_IN_PROGRESS', '0:33 - 2nd').is_halftime, false);
+  const e = at(2, 'STATUS_END_PERIOD', 'End of 2nd Quarter');
+  const summary = { header: { id: e.event_id, competitions: [{ status: { period: 2, type: { name: 'STATUS_END_PERIOD', state: 'in', shortDetail: 'End of 2nd Quarter' } },
+    competitors: [{ homeAway: 'away', team: { id: '17' } }, { homeAway: 'home', team: { id: '8' } }] }] },
+    boxscore: { teams: [{ team: { id: '17' }, statistics: [{ name: 'totalYards', displayValue: '286' }] },
+      { team: { id: '8' }, statistics: [{ name: 'totalYards', displayValue: '319' }] }] } };
+  assert.deepEqual(api.parseHalftimePerformance(summary, e, e.event_id, 'ncaaf').away.stats, { totalYards: '286' });
+});

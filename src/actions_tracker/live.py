@@ -256,8 +256,7 @@ def parse_scoreboard(data: dict) -> list[dict]:
                     "away_name": side["away"]["team"].get("displayName"),
                     "home_score": score(side["home"]), "away_score": score(side["away"]),
                     "state": status.get("state"), "detail": status.get("shortDetail"),
-                    "is_halftime": status.get("name") == "STATUS_HALFTIME"
-                    or bool(re.fullmatch(r"halftime", str(status.get("shortDetail") or status.get("description") or ""), re.I)),
+                    "is_halftime": status_is_halftime(e.get("status") or {}),
                     "situation": parse_situation(e, comp),
                     "venue": parse_venue(e, comp),
                     "open": parse_open(comp.get("odds")),
@@ -345,6 +344,21 @@ def _box_plays(stats: dict) -> int | None:
     return plays if 0 < plays < 120 else None
 
 
+def status_is_halftime(status: dict) -> bool:
+    """ESPN game status (with "period" and "type") at the half-time break. ESPN sometimes keeps "End of 2nd Quarter"
+    (STATUS_END_PERIOD, period 2) for the whole break instead of "Halftime" (ECU @ SC, 2026-12-29)."""
+    kind = status.get("type") or {}
+    text = " ".join(str(kind.get(k) or "") for k in ("shortDetail", "detail", "description"))
+    if kind.get("name") == "STATUS_HALFTIME" or re.fullmatch(r"halftime", str(kind.get("shortDetail") or kind.get("description") or ""), re.I):
+        return True
+    try:
+        period = int(status.get("period"))
+    except (TypeError, ValueError):
+        return False
+    return kind.get("state") == "in" and period == 2 and (
+        kind.get("name") == "STATUS_END_PERIOD" or bool(re.search(r"\bend of (the )?2nd\b", text, re.I)))
+
+
 def _halftime_plays(get, league: str, event: dict) -> tuple[int | None, int | None]:
     """First-half offensive plays of the away and home teams from ESPN's game summary (football only)."""
     event_id = str(event.get("event_id") or "")
@@ -353,9 +367,7 @@ def _halftime_plays(get, league: str, event: dict) -> tuple[int | None, int | No
         return None, None
     summary = _fetch_json(get, f"https://site.api.espn.com/apis/site/v2/sports/{path}/summary?event={event_id}")
     comp = (((summary or {}).get("header") or {}).get("competitions") or [{}])[0]
-    status = (comp.get("status") or {})
-    if str(((summary or {}).get("header") or {}).get("id") or "") != event_id or status.get("period") != 2 \
-            or (status.get("type") or {}).get("name") != "STATUS_HALFTIME":
+    if str(((summary or {}).get("header") or {}).get("id") or "") != event_id or not status_is_halftime(comp.get("status") or {}):
         return None, None
     situation = event.get("situation") or {}
     ids = {"away": str(situation.get("away_espn_id") or ""), "home": str(situation.get("home_espn_id") or "")}

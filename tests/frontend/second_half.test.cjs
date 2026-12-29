@@ -264,3 +264,11 @@ test('fresh matched ESPN halftime lines augment WagerHub without replacing score
   const started = {...staleScore, detail:'3rd Quarter', situation:{period:3, clock:'13:00'}};
   assert.equal(api.withESPNHalftime(started, started, now).second_half.away, 3);
 });
+
+test('a game ESPN shows as "End of 2nd" counts as halftime for the 2H board', () => {
+  const S = api;
+  const g = { state: 'live', detail: 'End of 2nd', situation: { period: 2 } };
+  assert.equal(S.isHalftime(g), true);
+  assert.equal(S.isHalftime({ ...g, detail: 'End of 1st', situation: { period: 1 } }), false);
+  assert.equal(S.isHalftime({ ...g, situation: { period: 3 } }), false);
+});
