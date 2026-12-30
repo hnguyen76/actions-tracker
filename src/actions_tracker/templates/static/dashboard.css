@@ -1093,6 +1093,7 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-trend-flat { color: var(--ink-2); }
 .crowd-pending { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; padding-block: 6px; }
 .crowd-pending .crowd-source-name { color: var(--ink-2); font-weight: 550; }
+.crowd-pending-list > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding-block: 6px; }
 @media (max-width: 600px) { .crowd-side-key { top: env(safe-area-inset-top, 0); } }
 @container (max-width: 570px) {
   .crowd-source-group { grid-template-columns: minmax(0, 1fr); gap: 5px; padding-block: 8px; }
@@ -1134,6 +1135,13 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .fixture-info .crowd-details { min-width: 0; }
 .fixture-info .detail-grid { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
 .fixture-info p { margin: 4px 0; }
+.fixture-lines { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.fixture-line { font-weight: 700; font-variant-numeric: tabular-nums; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; }
+.fixture-pick { font-weight: 700; color: var(--win); }
+.fixture-experts { display: flex; flex-wrap: wrap; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.fixture-experts-market { min-width: 6.5em; color: var(--muted); }
+.fixture-season > summary { cursor: pointer; font-weight: 600; }
+.fixture-season[open] { display: grid; gap: 12px; }
 .fixture-info .detail-block { min-width: 0; overflow-wrap: anywhere; }
 .fixture-technique summary { cursor: pointer; }
 .fixture-technique-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 12px; margin-top: 8px; }
