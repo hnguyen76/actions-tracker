@@ -36,6 +36,40 @@ NBA_METRICS = {
 }
 
 
+# More of the team box score, the same keys and kinds as the browser (live-scores.js LIVE_STATS):
+# "int", "num" (decimal), "pair" ("4-9" or "15/22" -> [4, 9]), "time" ("31:12").
+FOOTBALL_EXTRA = {
+    "firstDowns": ("first_downs", "int"), "fourthDownEff": ("fourth", "pair"), "redZoneAttempts": ("red_zone", "pair"),
+    "yardsPerPlay": ("yards_per_play", "num"), "netPassingYards": ("pass", "int"),
+    "completionAttempts": ("completions", "pair"), "rushingAttempts": ("rush_attempts", "int"),
+    "yardsPerRushAttempt": ("yards_per_rush", "num"), "totalPenaltiesYards": ("penalties", "pair"),
+    "possessionTime": ("possession", "time"),
+}
+NBA_EXTRA = {
+    "freeThrowsMade-freeThrowsAttempted": ("ft", "pair"), "steals": ("steals", "int"), "blocks": ("blocks", "int"),
+    "fastBreakPoints": ("fast_break", "int"), "turnoverPoints": ("points_off_turnovers", "int"),
+    "largestLead": ("largest_lead", "int"), "fouls": ("fouls", "int"),
+}
+
+
+def _typed(kind, raw):
+    text = str(raw if raw is not None else "").strip()
+    pair = re.fullmatch(r"(\d{1,4})\s*[-/]\s*(\d{1,4})", text)
+    if kind == "pair":
+        return [int(pair.group(1)), int(pair.group(2))] if pair else None
+    if kind == "int":
+        return _integer(text)
+    if kind == "num":
+        return float(text) if re.fullmatch(r"-?\d{1,4}(\.\d{1,3})?", text) else None
+    if kind == "time":
+        return text if re.fullmatch(r"\d{1,2}:\d{2}", text) else None
+    return None
+
+
+def _extra(raw, spec):
+    return {key: value for name, (key, kind) in spec.items() if (value := _typed(kind, raw.get(name))) is not None}
+
+
 def _integer(value):
     return int(value) if re.fullmatch(r"-?\d{1,6}", str(value)) else None
 
@@ -97,7 +131,7 @@ def _box_score(body, event, league="nfl"):
                               ("three", "threePointFieldGoalsMade-threePointFieldGoalsAttempted")):
                 made = re.fullmatch(r"(\d{1,3})-(\d{1,3})", str(raw.get(name)))
                 numbers[key] = [int(value) for value in made.groups()] if made else None
-            teams[side] = numbers
+            teams[side] = numbers | _extra(raw, NBA_EXTRA)
             continue
         numbers = {key: _integer(str(raw.get(name)).split("-", 1)[0] if key == "sacks" else raw.get(name))
                    for name, key in FOOTBALL_METRICS.items() if key != "third"}
@@ -111,7 +145,7 @@ def _box_score(body, event, league="nfl"):
         numbers["td_drives"] = [yards for drive in touchdown_drives if (yards := _integer(drive.get("yards"))) is not None]
         numbers["td_runs"] = _touchdown_runs(touchdown_drives)
         numbers["passing"] = _passing_line(box_score.get("players", []), str(opponent.get("id")))
-        teams[side] = numbers
+        teams[side] = numbers | _extra(raw, FOOTBALL_EXTRA)
     return teams if any(value is not None for team in teams.values()
                         for key, value in team.items() if key not in ("td_drives", "td_runs")) else None
 

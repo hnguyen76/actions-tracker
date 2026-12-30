@@ -135,6 +135,67 @@
     }
     return output;
   }
+  // The game's running box score, in the same keys the phone's live analysis uses, read from a summary the card
+  // already loads (drive or court), so the "Thống kê trận" table follows the game without a page reload.
+  // ESPN team box-score name -> [our key, kind]: "int", "num" (decimal), "pair" ("4-9" or "15/22" -> [4, 9]),
+  // "first" (the first number of a pair, e.g. sacks of "2-15"), "time" ("31:12").
+  const LIVE_STATS = {
+    football: {
+      firstDowns: ["first_downs", "int"], thirdDownEff: ["third", "pair"], fourthDownEff: ["fourth", "pair"],
+      redZoneAttempts: ["red_zone", "pair"], totalOffensivePlays: ["plays", "int"], totalYards: ["yards", "int"],
+      yardsPerPlay: ["yards_per_play", "num"], netPassingYards: ["pass", "int"], completionAttempts: ["completions", "pair"],
+      rushingYards: ["rush", "int"], rushingAttempts: ["rush_attempts", "int"], yardsPerRushAttempt: ["yards_per_rush", "num"],
+      sacksYardsLost: ["sacks", "first"], turnovers: ["turnovers", "int"], totalPenaltiesYards: ["penalties", "pair"],
+      possessionTime: ["possession", "time"], totalDrives: ["drives", "int"],
+    },
+    nba: {
+      "fieldGoalsMade-fieldGoalsAttempted": ["fg", "pair"], "threePointFieldGoalsMade-threePointFieldGoalsAttempted": ["three", "pair"],
+      "freeThrowsMade-freeThrowsAttempted": ["ft", "pair"], totalRebounds: ["rebounds", "int"],
+      offensiveRebounds: ["offensive_rebounds", "int"], assists: ["assists", "int"], steals: ["steals", "int"],
+      blocks: ["blocks", "int"], totalTurnovers: ["turnovers", "int"], pointsInPaint: ["paint", "int"],
+      fastBreakPoints: ["fast_break", "int"], turnoverPoints: ["points_off_turnovers", "int"],
+      largestLead: ["largest_lead", "int"], fouls: ["fouls", "int"],
+    },
+  };
+  function liveStatValue(kind, text) {
+    const pair = /^(\d{1,4})\s*[-/]\s*(\d{1,4})$/.exec(text);
+    if (kind === "pair") return pair ? [Number(pair[1]), Number(pair[2])] : undefined;
+    if (kind === "first") return pair ? Number(pair[1]) : undefined;
+    if (kind === "int") return /^-?\d{1,6}$/.test(text) ? Number(text) : undefined;
+    if (kind === "num") return /^-?\d{1,4}(\.\d{1,3})?$/.test(text) ? Number(text) : undefined;
+    if (kind === "time") return /^\d{1,2}:\d{2}$/.test(text) ? text : undefined;
+    return undefined;
+  }
+  function parseLiveStats(summary, event, league) {
+    if (!summary || !event || String(summary.header && summary.header.id || "") !== String(event.event_id)) return null;
+    const comp = summary.header && Array.isArray(summary.header.competitions) && summary.header.competitions[0];
+    const competitors = comp && Array.isArray(comp.competitors) ? comp.competitors : [];
+    const teams = gameTeams(summary, event), situation = event.situation || {};
+    for (const side of ["away", "home"]) {
+      const headerTeam = competitors.find((item) => item && item.homeAway === side);
+      const id = String(headerTeam && headerTeam.team && headerTeam.team.id || "");
+      const expected = String(situation[side + "_espn_id"] || "");
+      if (!/^\d+$/.test(id) || (expected && expected !== id) || teams[side].id !== id) return null;
+    }
+    if (teams.away.id === teams.home.id) return null;
+    const names = LIVE_STATS[league === "nba" ? "nba" : "football"];
+    const boxes = summary.boxscore && Array.isArray(summary.boxscore.teams) ? summary.boxscore.teams : [];
+    const output = { captured_at: new Date().toISOString() };
+    for (const side of ["away", "home"]) {
+      const box = boxes.find((item) => String(item && item.team && item.team.id || "") === teams[side].id);
+      if (!box || !Array.isArray(box.statistics)) return null;
+      const stats = {};
+      for (const item of box.statistics) {
+        const spec = item && names[item.name];
+        if (!spec) continue;
+        const value = liveStatValue(spec[1], String(item.displayValue == null ? "" : item.displayValue).trim());
+        if (value !== undefined) stats[spec[0]] = value;
+      }
+      if (!Object.keys(stats).length) return null;
+      output[side] = stats;
+    }
+    return output;
+  }
   async function fetchHalftimePerformance(game, event, fetcher) {
     if (event.state !== "live" || !event.is_halftime || !canFetchMatchedEvent(game, event)) return null;
     const key = game.league + "/" + event.event_id;
@@ -245,13 +306,16 @@
       run: nbaRun(summary.plays, teams),
     };
   }
-  async function fetchNbaVisual(game, event, fetcher) {
+  // A compact NBA card shows no court, so its summary is read only every DRIVE_IDLE_POLL_MS, for the stats table.
+  async function fetchNbaVisual(game, event, fetcher, every = NBA_VISUAL_POLL_MS) {
     if (game.league !== "nba" || event.state !== "live" || !canFetchMatchedEvent(game, event)) return null;
     const key = "nba/" + event.event_id;
     let cached = nbaVisualCache.get(key);
-    if (cached && (cached.promise || Date.now() < cached.nextTry)) return cached.promise || cached.value;
-    if (!cached) cached = { value: null, nextTry: 0, promise: null };
-    cached.nextTry = Date.now() + NBA_VISUAL_POLL_MS;
+    if (cached && (cached.promise || Date.now() < Math.min(cached.nextTry, cached.requestedAt + every)))
+      return cached.promise || cached.value;
+    if (!cached) cached = { value: null, nextTry: 0, requestedAt: 0, promise: null };
+    cached.requestedAt = Date.now();
+    cached.nextTry = Date.now() + every;
     nbaVisualCache.set(key, cached);
     cached.promise = (async () => {
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 5000);
@@ -259,8 +323,9 @@
         const url = `https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${encodeURIComponent(event.event_id)}`;
         const res = await fetcher(url, { mode: "cors", credentials: "omit", cache: "no-store", signal: controller.signal });
         if (res.ok) {
-          const visual = parseNbaVisual(await res.json(), event, event.event_id);
+          const summary = await res.json(), visual = parseNbaVisual(summary, event, event.event_id);
           if (visual) cached.value = visual;
+          cached.stats = parseLiveStats(summary, event, "nba") || cached.stats || null;
         }
       } catch (error) { /* Keep the last valid shot through a transient ESPN failure. */ }
       finally { clearTimeout(timeout); }
@@ -382,6 +447,7 @@
         if (res.ok) {
           const summary = await res.json(), drive = parseDrive(summary, event, event.event_id);
           cached.value = drive && { ...drive, big_plays: parseBigPlays(summary, event, event.event_id) };
+          cached.stats = parseLiveStats(summary, event, game.league) || cached.stats || null;
         }
       } catch (error) { /* Keep the last verified field position through a transient ESPN failure. */ }
       finally { clearTimeout(timeout); }
@@ -662,8 +728,12 @@
             nbaVisualCache.delete("nba/" + e.event_id);
           }
           const [liveOdds, nbaVisual, halfPerformance] = e.state === "live"
-            ? await Promise.all([fetchLiveOdds(game, e, fetcher), graphics ? fetchNbaVisual(game, e, fetcher) : null,
+            ? await Promise.all([fetchLiveOdds(game, e, fetcher),
+              game.league === "nba" ? fetchNbaVisual(game, e, fetcher, graphics ? NBA_VISUAL_POLL_MS : DRIVE_IDLE_POLL_MS) : null,
               graphics ? fetchHalftimePerformance(game, e, fetcher) : null]) : [null, null, null];
+          const statsKey = game.league === "nba" ? "nba/" + e.event_id : game.league + "/" + e.event_id;
+          const liveStats = e.state === "live"
+            ? ((game.league === "nba" ? nbaVisualCache : driveCache).get(statsKey) || {}).stats || null : null;
           // Lock the halftime board through the rest of the game. Dropping this when Q3 starts made the 2H
           // pick disappear exactly when the user needed to track it.
           let secondHalf = null;
@@ -691,7 +761,8 @@
           }
           return { ...base, situation, drive,
             ...(liveOdds ? { live_odds: liveOdds } : {}),
-            ...(nbaVisual ? { nba_visual: nbaVisual } : {}),
+            ...(nbaVisual && graphics ? { nba_visual: nbaVisual } : {}),
+            ...(liveStats ? { live_stats: liveStats } : {}),
             ...(halfPerformance ? { halftime_performance: halfPerformance } : {}),
             ...(secondHalf ? { second_half: secondHalf } : {}) };
         };
@@ -714,5 +785,6 @@
     return result;
   }
   root.ActionsLiveScores = { dateKey, parseEvent, matchEvent, parseDrive, parseBigPlays, parseNbaVisual, parseLiveOdds, parseHalftimePerformance,
+    parseLiveStats,
     parseSecondHalf, parseFirstHalf, parseFirstHalfTotal, impliedSecondHalf, halftimeEnd, fetchGames };
 })(globalThis);

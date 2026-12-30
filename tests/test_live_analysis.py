@@ -147,3 +147,23 @@ def test_nba_scoring_runs_do_not_cross_quarters_or_use_an_incomplete_score():
         "1": {"side": "home", "points": 8}, "2": {"side": "away", "points": 8},
     }
     assert live_analysis._basketball_runs({"plays": events}, [14, 8]) == {}
+
+
+def test_box_score_keeps_the_extra_team_stats_the_dashboard_shows():
+    event = {"away_score": 7, "home_score": 10}
+    opponents = [{"id": "97", "homeAway": "away", "score": "7"}, {"id": "2", "homeAway": "home", "score": "10"}]
+    football = [{"name": "totalYards", "displayValue": "188"}, {"name": "firstDowns", "displayValue": "8"},
+                {"name": "completionAttempts", "displayValue": "10/10"}, {"name": "netPassingYards", "displayValue": "125"},
+                {"name": "yardsPerRushAttempt", "displayValue": "6.3"}, {"name": "totalPenaltiesYards", "displayValue": "2-20"},
+                {"name": "possessionTime", "displayValue": "10:32"}, {"name": "redZoneAttempts", "displayValue": "bad"}]
+    body = {"header": {"competitions": [{"competitors": opponents}]},
+            "boxscore": {"teams": [{"team": {"id": team}, "statistics": football} for team in ("97", "2")]}}
+    away = live_analysis._box_score(body, event)["away"]
+    assert away["first_downs"] == 8 and away["completions"] == [10, 10] and away["pass"] == 125
+    assert away["yards_per_rush"] == 6.3 and away["penalties"] == [2, 20] and away["possession"] == "10:32"
+    assert "red_zone" not in away
+    nba = [{"name": "freeThrowsMade-freeThrowsAttempted", "displayValue": "12-15"}, {"name": "steals", "displayValue": "7"},
+           {"name": "largestLead", "displayValue": "14"}, {"name": "totalRebounds", "displayValue": "30"}]
+    body["boxscore"]["teams"] = [{"team": {"id": team}, "statistics": nba} for team in ("97", "2")]
+    home = live_analysis._box_score(body, event, "nba")["home"]
+    assert home["ft"] == [12, 15] and home["steals"] == 7 and home["largest_lead"] == 14
