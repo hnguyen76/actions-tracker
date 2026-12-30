@@ -5416,13 +5416,14 @@ const DATA = /*__DATA__*/null;
       && ["win", "loss", "push"].includes(r.side_result));
     const coverage = ["nfl", "ncaaf"].map((lg) => {
       const rows = history.filter((r) => r.league === lg);
-      if (!rows.length) return `${leagueName(lg)}: chưa có dữ liệu đã chấm`;
+      if (!rows.length) return tr("{league}: chưa có dữ liệu đã chấm", { league: leagueName(lg) });
       const weeks = [...new Set(rows.map((r) => Number(r.week)))].sort((a, b) => a - b);
       const range = weeks.length === weeks[weeks.length - 1] - weeks[0] + 1
         ? (weeks.length === 1 ? String(weeks[0]) : `${weeks[0]}–${weeks[weeks.length - 1]}`)
         : weeks.join(", ");
       const latest = rows.map((r) => String(r.et_date || "")).sort().pop();
-      return `${leagueName(lg)}: tuần ${range} · mới nhất ${latest || "–"}`;
+      // Each league is translated on its own: the joined line only matched the template once.
+      return tr("{league}: tuần {range} · mới nhất {latest}", { league: leagueName(lg), range, latest: latest || "–" });
     });
     document.getElementById("season-chart-coverage").textContent = coverage.join(" · ");
 
