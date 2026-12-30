@@ -3855,8 +3855,21 @@ const DATA = /*__DATA__*/null;
     return sections;
   }
   // live: the browser's newer box score, used only for the newest entry.
+  // The newest phone reading carried forward to the browser's newer read of the same game (score, clock, box
+  // score, scoring flow, timeline), so the written read follows the game too. null when there is nothing newer.
+  function liveEntryFrom(base, live) {
+    if (!base || !live?.score || base.phase === "final" || !(Date.parse(live.captured_at) > Date.parse(base.at))) return null;
+    const stats = Object.fromEntries(["away", "home"].map((side) => [side, { ...(base.stats?.[side] || {}), ...live[side] }]));
+    return { ...base, score: live.score, period: live.period, clock: live.clock, phase: live.phase || "live",
+      at: live.captured_at, stats, flow: live.flow || null, timeline: live.timeline || [], runs: live.runs || {}, browser: true };
+  }
   function liveAnalysisRead(entries, index, away, home, league, live = null) {
     if (index !== entries.length - 1) live = null;
+    const fresh = live && liveEntryFrom(entries[index], live);
+    if (fresh) {
+      entries = entries[index].browser ? [...entries.slice(0, index), fresh] : [...entries, fresh];
+      index = entries.length - 1;
+    }
     const current = entries[index];
     const line = current.spread;
     const margin = current.score[1] - current.score[0];
@@ -3926,6 +3939,19 @@ const DATA = /*__DATA__*/null;
   }
   // The latest box score the browser read from ESPN (every 10-30 s) replaces the numbers of the newest entry's
   // table in place, so the card keeps its size and nothing jumps.
+  // Brings a shown read up to a newly built one: unchanged blocks stay as they are, a changed sentence is swapped
+  // in place, and the stats section keeps its own node (and open state) and is patched cell by cell.
+  function syncLiveRead(shown, fresh) {
+    const next = [...fresh.children], old = [...shown.children];
+    next.forEach((node, i) => {
+      const before = old[i];
+      if (!before) { shown.append(node); return; }
+      if (before.tagName === node.tagName && before.className === node.className
+          && (node.tagName === "DETAILS" || before.textContent === node.textContent)) return;
+      before.replaceWith(node);
+    });
+    old.slice(next.length).forEach((node) => node.remove());
+  }
   function patchLiveStats(panel, live) {
     if (!panel || !live?.away || !live?.home) return;
     const select = panel.querySelector("select");
@@ -3941,8 +3967,9 @@ const DATA = /*__DATA__*/null;
   }
   function mountLiveAnalysis(card, entries, away, home, league, waiting = false, live = null) {
     // No saved entry yet, but the browser already has the box score: start from it (built once, then patched).
-    if (!entries?.length && live?.away && live?.home) entries = [{ score: live.score || [null, null], stats: live,
-      at: live.captured_at, browser: true, phase: "live", period: live.period, clock: live.clock }];
+    if (!entries?.length && live?.away && live?.home) entries = [{ score: live.score || live.board, stats: { away: live.away, home: live.home },
+      at: live.captured_at, browser: true, phase: live.phase || "live", period: live.period, clock: live.clock,
+      flow: live.flow || null, timeline: live.timeline || [], runs: live.runs || {} }];
     if (!entries?.length) {
       if (waiting && !card.querySelector(":scope > .live-analysis")) {
         card.append(el("details", { class: "live-analysis" }, el("summary", { text: "Phân tích live" }),
@@ -3954,7 +3981,10 @@ const DATA = /*__DATA__*/null;
     const version = localeTag() + "|" + (entries[latest].browser ? "browser" : entries[latest].at) + "|" + entries[latest].phase;
     let panel = card.querySelector(":scope > .live-analysis");
     if (panel) panel.liveStats = live || panel.liveStats || null;
-    if (panel?.dataset.version === version) { patchLiveStats(panel, panel.liveStats); return; }
+    if (panel?.dataset.version === version) {
+      if (panel.refreshRead) panel.refreshRead(); else patchLiveStats(panel, panel.liveStats);
+      return;
+    }
     const label = el("summary", { text: tr("Phân tích live") + " · " + liveAnalysisTime(entries[latest]) });
     const select = el("select", { "aria-label": tr("Mốc phân tích") },
       ...entries.map((entry, index) => el("option", { value: String(index), text: liveAnalysisTime(entry) })));
@@ -3977,6 +4007,10 @@ const DATA = /*__DATA__*/null;
       patchLiveStats(panel, panel.liveStats);
     };
     read.addEventListener("toggle", () => { wasOpen = openState(read); }, true);
+    const labelFor = () => {
+      const fresh = select.selectedIndex === select.options.length - 1 && liveEntryFrom(entries[latest], panel.liveStats);
+      return tr("Phân tích live") + " · " + liveAnalysisTime(fresh || entries[latest]);
+    };
     select.addEventListener("change", update);
     const content = el("div", { class: "live-analysis-panel" }, entries.length > 1 ? select : null, read);
     if (!panel) {
@@ -3987,6 +4021,16 @@ const DATA = /*__DATA__*/null;
     panel.dataset.version = version;
     panel.replaceChildren(label, content);
     panel.ontoggle = () => { if (panel.open && !read.firstChild) update(); };
+    // Each browser read: the label's time, the sentences and the stats follow the game without a rebuild.
+    panel.refreshRead = () => {
+      const text = labelFor();
+      if (label.textContent !== text) label.textContent = text;
+      if (!read.firstChild) return;
+      if (select.selectedIndex !== select.options.length - 1) return;
+      syncLiveRead(read.firstChild, liveAnalysisRead(entries, latest, away, home, league, panel.liveStats));
+      patchLiveStats(panel, panel.liveStats);
+    };
+    label.textContent = labelFor();
     if (panel.open) update();
   }
   function archivedLiveAnalysis(game) {
@@ -4026,7 +4070,8 @@ const DATA = /*__DATA__*/null;
   function liveStatsFor(game) {
     const s = browserLive.scores.get(Number(game.game_id));
     if (!s || s.state !== "live" || !s.live_stats) return null;
-    return { ...s.live_stats, score: [s.away_score, s.home_score], period: s.situation?.period, clock: s.situation?.clock };
+    return { ...s.live_stats, board: [s.away_score, s.home_score], period: s.situation?.period, clock: s.situation?.clock,
+      phase: s.situation?.is_halftime ? "halftime" : "live" };
   }
   function renderLiveScoreboards(rows) {
     if (window.ActionsScoreboard) {

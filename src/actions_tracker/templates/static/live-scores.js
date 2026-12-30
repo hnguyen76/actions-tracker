@@ -150,7 +150,8 @@
     },
     nba: {
       "fieldGoalsMade-fieldGoalsAttempted": ["fg", "pair"], "threePointFieldGoalsMade-threePointFieldGoalsAttempted": ["three", "pair"],
-      "freeThrowsMade-freeThrowsAttempted": ["ft", "pair"], totalRebounds: ["rebounds", "int"],
+      "freeThrowsMade-freeThrowsAttempted": ["ft", "pair"], fieldGoalPct: ["fg_pct", "num"], threePointFieldGoalPct: ["three_pct", "num"],
+      totalRebounds: ["rebounds", "int"],
       offensiveRebounds: ["offensive_rebounds", "int"], assists: ["assists", "int"], steals: ["steals", "int"],
       blocks: ["blocks", "int"], totalTurnovers: ["turnovers", "int"], pointsInPaint: ["paint", "int"],
       fastBreakPoints: ["fast_break", "int"], turnoverPoints: ["points_off_turnovers", "int"],
@@ -194,7 +195,130 @@
       if (!Object.keys(stats).length) return null;
       output[side] = stats;
     }
+    // The rest of a phone reading (src/actions_tracker/live_analysis.py), so the written read follows the game
+    // too. Like the phone, it is used only when the summary's score is the scoreboard's score.
+    const score = ["away", "home"].map((side) => {
+      const row = competitors.find((item) => item && item.homeAway === side);
+      return int(row && row.score);
+    });
+    if (score[0] === null || score[1] === null || score[0] !== event.away_score || score[1] !== event.home_score) return output;
+    output.score = score;
+    if (league === "nba") {
+      const timeline = basketballPeriods(competitors, score);
+      if (timeline.length) {
+        output.timeline = timeline;
+        const runs = basketballRuns(summary.plays, score);
+        if (Object.keys(runs).length) output.runs = runs;
+      }
+      return output;
+    }
+    const drives = summary.drives && Array.isArray(summary.drives.previous) ? summary.drives.previous : [];
+    const players = summary.boxscore && Array.isArray(summary.boxscore.players) ? summary.boxscore.players : [];
+    for (const side of ["away", "home"]) {
+      const id = teams[side].id;
+      const touchdowns = drives.filter((drive) => String(drive && drive.team && drive.team.id || "") === id && drive.result === "TD").slice(-2);
+      output[side].td_drives = touchdowns.map((drive) => int(drive.yards)).filter((yards) => yards !== null);
+      output[side].td_runs = touchdownRuns(touchdowns);
+      output[side].passing = passingLine(players, id);
+    }
+    const flow = scoringFlow(summary.scoringPlays, score);
+    if (flow) output.flow = flow;
+    const timeline = footballEvents(summary, competitors, drives, score);
+    if (timeline.length) output.timeline = timeline;
     return output;
+  }
+  const int = (value) => /^-?\d{1,6}$/.test(String(value == null ? "" : value).trim()) ? Number(String(value).trim()) : null;
+  const clockSeconds = (clock) => { const m = /^(\d{1,2}):(\d{2})(?:\.\d+)?$/.exec(String(clock || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  function passingLine(players, id) {
+    for (const box of players) {
+      if (String(box && box.team && box.team.id || "") !== id || !Array.isArray(box.statistics)) continue;
+      for (const group of box.statistics) {
+        const keys = group && Array.isArray(group.keys) ? group.keys : [];
+        if (group.name !== "passing" || !keys.includes("completions/passingAttempts")) continue;
+        const at = keys.indexOf("completions/passingAttempts"), sackAt = keys.indexOf("sacks-sackYardsLost");
+        const rows = (Array.isArray(group.athletes) ? group.athletes : []).flatMap((row) => {
+          const name = cleanText(row && row.athlete && row.athlete.displayName, 60), stats = row && Array.isArray(row.stats) ? row.stats : [];
+          const mark = /^(\d{1,3})\/(\d{1,3})$/.exec(String(stats[at] || ""));
+          if (!name || !mark) return [];
+          const sacks = sackAt >= 0 && sackAt < stats.length ? int(String(stats[sackAt]).split("-")[0]) : null;
+          return [{ name, made: Number(mark[1]), attempts: Number(mark[2]), sacks }];
+        });
+        if (rows.length) return rows.reduce((best, row) => row.attempts > best.attempts ? row : best);
+      }
+    }
+    return null;
+  }
+  function touchdownRuns(drives) {
+    const runs = [];
+    for (const drive of drives) for (const play of Array.isArray(drive.plays) ? drive.plays : []) {
+      const distance = int(play && play.statYardage);
+      if (play && play.scoringPlay === true && play.type && play.type.text === "Rushing Touchdown" && distance > 0) runs.push(distance);
+    }
+    return runs.slice(-2);
+  }
+  function scoringFlow(plays, score) {
+    const checkpoints = (Array.isArray(plays) ? plays : []).map((play) => [int(play && play.awayScore), int(play && play.homeScore)])
+      .filter(([a, h]) => a !== null && h !== null && a >= 0 && h >= 0 && a <= score[0] && h <= score[1]);
+    if (!checkpoints.length || checkpoints.at(-1).join() !== score.join()) return null;
+    const best = (sign) => checkpoints.reduce((top, item) => sign * (item[0] - item[1]) > sign * (top[0] - top[1]) ? item : top);
+    return { away: best(1), home: best(-1) };
+  }
+  const SCORE_TYPES = { "Rushing Touchdown": "rush_td", "Passing Touchdown": "pass_td", "Field Goal Good": "fg" };
+  const EMPTY_DRIVES = { "MISSED FG": "miss", INT: "int", INTERCEPTION: "int", FUMBLE: "fumble", "LOST FUMBLE": "fumble", DOWNS: "downs" };
+  function footballEvents(summary, competitors, drives, score) {
+    const sides = new Map(competitors.map((row) => [String(row && (row.id || row.team && row.team.id) || ""), row && row.homeAway]));
+    const events = [];
+    for (const play of Array.isArray(summary.scoringPlays) ? summary.scoringPlays : []) {
+      const points = [int(play.awayScore), int(play.homeScore)];
+      if (points.some((value, i) => value === null || value < 0 || value > score[i])) continue;
+      const kind = SCORE_TYPES[play.type && play.type.text] || "score";
+      const period = int(play.period && play.period.number), clock = play.clock && play.clock.displayValue;
+      if (!period || clockSeconds(clock) === null) continue;
+      const event = { kind, side: sides.get(String(play.team && play.team.id || "")), period, clock, score: points };
+      const text = String(play.text || ""), detail = /^(.{1,60}?) (\d{1,3}) (?:Yd|Yard)/.exec(text);
+      if (detail && Object.values(SCORE_TYPES).includes(kind)) {
+        event.player = detail[1]; event.yards = Number(detail[2]);
+        const passer = /\bpass from ([^()]{1,60})(?:\(|$)/i.exec(text);
+        if (kind === "pass_td" && passer) event.passer = passer[1].trim();
+      }
+      events.push(event);
+    }
+    if (score.join() !== "0,0" && (!events.length || events.at(-1).score.join() !== score.join())) return [];
+    for (const drive of drives) {
+      const kind = EMPTY_DRIVES[drive && drive.result], side = sides.get(String(drive && drive.team && drive.team.id || ""));
+      const end = drive && drive.end || {}, period = int(end.period && end.period.number), clock = end.clock && end.clock.displayValue;
+      if (!kind || !["home", "away"].includes(side) || !period || clockSeconds(clock) === null) continue;
+      events.push({ kind, side, period, clock, yards: int(drive.yards) });
+    }
+    return events.sort((x, y) => x.period - y.period || clockSeconds(y.clock) - clockSeconds(x.clock));
+  }
+  function basketballPeriods(competitors, score) {
+    const line = (side) => {
+      const row = competitors.find((item) => item && item.homeAway === side);
+      return (row && Array.isArray(row.linescores) ? row.linescores : []).map((item) => int(item && item.displayValue));
+    };
+    const away = line("away"), home = line("home"), sum = (list) => list.reduce((total, value) => total + value, 0);
+    if (!away.length || away.length !== home.length || away.concat(home).includes(null)
+        || sum(away) !== score[0] || sum(home) !== score[1]) return [];
+    return away.map((value, i) => [value, home[i]]);
+  }
+  function basketballRuns(plays, score) {
+    let points = [0, 0], lastSide = null, lastPeriod = null, streak = 0;
+    const runs = {};
+    for (const play of Array.isArray(plays) ? plays : []) {
+      if (!play || play.scoringPlay !== true) continue;
+      const current = [int(play.awayScore), int(play.homeScore)], period = int(play.period && play.period.number);
+      if (!period || current.some((value, i) => value === null || value < points[i] || value > score[i])) continue;
+      const delta = current.map((value, i) => value - points[i]);
+      points = current;
+      if (!delta[0] && !delta[1]) continue;
+      if (Math.min(...delta) > 0 || Math.max(...delta) > 4) { lastSide = null; lastPeriod = null; streak = 0; continue; }
+      const side = delta[0] ? "away" : "home";
+      streak = side === lastSide && period === lastPeriod ? streak + Math.max(...delta) : Math.max(...delta);
+      lastSide = side; lastPeriod = period;
+      if (streak >= 7 && streak > ((runs[period] || {}).points || 0)) runs[period] = { side, points: streak };
+    }
+    return points.join() === score.join() ? runs : {};
   }
   async function fetchHalftimePerformance(game, event, fetcher) {
     if (event.state !== "live" || !event.is_halftime || !canFetchMatchedEvent(game, event)) return null;

@@ -637,7 +637,7 @@ test('the running box score is read from the summary the card already loads, in 
       stat('totalRebounds','22'),stat('assists','12'),stat('pointsInPaint','24'),stat('totalTurnovers','5'),stat('fieldGoalPct','48.8')]},
     {team:{id:'8'},statistics:[stat('fieldGoalsMade-fieldGoalsAttempted','18-40'),stat('totalRebounds','25')]},
   ]}};
-  assert.deepEqual(api.parseLiveStats(nba,e,'nba').away,{fg:[20,41],three:[7,18],rebounds:22,assists:12,paint:24,turnovers:5});
+  assert.deepEqual(api.parseLiveStats(nba,e,'nba').away,{fg:[20,41],three:[7,18],rebounds:22,assists:12,paint:24,turnovers:5,fg_pct:48.8});
 });
 
 test('fetchGames attaches the live box score for open and compact cards alike', async () => {
@@ -659,4 +659,32 @@ test('fetchGames attaches the live box score for open and compact cards alike', 
     assert.equal(out.scores[0].live_stats.away.yards,140);
     assert.equal(out.scores[0].live_stats.home.yards,90);
   } finally { Date.now=realNow; }
+});
+
+
+test('a live reading carries the scoring flow, timeline, TD drives and QB like a phone reading, only at the scoreboard score', () => {
+  const e=api.parseEvent(event());                       // NE 3 at DET 14
+  const header={id:e.event_id,competitions:[{competitors:[{homeAway:'away',id:'17',score:'3',team:{id:'17'}},{homeAway:'home',id:'8',score:'14',team:{id:'8'}}]}]};
+  const box=(id)=>({team:{id},statistics:[{name:'totalYards',displayValue:'150'}]});
+  const summary={header,boxscore:{teams:[box('17'),box('8')],players:[{team:{id:'8'},statistics:[{name:'passing',keys:['completions/passingAttempts','sacks-sackYardsLost'],
+      athletes:[{athlete:{displayName:'Jared Goff'},stats:['12/18','2-11']}]}]}]},
+    scoringPlays:[
+      {type:{text:'Rushing Touchdown'},team:{id:'8'},period:{number:1},clock:{displayValue:'9:12'},awayScore:0,homeScore:7,text:'Jahmyr Gibbs 12 Yd Run (Jake Bates Kick)'},
+      {type:{text:'Field Goal Good'},team:{id:'17'},period:{number:1},clock:{displayValue:'3:40'},awayScore:3,homeScore:7,text:'Andy Borregales 41 Yd Field Goal'},
+      {type:{text:'Passing Touchdown'},team:{id:'8'},period:{number:2},clock:{displayValue:'11:02'},awayScore:3,homeScore:14,text:'Amon-Ra St. Brown 25 Yd pass from Jared Goff (Jake Bates Kick)'}],
+    drives:{previous:[
+      {team:{id:'8'},result:'TD',yards:75,plays:[{scoringPlay:true,type:{text:'Rushing Touchdown'},statYardage:12}]},
+      {team:{id:'17'},result:'INT',yards:20,end:{period:{number:1},clock:{displayValue:'6:00'}}},
+      {team:{id:'8'},result:'TD',yards:60,plays:[]}]}};
+  const live=api.parseLiveStats(summary,e,'nfl');
+  assert.deepEqual(live.score,[3,14]);
+  assert.deepEqual(live.home.td_drives,[75,60]);
+  assert.deepEqual(live.home.td_runs,[12]);
+  assert.deepEqual(live.home.passing,{name:'Jared Goff',made:12,attempts:18,sacks:2});
+  assert.deepEqual(live.flow,{away:[3,7],home:[3,14]});
+  assert.deepEqual(live.timeline.map(x=>x.kind),['rush_td','int','fg','pass_td']);
+  assert.equal(live.timeline[3].passer,'Jared Goff');
+  const behind=structuredClone(summary); behind.header.competitions[0].competitors[1].score='7';
+  const stale=api.parseLiveStats(behind,e,'nfl');
+  assert.equal(stale.home.yards,150); assert.equal(stale.score,undefined); assert.equal(stale.timeline,undefined);
 });
