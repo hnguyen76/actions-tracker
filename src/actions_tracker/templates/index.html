@@ -337,6 +337,9 @@ tr.detail-row.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
 .live-analysis-evidence { padding-top: 4px; }
 .live-analysis-panel select { max-width: 100%; }
 .live-analysis-panel table { width: 100%; text-align: start; font-variant-numeric: tabular-nums; }
+.live-analysis-stats td { min-width: 4.5em; border-radius: 4px; padding: 1px 6px; }
+.live-analysis-stats td.stat-better { color: var(--win); background: color-mix(in srgb, var(--win) 14%, transparent); font-weight: 700; }
+.live-stats-time { color: var(--muted); font-size: 12px; font-weight: 400; }
 @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
 .wx { display: grid; gap: 4px; font-size: 13.5px; }
 .wx .pill { justify-self: start; white-space: normal; }
@@ -3851,7 +3854,9 @@ const DATA = /*__DATA__*/null;
     if (shifts.length) sections.push(paragraph(shifts));
     return sections;
   }
-  function liveAnalysisRead(entries, index, away, home, league) {
+  // live: the browser's newer box score, used only for the newest entry.
+  function liveAnalysisRead(entries, index, away, home, league, live = null) {
+    if (index !== entries.length - 1) live = null;
     const current = entries[index];
     const line = current.spread;
     const margin = current.score[1] - current.score[0];
@@ -3862,22 +3867,82 @@ const DATA = /*__DATA__*/null;
       el("strong", { text: `${away} ${current.score[0]}–${current.score[1]} ${home} · ${lineText}` }));
     const basketball = league === "nba";
     view.append(...liveGameNarrative(entries, index, [away, home], adjusted, basketball));
-    if (!current.stats) return view;
-    const metrics = basketball
-      ? [["fg", "Ném rổ thành công/thử"], ["three", "Ném 3 điểm thành công/thử"], ["rebounds", "Rebounds"],
-        ["assists", "Assists"], ["paint", "Điểm trong khu vực rổ"], ["turnovers", "Mất bóng"]]
-      : [["yards", "Yards"], ["rush", "Yards chạy"], ["drives", "Drives"], ["third", "Third down"],
-      ["sacks", "Sacks phải chịu"], ["turnovers", "Mất bóng"]];
-    const value = (v) => Array.isArray(v) ? v.join("/") : num(v);
-    const table = el("table", { "aria-label": tr("Thống kê trận") },
+    const stats = live?.away && live?.home ? live : current.stats;
+    if (!stats) return view;
+    const metrics = (basketball ? LIVE_STAT_ROWS.nba : LIVE_STAT_ROWS.football)
+      .filter(([key]) => stats.away?.[key] != null || stats.home?.[key] != null);
+    const table = el("table", { class: "live-analysis-stats", "aria-label": tr("Thống kê trận") },
       el("thead", {}, el("tr", {}, el("th", { scope: "col", text: tr("Chỉ số") }),
         el("th", { scope: "col", text: away }), el("th", { scope: "col", text: home }))),
       el("tbody", {}, ...metrics.map(([key, label]) => el("tr", {}, el("th", { scope: "row", text: tr(label) }),
-        ...["away", "home"].map((side) => el("td", { text: value(current.stats[side]?.[key]) }))))));
-    view.append(el("details", { class: "live-analysis-evidence" }, el("summary", { text: "Thống kê trận" }), table));
+        ...["away", "home"].map((side) => el("td", { "data-side": side, "data-key": key }))))));
+    fillLiveStats(table, stats);
+    view.append(el("details", { class: "live-analysis-evidence" },
+      el("summary", {}, el("span", { text: tr("Thống kê trận") }), el("span", { class: "live-stats-time" })), table));
     return view;
   }
-  function mountLiveAnalysis(card, entries, away, home, league, waiting = false) {
+  // Rows of the game stats table: [key, label, which side is better: "high", "low" or null (no colour)].
+  // Pairs ([made, tried]) compare their rate; penalties ([count, yards]) compare their yards.
+  const LIVE_STAT_ROWS = {
+    football: [["first_downs", "First downs", "high"], ["third", "Third down", "high"], ["fourth", "Fourth down", "high"],
+      ["red_zone", "Red zone", "high"], ["plays", "Plays", null], ["yards", "Yards", "high"],
+      ["yards_per_play", "Yards/play", "high"], ["pass", "Yards ném", "high"], ["completions", "Ném thành công/thử", "high"],
+      ["rush", "Yards chạy", "high"], ["rush_attempts", "Lượt chạy", null], ["yards_per_rush", "Yards/lượt chạy", "high"],
+      ["sacks", "Sacks phải chịu", "low"], ["turnovers", "Mất bóng", "low"], ["penalties", "Phạt (lần/yard)", "low"],
+      ["possession", "Giữ banh", "high"], ["drives", "Drives", null]],
+    nba: [["fg", "Ném rổ thành công/thử", "high"], ["three", "Ném 3 điểm thành công/thử", "high"],
+      ["ft", "Ném phạt thành công/thử", "high"], ["rebounds", "Rebounds", "high"],
+      ["offensive_rebounds", "Rebounds tấn công", "high"], ["assists", "Assists", "high"], ["steals", "Steals", "high"],
+      ["blocks", "Blocks", "high"], ["turnovers", "Mất bóng", "low"], ["paint", "Điểm trong khu vực rổ", "high"],
+      ["fast_break", "Điểm phản công", "high"], ["points_off_turnovers", "Điểm từ mất bóng đối thủ", "high"],
+      ["largest_lead", "Dẫn nhiều nhất", "high"], ["fouls", "Phạm lỗi", "low"]],
+  };
+  const LIVE_STAT_BETTER = Object.fromEntries([...LIVE_STAT_ROWS.football, ...LIVE_STAT_ROWS.nba].map(([k, , b]) => [k, b]));
+  const liveStatText = (v) => Array.isArray(v) ? v.join("/") : v == null ? "–" : typeof v === "string" ? v : num(v, Number.isInteger(v) ? 0 : 1);
+  function liveStatScore(key, v) {
+    if (v == null) return null;
+    if (key === "penalties") return Array.isArray(v) ? v[1] : null;
+    if (Array.isArray(v)) return v[1] > 0 ? v[0] / v[1] : null;
+    if (typeof v === "string") { const m = /^(\d+):(\d{2})$/.exec(v); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+    return Number.isFinite(v) ? v : null;
+  }
+  // Writes the numbers and marks the better side of each row; only changed cells are touched, so nothing jumps.
+  function fillLiveStats(table, stats) {
+    for (const row of table.querySelectorAll("tbody tr")) {
+      const cells = [...row.querySelectorAll("td[data-side][data-key]")];
+      if (cells.length !== 2) continue;
+      const key = cells[0].dataset.key, better = LIVE_STAT_BETTER[key];
+      const values = cells.map((cell) => stats[cell.dataset.side]?.[key]);
+      if (values.every((v) => v === undefined)) continue;
+      const scores = values.map((v) => liveStatScore(key, v));
+      const best = better && scores.every((s) => s != null) && scores[0] !== scores[1]
+        ? ((scores[0] > scores[1]) === (better === "high") ? 0 : 1) : -1;
+      cells.forEach((cell, i) => {
+        const text = liveStatText(values[i]);
+        if (cell.textContent !== text) cell.textContent = text;
+        if (cell.classList.contains("stat-better") !== (i === best)) cell.classList.toggle("stat-better", i === best);
+      });
+    }
+  }
+  // The latest box score the browser read from ESPN (every 10-30 s) replaces the numbers of the newest entry's
+  // table in place, so the card keeps its size and nothing jumps.
+  function patchLiveStats(panel, live) {
+    if (!panel || !live?.away || !live?.home) return;
+    const select = panel.querySelector("select");
+    if (select && select.selectedIndex !== select.options.length - 1) return;   // reading an older entry
+    const table = panel.querySelector("table.live-analysis-stats");
+    if (!table) return;
+    fillLiveStats(table, live);
+    const stamp = panel.querySelector(".live-stats-time");
+    const time = Number.isFinite(Date.parse(live.captured_at))
+      ? " · ESPN " + new Date(live.captured_at).toLocaleTimeString(localeTag(), { timeZone: "America/New_York",
+        hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " ET" : "";
+    if (stamp && stamp.textContent !== time) stamp.textContent = time;
+  }
+  function mountLiveAnalysis(card, entries, away, home, league, waiting = false, live = null) {
+    // No saved entry yet, but the browser already has the box score: start from it (built once, then patched).
+    if (!entries?.length && live?.away && live?.home) entries = [{ score: live.score || [null, null], stats: live,
+      at: live.captured_at, browser: true, phase: "live", period: live.period, clock: live.clock }];
     if (!entries?.length) {
       if (waiting && !card.querySelector(":scope > .live-analysis")) {
         card.append(el("details", { class: "live-analysis" }, el("summary", { text: "Phân tích live" }),
@@ -3886,22 +3951,39 @@ const DATA = /*__DATA__*/null;
       return;
     }
     const latest = entries.length - 1;
-    const version = localeTag() + "|" + entries[latest].at + "|" + entries[latest].phase;
+    const version = localeTag() + "|" + (entries[latest].browser ? "browser" : entries[latest].at) + "|" + entries[latest].phase;
     let panel = card.querySelector(":scope > .live-analysis");
-    if (panel?.dataset.version === version) return;
+    if (panel) panel.liveStats = live || panel.liveStats || null;
+    if (panel?.dataset.version === version) { patchLiveStats(panel, panel.liveStats); return; }
     const label = el("summary", { text: tr("Phân tích live") + " · " + liveAnalysisTime(entries[latest]) });
     const select = el("select", { "aria-label": tr("Mốc phân tích") },
       ...entries.map((entry, index) => el("option", { value: String(index), text: liveAnalysisTime(entry) })));
     const previous = panel?.querySelector("select");
     select.value = previous && previous.selectedIndex < previous.options.length - 1 ? previous.value : String(latest);
     const read = el("div", {});
-    const update = () => read.replaceChildren(liveAnalysisRead(entries, Number(select.value), away, home, league));
+    // A new reading replaces the panel's content: keep each inner section ("Thống kê trận"…) open or closed as
+    // the reader left it, so the card does not fold up or jump while they read.
+    const openState = (root) => new Map([...(root?.querySelectorAll("details") || [])]
+      .map((node) => [node.className + "|" + (node.querySelector(":scope > summary")?.firstChild?.textContent || ""), node.open]));
+    let wasOpen = openState(panel?.querySelector(".live-analysis-panel"));
+    const update = () => {
+      read.replaceChildren(liveAnalysisRead(entries, Number(select.value), away, home, league, panel.liveStats));
+      for (const [key, open] of [...openState(read)].map(([key]) => [key, wasOpen.get(key)])) {
+        if (open === undefined) continue;
+        const node = [...read.querySelectorAll("details")].find((item) =>
+          item.className + "|" + (item.querySelector(":scope > summary")?.firstChild?.textContent || "") === key);
+        if (node && node.open !== open) node.open = open;
+      }
+      patchLiveStats(panel, panel.liveStats);
+    };
+    read.addEventListener("toggle", () => { wasOpen = openState(read); }, true);
     select.addEventListener("change", update);
     const content = el("div", { class: "live-analysis-panel" }, entries.length > 1 ? select : null, read);
     if (!panel) {
       panel = el("details", { class: "live-analysis" });
       card.append(panel);
     }
+    panel.liveStats = live || panel.liveStats || null;
     panel.dataset.version = version;
     panel.replaceChildren(label, content);
     panel.ontoggle = () => { if (panel.open && !read.firstChild) update(); };
@@ -3940,6 +4022,12 @@ const DATA = /*__DATA__*/null;
     host.append(panel);
     return host;
   }
+  // The browser's box score for a live game, with its score and clock (for a game the phone has not saved yet).
+  function liveStatsFor(game) {
+    const s = browserLive.scores.get(Number(game.game_id));
+    if (!s || s.state !== "live" || !s.live_stats) return null;
+    return { ...s.live_stats, score: [s.away_score, s.home_score], period: s.situation?.period, clock: s.situation?.clock };
+  }
   function renderLiveScoreboards(rows) {
     if (window.ActionsScoreboard) {
       const cards = liveCards(rows);
@@ -3955,7 +4043,8 @@ const DATA = /*__DATA__*/null;
       for (const game of games) {
         const card = [...scoreHost.querySelectorAll(".asb-card")].find((node) => Number(node.dataset.gameId) === Number(game.game_id));
         if (card) mountLiveAnalysis(card, analysis.get(Number(game.game_id)),
-          game.away_abbr || game.away_name, game.home_abbr || game.home_name, game.league, true);
+          game.away_abbr || game.away_name, game.home_abbr || game.home_name, game.league, true,
+          liveStatsFor(game));
         if (game.collapsed) continue;   // the pregame block joins a card when it is opened
         // closed by default to keep the live card short; the viewer opens it when needed (kept open across live updates)
         if (card && !card.querySelector(".live-card-pregame")) card.append(el("details", { class: "live-card-pregame" },

@@ -587,8 +587,8 @@ test('a compact card fetches no graphics: no NBA court, and the football drive o
     await api.fetchGames([target],mock,{graphics:()=>true});            // opened: a 15 s old drive is refreshed now
     assert.equal(calls.filter(x=>x.includes('/summary?')).length,2);
   } finally { Date.now=realNow; }
-  // NBA: the court is one ESPN summary every 5 s per game, only for an opened card
-  for (const [id,open,expected] of [['401873073',true,1],['401873074',false,0]]) {
+  // NBA: an opened card reads the summary every 5 s (court); a compact one every 30 s, only for the stats table
+  for (const [id,open,expected] of [['401873073',true,1],['401873074',false,1]]) {
     const nbaRaw={id,date:'2026-11-15T14:30:00Z',status:{period:2,displayClock:'5:47',type:{state:'in',completed:false,shortDetail:'5:47 - 2nd'}},
       competitions:[{competitors:[{homeAway:'away',team:{id:'2',displayName:'Boston Celtics'},score:'30',linescores:[]},
         {homeAway:'home',team:{id:'8',displayName:'Detroit Pistons'},score:'34',linescores:[]}]}]};
@@ -613,4 +613,50 @@ test('ESPN "End of 2nd Quarter" during the break is halftime; the end of other q
     boxscore: { teams: [{ team: { id: '17' }, statistics: [{ name: 'totalYards', displayValue: '286' }] },
       { team: { id: '8' }, statistics: [{ name: 'totalYards', displayValue: '319' }] }] } };
   assert.deepEqual(api.parseHalftimePerformance(summary, e, e.event_id, 'ncaaf').away.stats, { totalYards: '286' });
+});
+
+
+test('the running box score is read from the summary the card already loads, in the phone analysis keys', async () => {
+  const e=api.parseEvent(event());
+  const header={id:e.event_id,competitions:[{competitors:[{homeAway:'away',team:{id:'17'}},{homeAway:'home',team:{id:'8'}}]}]};
+  const stat=(name,displayValue)=>({name,displayValue});
+  const summary={header,boxscore:{teams:[
+    {team:{id:'17'},statistics:[stat('totalYards','212'),stat('totalOffensivePlays','41'),stat('rushingYards','88'),
+      stat('totalDrives','6'),stat('turnovers','1'),stat('thirdDownEff','4-9'),stat('sacksYardsLost','2-15'),stat('avgPoints','41')]},
+    {team:{id:'8'},statistics:[stat('totalYards','198'),stat('thirdDownEff','3-8'),stat('sacksYardsLost','0-0')]},
+  ]}};
+  const live=api.parseLiveStats(summary,e,'nfl');
+  assert.deepEqual(live.away,{yards:212,plays:41,rush:88,drives:6,turnovers:1,third:[4,9],sacks:2});
+  assert.deepEqual(live.home,{yards:198,third:[3,8],sacks:0});
+  assert.ok(Number.isFinite(Date.parse(live.captured_at)));
+  assert.equal(api.parseLiveStats({...summary,header:{...header,id:'1'}},e,'nfl'),null);          // another game
+  const swapped=structuredClone(summary); swapped.header.competitions[0].competitors[0].team.id='99';
+  assert.equal(api.parseLiveStats(swapped,e,'nfl'),null);                                           // teams not verified
+  const nba={header,boxscore:{teams:[
+    {team:{id:'17'},statistics:[stat('fieldGoalsMade-fieldGoalsAttempted','20-41'),stat('threePointFieldGoalsMade-threePointFieldGoalsAttempted','7-18'),
+      stat('totalRebounds','22'),stat('assists','12'),stat('pointsInPaint','24'),stat('totalTurnovers','5'),stat('fieldGoalPct','48.8')]},
+    {team:{id:'8'},statistics:[stat('fieldGoalsMade-fieldGoalsAttempted','18-40'),stat('totalRebounds','25')]},
+  ]}};
+  assert.deepEqual(api.parseLiveStats(nba,e,'nba').away,{fg:[20,41],three:[7,18],rebounds:22,assists:12,paint:24,turnovers:5});
+});
+
+test('fetchGames attaches the live box score for open and compact cards alike', async () => {
+  const raw=event(); raw.id='401873301';
+  const target={...game,start_time:raw.date,espn_event_id:raw.id};
+  const header={id:raw.id,competitions:[{competitors:[{homeAway:'away',team:{id:'17'}},{homeAway:'home',team:{id:'8'}}]}]};
+  let yards=100;
+  const summary=()=>({...driveSummary(raw.id),header:{...driveSummary(raw.id).header,...header},boxscore:{teams:[
+    {team:{id:'17'},statistics:[{name:'totalYards',displayValue:String(yards)}]},
+    {team:{id:'8'},statistics:[{name:'totalYards',displayValue:'90'}]}]}});
+  const mock=async url=>({ok:true,json:async()=>url.includes('/summary?')?summary():url.includes('/odds?')?{items:[]}:{events:[raw]}});
+  const realNow=Date.now; let now=realNow();
+  Date.now=()=>now;
+  try {
+    let out=await api.fetchGames([target],mock,{graphics:()=>false});
+    assert.equal(out.scores[0].live_stats.away.yards,100);
+    yards=140; now+=31000;                                       // the next compact read, 30 s later
+    out=await api.fetchGames([target],mock,{graphics:()=>false});
+    assert.equal(out.scores[0].live_stats.away.yards,140);
+    assert.equal(out.scores[0].live_stats.home.yards,90);
+  } finally { Date.now=realNow; }
 });
