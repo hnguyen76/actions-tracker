@@ -599,6 +599,17 @@ test('strings without letters come back unchanged and thousands of strings trans
   const sources = Array.from({ length: 3000 }, (_, i) => `Kèo đã qua · Đang thắng · ${i} · Kết quả`);
   const start = Date.now();
   const out = sources.map((value) => i18n.text(value));
-  assert.equal(out[7], 'Past Picks · Winning · 7 · Result');
+  assert.equal(out[7], 'Past picks · Winning · 7 · Result');   // the dictionary's wording; "picks" is not re-capitalised
   assert.ok(Date.now() - start < 3000, `3000 strings took ${Date.now() - start} ms`);   // ~0,1 s now, ~1,5 s before
+});
+
+
+test('"over" and "under" in an English sentence stay ordinary words; the bet names still translate', () => {
+  const i18n = createI18n({}); i18n.setLocale('en');
+  assert.equal(i18n.text('LOU turned the ball over during this stretch.'), 'LOU turned the ball over during this stretch.');
+  assert.equal(i18n.text('Compare third-down conversions and rushing over the next two drives.'), 'Compare third-down conversions and rushing over the next two drives.');
+  assert.equal(i18n.text('under pressure'), 'under pressure');
+  assert.equal(i18n.text('Over 52.5'), 'Over 52.5');
+  i18n.setLocale('es');
+  assert.equal(i18n.text('Over 52.5'), 'Más de 52.5');
 });

@@ -1226,7 +1226,11 @@
       const next = translated.replace(pattern, (found, offset, full) => {
         if (startsWithWord && offset > 0 && WORD_CHAR.test(full[offset - 1])) return found;
         if (endsWithWord && offset + found.length < full.length && WORD_CHAR.test(full[offset + found.length])) return found;
-        return preserveCase(found, dictionaries[current][phrase] || phrase);
+        const target = dictionaries[current][phrase] || phrase;
+        // A term that reads the same in this language ("Over", "Under", "Spread"…) is left as written: in an
+        // already English sentence "over"/"under" are ordinary words ("turned the ball over"), not the bet.
+        if (target === phrase && found.toLocaleLowerCase(current) === target.toLocaleLowerCase(current)) return found;
+        return preserveCase(found, target);
       });
       if (next !== translated) { translated = next; lower = translated.toLocaleLowerCase("vi"); }
     }
