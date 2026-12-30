@@ -589,6 +589,8 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       const thanksgiving = 1 + ((4 - firstDow + 7) % 7) + 21;
       if (fields.month === 11 && fields.day === thanksgiving) return "season-thanksgiving";
       if (fields.month === 11 && fields.day === thanksgiving + 1) return "season-black-friday";
+      // New Year (owner, 2026-12-29): 29 Dec - 7 Jan ET; Christmas runs until 28 Dec.
+      if ((fields.month === 12 && fields.day >= 29) || (fields.month === 1 && fields.day <= 7)) return "season-newyear";
       if ((fields.month === 11 && fields.day > thanksgiving + 1) || fields.month === 12) return "season-christmas";
       return "";
     };
@@ -598,7 +600,8 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
     const applyHoliday = () => {
       const name = holidayClass(new Date());
       if (name === applied) return;
-      document.documentElement.classList.remove("season-thanksgiving", "season-black-friday", "season-christmas");
+      document.documentElement.classList.remove("season-thanksgiving", "season-black-friday", "season-christmas",
+        "season-newyear");
       if (name) document.documentElement.classList.add(name);
       applied = name;
     };
@@ -674,6 +677,22 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         <g class="black-friday-mark">
           <rect x="52" y="35" width="111" height="12" rx="5"/>
           <text x="107.5" y="43.8">BLACK FRIDAY</text>
+        </g>
+        <g class="newyear-tag">
+          <rect x="52" y="35" width="126" height="12.5" rx="6.25"/>
+          <text x="55" y="44.5" textLength="120" lengthAdjust="spacingAndGlyphs">CHÚC MỪNG NĂM MỚI 2027</text>
+        </g>
+        <g class="newyear-fireworks">
+          <g class="newyear-burst newyear-burst-a" transform="translate(70 -2)"><path d="M0-7V-3M0 3V7M-7 0H-3M3 0H7M-5-5-2.2-2.2M2.2 2.2 5 5M5-5 2.2-2.2M-2.2 2.2-5 5"/></g>
+          <g class="newyear-burst newyear-burst-b" transform="translate(128 -5)"><path d="M0-6V-2.5M0 2.5V6M-6 0H-2.5M2.5 0H6M-4.2-4.2-1.8-1.8M1.8 1.8 4.2 4.2M4.2-4.2 1.8-1.8M-1.8 1.8-4.2 4.2"/></g>
+          <g class="newyear-burst newyear-burst-c" transform="translate(186 -1)"><path d="M0-7V-3M0 3V7M-7 0H-3M3 0H7M-5-5-2.2-2.2M2.2 2.2 5 5M5-5 2.2-2.2M-2.2 2.2-5 5"/></g>
+        </g>
+        <g class="newyear-hat-bob">
+          <g class="newyear-hat" transform="translate(19 -1)">
+            <path class="newyear-hat-cone" d="M0 14 9-3 18 14Z"/>
+            <path class="newyear-hat-stripe" d="M3.5 7.5 13 11.8M6.4 2 15 6"/>
+            <circle class="newyear-hat-pom" cx="9" cy="-3.6" r="2.4"/>
+          </g>
         </g>
         <g class="christmas-hat-bob">
           <g class="christmas-hat" transform="translate(18 1)">
