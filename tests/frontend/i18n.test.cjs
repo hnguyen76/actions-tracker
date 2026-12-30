@@ -613,3 +613,12 @@ test('"over" and "under" in an English sentence stay ordinary words; the bet nam
   i18n.setLocale('es');
   assert.equal(i18n.text('Over 52.5'), 'Más de 52.5');
 });
+
+test('weather, injury news, rule names and forecast groups read in English', () => {
+  const i18n = createI18n({}); i18n.setLocale('en');
+  assert.equal(i18n.text('48°F · rain 0% · gió 6 mph (gusts 10)'), '48°F · rain 0% · wind 6 mph (gusts 10)');
+  assert.equal(i18n.text('Michael Porter: chưa chắc ra sân; chờ quyết định sát giờ'), 'Michael Porter: questionable; game-time decision');
+  assert.equal(i18n.text('James Peoples: được xác nhận sẵn sàng thi đấu'), 'James Peoples: cleared to play');
+  assert.equal(i18n.text('NCAAF · Mon–Fri · không đồng thuận · 5-7 picks'), 'NCAAF · Mon–Fri · split · 5-7 picks');
+  assert.match(i18n.text('Total: theo side có tiền lớn'), /follow the side with the bigger money/);
+});
