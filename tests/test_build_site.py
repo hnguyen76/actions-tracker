@@ -654,3 +654,14 @@ def test_decision_pick_details_open_on_tap_not_by_default(tmp_path):
     html = build_site({}, [], tmp_path / "site", None, "t").read_text("utf-8")
     call = html[html.index('renderTable("decide-table-" + market'):]
     assert "collapsibleDetail: true, lazyDetail: true" in call[:300]
+
+
+def test_new_year_logo_runs_29_december_to_7_january_eastern(tmp_path):
+    out = build_site({}, [], tmp_path / "site", None, "t")
+    html = out.read_text("utf-8")
+    css = (out.parent / "dashboard.css").read_text("utf-8")
+    assert 'return "season-newyear"' in html
+    assert html.index('return "season-newyear"') < html.index('return "season-christmas"')
+    assert "CHÚC MỪNG NĂM MỚI 2027" in html and 'class="newyear-fireworks"' in html
+    assert ".season-newyear .newyear-tag" in css and "@keyframes logo-newyear-burst" in css
+    assert ".season-newyear .newyear-burst { animation: none; opacity: 1; }" in css     # reduced motion
