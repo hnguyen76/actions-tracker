@@ -662,6 +662,6 @@ def test_new_year_logo_runs_29_december_to_7_january_eastern(tmp_path):
     css = (out.parent / "dashboard.css").read_text("utf-8")
     assert 'return "season-newyear"' in html
     assert html.index('return "season-newyear"') < html.index('return "season-christmas"')
-    assert "CHÚC MỪNG NĂM MỚI 2027" in html and 'class="newyear-fireworks"' in html
+    assert "HAPPY NEW YEAR 2027" in html and 'class="newyear-fireworks"' in html
     assert ".season-newyear .newyear-tag" in css and "@keyframes logo-newyear-burst" in css
     assert ".season-newyear .newyear-burst { animation: none; opacity: 1; }" in css     # reduced motion
