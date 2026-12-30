@@ -3269,19 +3269,9 @@ const DATA = /*__DATA__*/null;
       const row = storedRow(table);
       if (row) blocks.push(detailBlock(title, renderer(row)));
     };
+    // Owner 2026-12-30: no pregame lines, line history or expert comments here (too long); the issued pick stays.
     for (const market of markets) {
       const heading = tr(MARKET_LABEL[market.market]);
-      const lines = (market.lines || []).map((line) => {
-        const side = game[line.side + "_abbr"] || LABEL[line.side] || line.side;
-        const price = (odds) => odds == null ? "" : " (" + (odds > 0 ? "+" : "") + odds + ")";
-        const meta = (source, stamp) => [source, stamp && splitTime(stamp)].filter(Boolean).join(" · ");
-        return el("p", {}, el("b", { text: splitSide(side, market.market, line.line) + price(line.odds) }),
-          el("small", { class: "fixture-line-source", text: meta(line.source, line.captured_at) }),
-          line.open_line == null ? null : el("small", { class: "fixture-line-source", text: [tr("Line mở"),
-            splitSide(side, market.market, line.open_line) + price(line.open_odds),
-            meta(line.open_source, line.open_captured_at)].filter(Boolean).join(" · ") }));
-      });
-      if (lines.length) blocks.push(detailBlock(heading + " · " + tr("Line trước trận"), el("div", {}, ...lines)));
       const issued = market.issued;
       if (issued && ["mine", "bet"].includes(issued.action) && issued.stake_u > 0) {
         const signalGame = storedRow("Signals", market.market) || game;
@@ -3289,16 +3279,6 @@ const DATA = /*__DATA__*/null;
         blocks.push(detailBlock(heading + " · " + tr("Kèo đã phát"),
           el("div", {}, el("b", { text: issued.pick + " · " + num(issued.stake_u, 1) + "u" }), signalsCell(row, true))));
       }
-      const movement = storedRow("Line_Movement", market.market);
-      if (movement) {
-        const history = el("details", { class: "fixture-line-history" }, el("summary", { text: heading + " · " + tr("Lịch sử line") }));
-        history.addEventListener("toggle", () => {
-          if (history.open && history.childElementCount === 1) history.append(lineMovementDetail(movement));
-        });
-        blocks.push(history);
-      }
-      const comments = expertCommentsCell({ ...game, market: market.market });
-      if (!comments.classList.contains("news-empty")) blocks.push(detailBlock(heading + " · " + tr("Comment của expert"), comments));
     }
     const rankGame = storedRow("Team_Rankings");
     const rankings = rankGame ? teamRankingSignalText(T("Team_Rankings").filter((r) => r.game_id === rankGame.game_id)) : "";
