@@ -86,3 +86,45 @@ def test_single_visible_betmgm_side_does_not_invent_opponent():
         "name": {"value": "2nd Half Spread"}, "status": "Visible", "options": [
             {"name": {"value": "Ohio State -3.5"}, "status": "Visible"}]}]}
     assert betmgm.parse_half_markets(fixture, "2nd") == {"away": None, "home": -3.5, "total": None}
+
+
+def test_in_play_games_shape_is_read_like_option_markets():
+    # BetMGM in-play boards can list "games" with "results" instead of "optionMarkets" with "options".
+    def result(name, odds=-110):
+        return {"visibility": "Visible", "name": {"value": name}, "americanOdds": odds}
+    fixture = {"name": {"value": "Oklahoma State @ Clemson"}, "games": [
+        {"visibility": "Visible", "name": {"value": "Spread"}, "results": [result("Oklahoma State +5.5"), result("Clemson -5.5")]},
+        {"visibility": "Visible", "name": {"value": "2nd Half Spread"},
+         "results": [result("Oklahoma State -3.5", -112), result("Clemson +3.5", -108)]},
+        {"visibility": "Visible", "name": {"value": "2nd Half Totals"}, "results": [result("Over 24.5"), result("Under 24.5")]},
+        {"visibility": "Hidden", "name": {"value": "2nd Half Totals"}, "results": [result("Over 30.5"), result("Under 30.5")]},
+    ]}
+    assert betmgm.parse_half_markets(fixture, "2nd") == {"away": -3.5, "home": 3.5, "total": 24.5}
+    assert "2nd Half Spread" in betmgm.market_names(fixture) and "2nd Half Totals" in betmgm.market_names(fixture)
+
+
+def test_half_lines_notes_what_the_board_had_for_every_game():
+    class Response:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    def get(url, **kwargs):
+        if url.endswith("/fixtures"):
+            return Response({"fixtures": [{"id": "6:1", "startDate": "2026-12-29T22:30:00Z",
+                                           "name": {"value": "Oklahoma State @ Clemson"}}]})
+        return Response({"fixture": {"name": {"value": "Oklahoma State @ Clemson"},
+                                     "optionMarkets": [market("Spread", option("Oklahoma State +5.5"))]}})
+
+    games = [{"id": 7, "start_time": "2026-12-29T22:30:00Z", "away_name": "Oklahoma State Cowboys",
+              "home_name": "Clemson Tigers"},
+             {"id": 8, "start_time": "2026-12-29T22:30:00Z", "away_name": "Houston Cougars", "home_name": "Oregon Ducks"}]
+    notes = {}
+    lines = betmgm.half_lines(get, "ncaaf", games, "2nd", notes=notes)
+    assert lines == {7: {"away": None, "home": None, "total": None}}
+    assert notes[7] == {"fixtures": 1, "event_id": "6:1", "board": True, "markets": ["Spread"]}
+    assert notes[8] == {"fixtures": 1, "event_id": None, "board": False, "markets": []}

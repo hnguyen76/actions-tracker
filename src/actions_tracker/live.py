@@ -394,6 +394,24 @@ def _record_line_history(conn: sqlite3.Connection, game_id: int, now: str, secon
                          "VALUES (?, ?, ?, ?)", (game_id, market, float(value), now))
 
 
+def _log_mgm_half_misses(conn: sqlite3.Connection, league: str, games: list[dict], lines: dict, notes: dict,
+                         error: str | None, now: str) -> None:
+    """At halftime, keep what BetMGM returned for each game that got no 2H line from it (latest reading per
+    game): how many fixtures it listed, the matched fixture and the board's market names. NCAAF has no ESPN
+    2H props, so this is how a missing 2H line is diagnosed later."""
+    conn.execute("CREATE TABLE IF NOT EXISTS betmgm_half_misses (game_id INTEGER PRIMARY KEY, league TEXT, "
+                 "captured_at TEXT, detail TEXT)")
+    for game in games:
+        got = lines.get(int(game["id"])) or {}
+        if any(got.get(k) is not None for k in ("away", "home", "total")):
+            conn.execute("DELETE FROM betmgm_half_misses WHERE game_id = ?", (int(game["id"]),))
+            continue
+        detail = {"error": error, **(notes.get(int(game["id"])) or {})}
+        conn.execute("INSERT INTO betmgm_half_misses(game_id, league, captured_at, detail) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(game_id) DO UPDATE SET captured_at=excluded.captured_at, detail=excluded.detail",
+                     (int(game["id"]), league, now, json.dumps(detail, ensure_ascii=False)))
+
+
 def _store_halftime_snapshots(conn: sqlite3.Connection, league: str, scored: dict, verified_ids: set[int],
                               now: str, get, mgm_second: dict[int, dict] | None = None) -> int:
     _ensure_half_schemas(conn)
@@ -550,10 +568,14 @@ def collect_espn(conn: sqlite3.Connection, league: str, now: str, get=requests.g
     mgm_second = {}
     halftime_ids = {gid for gid, event in scored.items() if event.get("state") == "in" and event.get("is_halftime") is True}
     if league in ("nfl", "ncaaf", "nba") and halftime_ids:
+        mgm_games, notes, error = [games[gid] for gid in halftime_ids if gid in games], {}, None
         try:
-            mgm_games = [games[gid] for gid in halftime_ids if gid in games]
-            mgm_second = betmgm.half_lines(get, league, mgm_games, "2nd")
-        except Exception:  # noqa: BLE001
+            mgm_second = betmgm.half_lines(get, league, mgm_games, "2nd", notes=notes)
+        except Exception as exc:  # noqa: BLE001
+            error = type(exc).__name__
+        try:
+            _log_mgm_half_misses(conn, league, mgm_games, mgm_second, notes, error, now)
+        except Exception:  # noqa: BLE001 - a diagnostic log never stops live scores
             pass
     counts["halftime_saved"] = _store_halftime_snapshots(
         conn, league, scored, {gid for gid, _ in ids}, now, get, mgm_second=mgm_second)

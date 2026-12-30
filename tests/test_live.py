@@ -1,5 +1,8 @@
 """Live scores from ESPN's public scoreboard: parsed, matched to our games, shown until the final arrives."""
 
+import json
+import sqlite3
+
 import pandas as pd
 
 from actions_tracker import db, live
@@ -572,7 +575,7 @@ def test_nfl_and_nba_use_exact_betmgm_halftime_fallback_without_overwriting_prio
         {"away": None, "home": None, "total": None}, {"away": None, "home": None, "total": None}))
     calls = []
 
-    def halves(get, league, games, half):
+    def halves(get, league, games, half, **kwargs):
         calls.append((league, [game["id"] for game in games], half))
         return {1: {"away": 3.5, "home": -3.5, "total": 24.5}}
 
@@ -624,7 +627,7 @@ def test_ncaaf_pregame_collection_wires_betmgm_half_board_into_storage(tmp_path,
     c = _db(tmp_path)
     calls = []
 
-    def halves(get, league, games, half):
+    def halves(get, league, games, half, **kwargs):
         calls.append((league, [game["id"] for game in games], half))
         return {2: {"away": 3.5, "home": -3.5, "total": 28.5}}
 
@@ -719,3 +722,17 @@ def test_end_of_second_quarter_counts_as_halftime():
     assert not live.status_is_halftime(status("STATUS_IN_PROGRESS", 2, "0:33 - 2nd Quarter"))
     board = {"events": [{**BOARD["events"][0], "status": status("STATUS_END_PERIOD", 2, "End of 2nd Quarter")}]}
     assert live.parse_scoreboard(board)[0]["is_halftime"] is True
+
+
+def test_halftime_without_a_betmgm_line_keeps_what_the_board_had(tmp_path):
+    c = sqlite3.connect(tmp_path / "m.db")
+    games = [{"id": 7}, {"id": 8}]
+    live._log_mgm_half_misses(c, "ncaaf", games, {8: {"away": 3.5, "home": -3.5, "total": 24.5}},
+                              {7: {"fixtures": 4, "event_id": "6:1", "board": True, "markets": ["Spread", "Totals"]}},
+                              None, NOW)
+    rows = c.execute("SELECT game_id, league, detail FROM betmgm_half_misses").fetchall()
+    assert [(r[0], r[1]) for r in rows] == [(7, "ncaaf")]
+    assert json.loads(rows[0][2]) == {"error": None, "fixtures": 4, "event_id": "6:1", "board": True,
+                                      "markets": ["Spread", "Totals"]}
+    live._log_mgm_half_misses(c, "ncaaf", [{"id": 7}], {7: {"away": None, "home": None, "total": 24.5}}, {}, None, NOW)
+    assert c.execute("SELECT COUNT(*) FROM betmgm_half_misses").fetchone()[0] == 0     # found later: cleared

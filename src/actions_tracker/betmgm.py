@@ -150,10 +150,31 @@ def _spread_sides(fixture: dict, options: list[dict]) -> tuple[float | None, flo
     return found["away"], found["home"]
 
 
+def _markets(fixture: dict | None) -> list[dict]:
+    """Pregame boards list ``optionMarkets`` (options with ``status``/``price``); in-play boards may list the older
+    ``games`` shape (``results`` with ``visibility``/``americanOdds``). Both become the first shape."""
+    markets = [m for m in (fixture or {}).get("optionMarkets") or [] if isinstance(m, dict)]
+    for game in (fixture or {}).get("games") or []:
+        if not isinstance(game, dict):
+            continue
+        options = [{"status": r.get("visibility") or r.get("status"), "name": r.get("name") or {},
+                    "price": {"americanOdds": r.get("americanOdds", (r.get("price") or {}).get("americanOdds"))}}
+                   for r in game.get("results") or [] if isinstance(r, dict)]
+        markets.append({"status": game.get("visibility") or game.get("status"), "name": game.get("name") or {},
+                        "options": options})
+    return markets
+
+
+def market_names(fixture: dict | None) -> list[str]:
+    """Visible market names of a board, for the halftime miss log."""
+    return sorted({str((m.get("name") or {}).get("value") or "") for m in _markets(fixture)
+                   if m.get("status") == "Visible"} - {""})
+
+
 def parse_half_markets(fixture: dict | None, half: str) -> dict:
     """Return the main spread/total for ``1st`` or ``2nd`` half, never an alternate line."""
     out = {"away": None, "home": None, "total": None}
-    markets = (fixture or {}).get("optionMarkets", [])
+    markets = _markets(fixture)
     spread = _main(markets, fr"{half}\s+half\s*(?:[-:]\s*)?spread")
     total = _main(markets, fr"{half}\s+half\s*(?:[-:]\s*)?totals?")
     if spread:
@@ -167,8 +188,19 @@ def parse_half_markets(fixture: dict | None, half: str) -> dict:
     return out
 
 
-def half_lines(get: Callable, league: str, games: list[dict], half: str) -> dict[int, dict]:
-    """Exact half markets per local game; one index request plus one small request per matched game."""
-    matched = match_fixtures(games, fixture_index(get, league))
-    return {game_id: parse_half_markets(fixture_board(get, fixture["event_id"]), half)
-            for game_id, fixture in matched.items()}
+def half_lines(get: Callable, league: str, games: list[dict], half: str,
+               notes: dict | None = None) -> dict[int, dict]:
+    """Exact half markets per local game; one index request plus one small request per matched game.
+    ``notes`` (optional) receives, per game, the matched BetMGM fixture and the board's market names."""
+    index = fixture_index(get, league)
+    matched = match_fixtures(games, index)
+    out = {}
+    for game in games:
+        fixture = matched.get(int(game["id"]))
+        board = fixture_board(get, fixture["event_id"]) if fixture else None
+        if fixture:
+            out[int(game["id"])] = parse_half_markets(board, half)
+        if notes is not None:
+            notes[int(game["id"])] = {"fixtures": len(index), "event_id": fixture and fixture["event_id"],
+                                      "board": board is not None, "markets": market_names(board)[:60]}
+    return out
