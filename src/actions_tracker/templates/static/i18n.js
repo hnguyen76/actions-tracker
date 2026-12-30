@@ -720,6 +720,8 @@
     "Lượt chạy": ["Rushing attempts", "冲球次数", "Acarreos", "रशिंग प्रयास", "러싱 시도"],
     "Yards/lượt chạy": ["Yards per rush", "每次冲球码数", "Yardas por acarreo", "प्रति रश यार्ड", "러싱당 야드"],
     "Phạt (lần/yard)": ["Penalties (count/yards)", "犯规（次数/码数）", "Castigos (número/yardas)", "पेनल्टी (संख्या/यार्ड)", "페널티 (횟수/야드)"],
+    "+{n} nguồn chưa có số": ["+{n} sources without numbers yet", "+{n} 个来源暂无数据", "+{n} fuentes aún sin datos", "+{n} स्रोतों में अभी आंकड़े नहीं", "+{n}개 출처 아직 수치 없음"],
+    "Số liệu mùa · ESPN": ["Season numbers · ESPN", "赛季数据 · ESPN", "Datos de la temporada · ESPN", "सीज़न के आंकड़े · ESPN", "시즌 기록 · ESPN"],
     "Giữ banh": ["Possession time", "控球时间", "Tiempo de posesión", "कब्ज़े का समय", "볼 점유 시간"],
     "Ném phạt thành công/thử": ["Free throws made/attempted", "罚球命中/出手", "Tiros libres anotados/intentados", "फ्री थ्रो सफल/प्रयास", "자유투 성공/시도"],
     "Dẫn nhiều nhất": ["Largest lead", "最大领先", "Mayor ventaja", "सबसे बड़ी बढ़त", "최대 리드"],

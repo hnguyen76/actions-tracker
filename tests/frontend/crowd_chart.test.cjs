@@ -118,7 +118,14 @@ function withHistory() {
 }
 
 function allSources(b) {
-  assert.deepEqual(b.groups().map(g=>g.dataset.source).filter(id=>id!=='all'),catalog.map(s=>s.id));
+  const ids=b.groups().map(g=>g.dataset.source).filter(id=>id!=='all');
+  assert.deepEqual([...ids].sort(),catalog.map(s=>s.id).sort());
+  // Sources with numbers keep the catalog order and come first; the rest are folded into one closing line.
+  const folded=new Set(byClass(b.host,'crowd-pending-list').flatMap(fold=>byClass(fold,'crowd-source-group').map(g=>g.dataset.source)));
+  const shown=ids.filter(id=>!folded.has(id));
+  assert.deepEqual(shown,catalog.map(s=>s.id).filter(id=>shown.includes(id)));
+  assert.deepEqual(ids,[...shown,...ids.filter(id=>folded.has(id))]);
+  for (const id of folded) assert.equal(b.metrics(id).length,0);
   for (const source of catalog) assert.equal(byClass(b.source(source.id),'crowd-source-name')[0].textContent,source.label);
   assert.equal(walk(b.host).some(e=>e.tagName==='TABLE'),false,'the panel must display graphs, not a duplicate table');
   assert.equal(b.buttons().some(e=>e.dataset.metric),false,'source families must never require switching metric tabs');

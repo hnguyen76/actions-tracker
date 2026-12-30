@@ -829,6 +829,17 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
   </section>
 
   <section class="panel active" id="tab-upcoming">
+    <!-- Order by what decides a bet first (owner, 2026-12-30): live now, your tickets, the verdict and picks,
+         then the schedule to study each game, then the extras. -->
+    <div class="card" id="inplay-card" hidden>
+      <h2 class="live-title" aria-label="Đang đá &amp; chờ kết quả" title="Đang đá &amp; chờ kết quả"><svg class="live-tv" viewBox="0 0 32 28" aria-hidden="true" focusable="false"><path class="live-tv-line" d="M11 3.5l5 5 5-5"/><rect class="live-tv-line" x="2.5" y="8.5" width="27" height="17" rx="4"/><circle class="live-tv-dot" cx="16" cy="17" r="3"/></svg></h2>
+      <div id="live-scoreboards"></div>
+    </div>
+    <div class="card" id="owner-tickets-card" hidden>
+      <h2>Vé của bạn</h2>
+      <p class="note" id="owner-tickets-note"></p>
+      <div class="today-results-list" id="owner-tickets-list"></div>
+    </div>
     <div class="card decide">
       <div class="decide-head">
         <h2 class="decide-title-icon" id="decide-title" aria-label="Quyết định" title="Quyết định">
@@ -836,10 +847,6 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
         </h2>
         <div class="day-chips" id="decide-days"></div>
       </div>
-      <section id="today-fixtures" aria-labelledby="today-fixtures-title" hidden>
-        <h3 id="today-fixtures-title">Lịch thi đấu</h3>
-        <div id="today-fixtures-list"></div>
-      </section>
       <div class="verdict" id="decide-verdict"></div>
       <h3 class="decide-sub" id="decide-h-spread">Spread</h3>
       <div class="table-scroll" id="decide-table-spread"></div>
@@ -848,15 +855,10 @@ tr.hot > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
       <h3 class="decide-sub" id="decide-h-ml" hidden>Moneyline</h3>
       <div class="table-scroll" id="decide-table-ml" hidden></div>
       <details class="board-details" id="decide-skips"><summary>Kèo consensus khác — bỏ qua</summary><div class="table-scroll" id="decide-skip-table"></div></details>
-    </div>
-    <div class="card" id="owner-tickets-card" hidden>
-      <h2>Vé của bạn</h2>
-      <p class="note" id="owner-tickets-note"></p>
-      <div class="today-results-list" id="owner-tickets-list"></div>
-    </div>
-    <div class="card" id="inplay-card" hidden>
-      <h2 class="live-title" aria-label="Đang đá &amp; chờ kết quả" title="Đang đá &amp; chờ kết quả"><svg class="live-tv" viewBox="0 0 32 28" aria-hidden="true" focusable="false"><path class="live-tv-line" d="M11 3.5l5 5 5-5"/><rect class="live-tv-line" x="2.5" y="8.5" width="27" height="17" rx="4"/><circle class="live-tv-dot" cx="16" cy="17" r="3"/></svg></h2>
-      <div id="live-scoreboards"></div>
+      <section id="today-fixtures" aria-labelledby="today-fixtures-title" hidden>
+        <h3 id="today-fixtures-title">Lịch thi đấu</h3>
+        <div id="today-fixtures-list"></div>
+      </section>
     </div>
     <div class="card spread-flip-card" id="spread-flip-card" hidden>
       <h2><span aria-hidden="true">＋→−</span><span class="sr-only">Spread đổi từ được cộng điểm sang chấp điểm</span></h2>
@@ -2246,7 +2248,7 @@ const DATA = /*__DATA__*/null;
     return card;
   }
   // The fixture card already shows expert sides, player rankings and a chart across all markets.
-  function signalsCell(r, fixtureView = false) {
+  function signalsCell(r, fixtureView = false, skipKind = null) {
     if (!signalMap) {
       signalMap = new Map();
       for (const x of T("Signals")) {
@@ -2265,6 +2267,7 @@ const DATA = /*__DATA__*/null;
       const kind = x.signal_kind || "";
       if (fixtureView && (kind === "public_split" || kind.endsWith("_public") ||
           kind === "expert_pick_units" || kind === "player_rankings" || kind === "qb_start_record")) continue;
+      if (skipKind && skipKind(kind)) continue;
       if (["spread", "total", "ml"].includes(r.market) && (kind === "public_split" || kind.endsWith("_public"))) {
         const args = signalArgs(x.signal_args);
         const source = kind === "public_split" ? args?.split_source : kind.slice(0, -7);
@@ -3256,25 +3259,52 @@ const DATA = /*__DATA__*/null;
     return detailBlock("Tín hiệu", rows.length ? el("ul", { class: "signals" }, ...rows) : tr("Chưa có tín hiệu"));
   }
 
+  // The book's line now, one chip per market: "UTAH -1,5", "62,5", "ML UTAH +100 / MIA -120".
+  function fixtureLines(game) {
+    const chips = [];
+    for (const market of game.markets || []) {
+      const lines = market.lines || [];
+      const side = (name) => lines.find((item) => item.side === name);
+      if (market.market === "spread") {
+        const favorite = lines.filter((item) => item.line != null).sort((a, b) => a.line - b.line)[0];
+        if (favorite) chips.push(game[favorite.side + "_abbr"] + " " + lineFmt(favorite.line));
+      } else if (market.market === "total") {
+        const over = side("over") || lines[0];
+        if (over?.line != null) chips.push("O/U " + num(over.line, Number.isInteger(over.line) ? 0 : 1));
+      } else if (market.market === "ml") {
+        const prices = ["away", "home"].map((name) => side(name)).filter((item) => item?.odds != null);
+        if (prices.length) chips.push("ML " + prices.map((item) => game[item.side + "_abbr"] + " " + (item.odds > 0 ? "+" : "") + item.odds).join(" / "));
+      }
+    }
+    const picks = (game.markets || []).flatMap((market) => {
+      const issued = market.issued;
+      return issued && ["mine", "bet"].includes(issued.action) && issued.stake_u > 0
+        ? [el("span", { class: "fixture-line fixture-pick", text: "✅ " + issued.pick + " · " + num(issued.stake_u, 1) + "u" })] : [];
+    });
+    if (!chips.length && !picks.length) return null;
+    return el("div", { class: "fixture-lines" }, ...chips.map((text) => el("span", { class: "fixture-line", text })), ...picks);
+  }
+  // A pick's own reasons, without what the game's neutral signals above already show (line moves, Kalshi,
+  // Polymarket, money vs tickets, rest), the splits chart (public money) or the context block (playoff race).
+  // public_money repeats the splits chart right below.
+  const FIXTURE_DUPLICATE = { prediction_market: "prediction_market", money_gap: "game_money_gap", rest: "game_rest",
+    line_move: "game_line_move", playoff_hot: null, public_money: null };
+  function fixturePickReasons(game, row) {
+    const shown = new Set((game.signals || []).map((item) => item.signal_kind || item.kind));
+    const duplicate = (kind) => Object.entries(FIXTURE_DUPLICATE).some(([prefix, neutral]) =>
+      (kind === prefix || kind.startsWith(prefix + "_")) && (neutral === null || shown.has(neutral)));
+    return signalsCell(row, true, duplicate);
+  }
+
   function fixtureInfo(game, key) {
     const markets = game.markets || [];
     const content = el("div", { class: "fixture-info" });
+    // Most needed first (owner, 2026-12-30): line now and your bet, the signals and why, the crowd, the experts,
+    // the game's context, then the season numbers folded.
+    const lines = fixtureLines(game);
+    if (lines) content.append(lines);
     content.append(fixtureSignals(game));
-    content.append(crowdDetails(markets.map((market) => ({ league: game.league, start_time: game.start_time,
-      away_abbr: game.away_abbr, home_abbr: game.home_abbr, game_id: game.game_id, ...market })), "fixture:" + key, true));
-
-    const expertRows = markets.flatMap((market) => {
-      const text = fixtureExpertText(game, market);
-      return text ? [el("p", {}, el("b", { text: MARKET_LABEL[market.market] }), " · ", text)] : [];
-    });
-    content.append(detailBlock("Expert", expertRows.length ? el("div", {}, ...expertRows) : tr("Chưa có picks xác minh")));
     const stats = comparisonStats[game.league];
-    if (stats) content.append(teamComparison(game, stats));
-    const players = playerComparison({ signal_args: { items: game.player_rankings || [] } }, game);
-    const rankingNote = game.player_rankings_checked_at
-      ? [tr("Chưa có cầu thủ của hai đội trong top 10 ở các chỉ số đã quét."), splitTime(game.player_rankings_checked_at)].join(" · ")
-      : tr("Không có dữ liệu top 10");
-    content.append(players || detailBlock("So sánh cầu thủ · ESPN top 10 theo chỉ số", rankingNote));
 
     const blocks = [];
     const ids = [game.game_id, game.schedule_id].filter((id) => id != null).map(String);
@@ -3291,24 +3321,41 @@ const DATA = /*__DATA__*/null;
       const row = storedRow(table);
       if (row) blocks.push(detailBlock(title, renderer(row)));
     };
-    // Owner 2026-12-30: no pregame lines, line history or expert comments here (too long); the issued pick stays.
+    // Owner 2026-12-30: no pregame lines, line history or expert comments here (too long); the issued pick stays,
+    // right under the signals, with only its own reasons.
+    const pickBlocks = [];
     for (const market of markets) {
       const heading = tr(MARKET_LABEL[market.market]);
       const issued = market.issued;
       if (issued && ["mine", "bet"].includes(issued.action) && issued.stake_u > 0) {
         const signalGame = storedRow("Signals", market.market) || game;
         const row = { ...signalGame, ...issued, market: market.market };
-        blocks.push(detailBlock(heading + " · " + tr("Kèo đã phát"),
-          el("div", {}, el("b", { text: issued.pick + " · " + num(issued.stake_u, 1) + "u" }), signalsCell(row, true))));
+        pickBlocks.push(detailBlock(heading + " · " + tr("Kèo đã phát"),
+          el("div", {}, el("b", { text: issued.pick + " · " + num(issued.stake_u, 1) + "u" }), fixturePickReasons(game, row))));
       }
     }
+    if (pickBlocks.length) content.append(el("div", { class: "detail-grid fixture-picks" }, ...pickBlocks));
+    content.append(crowdDetails(markets.map((market) => ({ league: game.league, start_time: game.start_time,
+      away_abbr: game.away_abbr, home_abbr: game.home_abbr, game_id: game.game_id, ...market })), "fixture:" + key, true));
+    // Experts as numbers: "Spread  MIA 0 · UTAH 1 (1,1u)", the side with more picks in bold.
+    const expertRows = markets.flatMap((market) => {
+      if (!fixtureExpertText(game, market)) return [];
+      const sides = market.market === "total" ? ["over", "under"] : ["away", "home"];
+      const rows = sides.map((side) => market.experts.find((entry) => entry.side === side) || { count: 0, units: 0 });
+      const lead = rows[0].count === rows[1].count ? -1 : rows[0].count > rows[1].count ? 0 : 1;
+      const part = (side, row, i) => el(i === lead ? "b" : "span", {
+        text: (game[side + "_abbr"] || tr(LABEL[side])) + " " + row.count + (row.units ? " (" + num(row.units, 1) + "u)" : "") });
+      return [el("p", { class: "fixture-experts" }, el("span", { class: "fixture-experts-market", text: tr(MARKET_LABEL[market.market]) }),
+        part(sides[0], rows[0], 0), " · ", part(sides[1], rows[1], 1))];
+    });
+    content.append(detailBlock("Expert", expertRows.length ? el("div", {}, ...expertRows) : tr("Chưa có picks xác minh")));
     const rankGame = storedRow("Team_Rankings");
     const rankings = rankGame ? teamRankingSignalText(T("Team_Rankings").filter((r) => r.game_id === rankGame.game_id)) : "";
     const standing = ["away", "home"].map((side) => {
       const record = game[side + "_record"], rank = game[side + "_rank"];
       return record || rank ? [game[side + "_abbr"], rank && "#" + rank, record].filter(Boolean).join(" · ") : "";
     }).filter(Boolean).join(" | ");
-    if (rankings || standing) blocks.push(detailBlock("Xếp hạng", rankings || standing));
+    if (rankings || standing) blocks.push(detailBlock("Xếp hạng", standing || rankings));
     const venue = game.venue || {};
     const place = venueDetails(venue);
     if (game.league !== "ncaaf" && (place || venue.neutral_site)) blocks.push(detailBlock(venue.neutral_site ? "Sân trung lập" : "Sân thi đấu", place || tr("Sân trung lập")));
@@ -3318,7 +3365,8 @@ const DATA = /*__DATA__*/null;
       const qb = backup ? null : context[side + "_qb"];
       const injuries = [backup && "QB " + String(backup).replace(" thay ", " ← "), qb && "QB " + qb,
         ...(context[side + "_key_injuries"] || [])].filter(Boolean);
-      const text = [rest != null ? tr("{team} · nghỉ {days} ngày", { team, days: numberFormat(1, 0).format(rest) })
+      const restShown = (game.signals || []).some((item) => (item.signal_kind || item.kind) === "game_rest");
+      const text = [rest != null && !restShown ? tr("{team} · nghỉ {days} ngày", { team, days: numberFormat(1, 0).format(rest) })
         : (injuries.length ? team : ""), ...injuries].filter(Boolean).join(" · ");
       return text ? [el("p", { text })] : [];
     });
@@ -3330,15 +3378,31 @@ const DATA = /*__DATA__*/null;
     contextBlock("Match_News", "Tin tức", matchNewsCell);
     contextBlock("Media_ATS", "Chuyên gia chọn spread", atsPicksCell);
     contextBlock("Media_Picks", "Chuyên gia chọn winner", mediaPicksCell);
-    contextBlock("Pregame_Playoff", "Playoff", playoffContextCell);
+    // College: the playoff block repeats the CFP rank and record already in "Xếp hạng".
+    if (game.league !== "ncaaf" || !standing) contextBlock("Pregame_Playoff", "Playoff", playoffContextCell);
     if (game.league === "ncaaf" || (game.weather && Object.keys(game.weather).length)) {
       const weather = game.weather && Object.keys(game.weather).length ? game.weather : null;
       blocks.push(detailBlock("Thời tiết (giờ đá)", weatherCell(game, weather)));
     }
     else contextBlock("Weather", "Thời tiết (giờ đá)", weatherCell);
     if (blocks.length) content.append(el("div", { class: "detail-grid" }, ...blocks));
-    const technique = fixtureTechnique(game, stats);
-    if (technique) content.append(technique);
+    // Season numbers (team averages and projection, top-10 players, ESPN team stats) are background: folded.
+    const season = el("details", { class: "fixture-season" }, el("summary", { text: tr("Số liệu mùa · ESPN") }));
+    let seasonBuilt = false;
+    season.addEventListener("toggle", () => {
+      if (!season.open || seasonBuilt) return;
+      seasonBuilt = true;
+      if (stats) season.append(teamComparison(game, stats));
+      const players = playerComparison({ signal_args: { items: game.player_rankings || [] } }, game);
+      const rankingNote = game.player_rankings_checked_at
+        ? [tr("Chưa có cầu thủ của hai đội trong top 10 ở các chỉ số đã quét."), splitTime(game.player_rankings_checked_at)].join(" · ")
+        : tr("Không có dữ liệu top 10");
+      season.append(players || detailBlock("So sánh cầu thủ · ESPN top 10 theo chỉ số", rankingNote));
+      const technique = fixtureTechnique(game, stats);
+      if (technique) season.append(technique);
+      if (typeof I18N !== "undefined" && I18N) I18N.translateDOM(season);
+    });
+    content.append(season);
     const leaguePath = { nba: "nba", nfl: "nfl", ncaaf: "college-football" }[game.league];
     if (leaguePath && /^\d+$/.test(String(game.espn_event_id || ""))) {
       content.append(el("a", { class: "fixture-espn-link", href: "https://www.espn.com/" + leaguePath + "/game/_/gameId/" + game.espn_event_id,

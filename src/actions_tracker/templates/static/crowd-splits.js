@@ -513,7 +513,18 @@
     const rows = node("div", "crowd-chart-rows"), bars = new Map();
     const summary = labels.length === 2 ? summaryGroup(sources, baseline, labels, opts, bars, series) : null;
     if (summary) rows.append(summary);
-    for (const source of sources) rows.append(sourceGroup(source, market, opts, bars));
+    // Sources with numbers first; the ones without (not published yet, or another market only) fold into one
+    // closing line, so the chart shows what can be read (owner, 2026-12-30).
+    const pending = [];
+    for (const source of sources) {
+      const group = sourceGroup(source, market, opts, bars);
+      if (source.metrics.length) rows.append(group); else pending.push(group);
+    }
+    if (pending.length) {
+      const fold = node("details", "crowd-pending-list");
+      fold.append(node("summary", "crowd-pending-summary", opts.tr("+{n} nguồn chưa có số", { n: pending.length })), ...pending);
+      rows.append(fold);
+    }
     figure.append(rows);
     return { market, switches, figure, bars, series, labels };
   }

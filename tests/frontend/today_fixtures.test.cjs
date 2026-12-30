@@ -42,6 +42,14 @@ function dashboard(sources = {}) {
   return { api, list, host, charts };
 }
 
+// Season numbers sit in a folded "Số liệu mùa · ESPN" section, built when it is opened.
+function openSeason(row) {
+  const season = row.children[1].children.find(item => item.classList?.contains('fixture-season'));
+  season.open = true;
+  season.listeners.toggle();
+  return season;
+}
+
 function game(id, league, start, overrides = {}) {
   return {game_id:id, league, et_date:'2026-12-08', start_time:start, state:'scheduled',
     away_name:'Away ' + id, home_name:'Home ' + id, away_abbr:'A', home_abbr:'H',
@@ -67,6 +75,8 @@ test('an entire slate remains browsable without picks; charts and player details
   assert.equal(charts[0].open, true);
   assert.deepEqual(Array.from(charts[0].markets, m => m.market), ['spread', 'total', 'ml']);
   assert.ok(charts[0].markets.every(m => m.away_abbr === 'A' && m.home_abbr === 'H' && m.league === 'nba'));
+  assert.doesNotMatch(row.textContent, /Không có dữ liệu top 10/);      // folded until opened
+  openSeason(row);
   assert.match(row.textContent, /Không có dữ liệu top 10/);
   assert.doesNotMatch(row.textContent, /Kèo đã phát/);
   row.open = false;
@@ -77,6 +87,7 @@ test('an entire slate remains browsable without picks; charts and player details
   const verified = list.children[2];
   verified.open = true;
   verified.listeners.toggle();
+  openSeason(verified);
   assert.match(verified.textContent, /Chưa có cầu thủ của hai đội trong top 10/);
   assert.match(verified.textContent, /2026-12-08T13:15:00Z/);
 });
@@ -181,7 +192,7 @@ function comparisonPanel(league, technique, state = 'scheduled') {
   const details = list.children[0];
   details.open = true;
   details.listeners.toggle();
-  return details.children[1].children.find(item => item.classList?.contains('football-comparison'));
+  return openSeason(details).children.find(item => item.classList?.contains('football-comparison'));
 }
 
 test('football game info pairs all eight metrics by side and computes the exact pregame spread and total', () => {
