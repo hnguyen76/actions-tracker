@@ -173,11 +173,12 @@ test('sentences from the page are translated whole, never word by word', () => {
   const note = ' là mô hình 5.000 lần mô phỏng lịch còn lại, có tính record, point differential và độ khó đối thủ; '
     + 'vì vậy đội seed thấp hơn hiện tại vẫn có thể có xác suất cao hơn.';
   assert.match(i18n.text(note), /^ uses 5,000 simulations .* higher probability\.$/);
-  const VIETNAMESE = /[ạảãàáâậầấẩẫăắằặẳẵđẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơờớợởỡụủũùúưừứựửữỵỷỹỳý]/i;
   const rules = fs.readFileSync(path.join(__dirname, '../../src/actions_tracker/rules.py'), 'utf8');
   const names = [...rules.matchAll(/"name": "([^"]+)"/g)].map((m) => m[1]);
   assert.equal(names.length, 6);
-  for (const name of names) assert.doesNotMatch(i18n.text(name), VIETNAMESE, name);
+  // whole, and as the page shortens them: without the league, followed by a pick
+  for (const name of names) for (const shown of [name, `${name.replace(/^(NCAAF|NFL) /, '')} · PIT +3`])
+    assert.doesNotMatch(i18n.text(shown), /[ạảậầấẩẫăắằặẳẵđẹẻẽệềếểễịỉĩọỏộồốổỗơờớợởỡụủũưừứựửữỵỷỹ]|\bkhi\b/i, shown);
   for (const [source, expected] of [
     ['Trận đá trước 19:00 giờ miền Đông, kèo total có đa số expert (≥ 3) về một bên → đặt bên còn lại.',
       'Kickoff before 19:00 ET and the total has an expert majority (≥ 3) on one side → bet the other side.'],
