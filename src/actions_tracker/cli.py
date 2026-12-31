@@ -132,6 +132,20 @@ class _NoPublic(Exception):
     """This league's rules need no public-betting splits."""
 
 
+# Owner, 2026-12-31: read these leagues' public page for Action Network's bet count only (how many bets its
+# shares are counted from). Their games, splits and rules keep the inputs they had (rules.PUBLIC_LEAGUES).
+BET_COUNT_LEAGUES = {"nfl", "nba"}
+
+
+def _collect_bet_counts(conn, fetcher, league: str, now: str) -> None:
+    try:
+        games, splits = parse_public_page(fetch_public(fetcher, league), league)
+        kickoffs = {g["id"]: g["start_time"] for g in games}   # the page's own; the games table is not touched
+        print(f"[{league}] public: so_ve_moi={db.record_bet_counts(conn, splits, now, kickoffs)}")
+    except Exception as e:  # noqa: BLE001 - an extra reading; picks and rules do not depend on it
+        print(f"[{league}] public: chua doc duoc so ve ({type(e).__name__})")
+
+
 TOTAL_ALERT_EXPERTS = 5  # the user wants to hear about every upcoming total with at least this many experts
 
 
@@ -154,6 +168,8 @@ def _collect_rules(conn, fetcher, league: str, now: str) -> list[Exception]:
     errors: list[Exception] = []
     try:
         if league not in PUBLIC_LEAGUES:
+            if league in BET_COUNT_LEAGUES:
+                _collect_bet_counts(conn, fetcher, league, now)
             raise _NoPublic
         games, splits = parse_public_page(fetch_public(fetcher, league), league)
         db.upsert_games(conn, games, now)

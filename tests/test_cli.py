@@ -331,6 +331,29 @@ def test_public_page_failure_keeps_picks_and_flags_league(tmp_path):
     assert c.execute("select count(*) from picks").fetchone()[0] > 0
 
 
+def test_nfl_and_nba_public_page_is_read_for_bet_counts_only(tmp_path):
+    from actions_tracker import cli, db
+
+    page = (FX / "nfl_public_counts.html").read_text("utf-8")
+    c = db.connect(tmp_path / "a.db")
+    games_before = c.execute("select count(*) from games").fetchone()[0]
+    errors = cli._collect_rules(c, FakeFetcher({"nfl/public-betting": page}), "nfl", "2026-12-31T16:00:00.000Z")
+    assert errors == []
+    rows = c.execute("select game_id, num_bets, splits from public_bet_counts order by num_bets desc").fetchall()
+    assert len(rows) == 2 and rows[0][1] == 32256 and json.loads(rows[0][2])["spread"] == [35, 27]
+    # only the count is kept: no games, no splits for the rules
+    assert c.execute("select count(*) from games").fetchone()[0] == games_before
+    assert c.execute("select count(*) from public_splits").fetchone()[0] == 0
+    # the same reading again adds nothing; a blocked page is not an error for the league
+    assert cli._collect_rules(c, FakeFetcher({"nfl/public-betting": page}), "nfl", "2026-12-31T16:15:00.000Z") == []
+    assert cli._collect_rules(c, FakeFetcher({"nfl/public-betting": FetchError("blocked")}), "nfl", "2026-12-31T16:30:00.000Z") == []
+    assert c.execute("select count(*) from public_bet_counts").fetchone()[0] == 2
+    # a game that has started is frozen
+    assert cli._collect_rules(c, FakeFetcher({"nfl/public-betting": page.replace("32256", "40000")}), "nfl",
+                              "2027-01-01T02:00:00.000Z") == []
+    assert c.execute("select max(num_bets) from public_bet_counts").fetchone()[0] == 32256
+
+
 def test_alert_big_totals_lists_only_totals_with_five_experts(capsys):
     import pandas as pd
     from actions_tracker.cli import _alert_big_totals

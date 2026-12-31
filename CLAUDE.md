@@ -27,7 +27,8 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   (median gap 0–1 point) and WagerTalk republishes DraftKings'; DraftKings vs Action Network differ by 11–25 points.
   Map: `SPLIT_FEEDS` (`analysis/split_results.py`) = `FEEDS` (`crowd-splits.js`). FOX totals stay out (its Over/Under
   labels are swapped). No board publishes its handle, so feeds weigh the same. Action Network's public page gives
-  `num_bets` per game: `public_bet_counts` keeps it over time with the shares (NCAAF only, the page the phone reads).
+  `num_bets` per game: `public_bet_counts` keeps it over time with the shares. NFL/NBA (owner 2026-12-31): the page is read for this count
+  only (`cli.BET_COUNT_LEAGUES`); their games, `public_splits` and rule inputs stay as they were.
 - Pinnacle (sharp book): when `.odds_api_key` is on the phone, the `update` run reads Pinnacle spread/total from
   The Odds API once per game about an hour before kickoff (one 2-credit call per league slate, skipped under 20
   credits; table `sharp_lines`). The schedule shows 📌 PINNACLE when it differs from DraftKings by 0.5+ points.
