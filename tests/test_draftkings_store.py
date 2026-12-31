@@ -144,3 +144,18 @@ def test_league_games_remap_neutral_sides_and_nba_tipoff(tmp_path):
     assert not store_draftkings_splits(conn, tmp_path, [dict(q, away_abbr="Army State") for q in college], LATER)
     assert not store_draftkings_splits(conn, tmp_path, nba, "2026-12-08T01:20:00Z")
     conn.close()
+
+
+def test_college_kickoff_ten_minutes_after_broadcast_and_place_names(tmp_path):
+    # 2026-12-30: ESPN listed MIA@UTAH at 00:30 UTC; DraftKings at 00:40 as "Miami FL" @ "Utah".
+    conn = db.connect(tmp_path / "games.db")
+    # The daily slate carries ESPN's places and names; the games table has only codes.
+    slate = {"ncaaf": [dict(id=7, league="ncaaf", away_abbr="MIA", home_abbr="UTAH", start_time=KICKOFF,
+                            away_location="Miami", away_name="Miami Hurricanes", home_location="Utah", home_name="Utah Utes")]}
+    late = (datetime.fromisoformat(KICKOFF) + timedelta(minutes=10)).isoformat()
+    rows = [dict(q, league="ncaaf", away_abbr="Miami FL", home_abbr="Utah", start_time=late) for q in _pair()]
+    far = (datetime.fromisoformat(KICKOFF) + timedelta(minutes=40)).isoformat()
+    assert not store_draftkings_splits(conn, tmp_path, [dict(q, start_time=far) for q in rows], NOW, candidates=slate)
+    assert not store_draftkings_splits(conn, tmp_path, [dict(q, away_abbr="Miami OH") for q in rows], NOW, candidates=slate)
+    assert store_draftkings_splits(conn, tmp_path, rows, NOW, candidates=slate) == 1
+    conn.close()

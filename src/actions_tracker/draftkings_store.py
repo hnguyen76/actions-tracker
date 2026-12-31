@@ -10,7 +10,7 @@ from pathlib import Path
 
 from actions_tracker.matching import normalize
 from actions_tracker.public_boards import upcoming_public_games
-from actions_tracker.public_split_teams import board_team_code
+from actions_tracker.public_split_teams import board_team_code, college_side_matches
 
 
 _SIDES = {"ml": {"away", "home"}, "spread": {"away", "home"}, "total": {"over", "under"}}
@@ -30,8 +30,9 @@ def _path(data_dir: Path, league: str) -> Path:
 def _fixture(row, games, league):
     """Resolve both sides, including neutral college matchups listed in reversed order."""
     start = datetime.fromisoformat(row["start_time"])
-    # DK posts tipoff ten minutes after the published NBA broadcast start.
-    tolerance = timedelta(minutes=15) if league == "nba" else timedelta(0)
+    # DK posts the tipoff/kickoff, often ten minutes after the published broadcast start
+    # (NBA, and college bowls: MIA@UTAH 2026-12-30 was 00:30 on ESPN and 00:40 on DK).
+    tolerance = timedelta(minutes=15)
     labels = tuple(normalize(board_team_code(row[side + "_abbr"], league)) for side in ("away", "home"))
     matches = []
     if not all(labels) or labels[0] == labels[1]:
@@ -42,10 +43,16 @@ def _fixture(row, games, league):
         teams = [{normalize(board_team_code(game[side + "_abbr"], league)),
                   normalize(game.get(side + "_name")), normalize(game.get(side + "_location"))}
                  for side in ("away", "home")]
-        if labels[0] in teams[0] and labels[1] in teams[1]:
+        if league == "ncaaf":
+            # DK writes college places ("Miami FL"); compare them with ESPN's place and name.
+            side = [[labels[i] in teams[j] or college_side_matches(row[("away", "home")[i] + "_abbr"], game, ("away", "home")[j])
+                     for j in (0, 1)] for i in (0, 1)]
+            if side[0][0] and side[1][1]:
+                matches.append((game, False))
+            elif side[0][1] and side[1][0]:
+                matches.append((game, True))
+        elif labels[0] in teams[0] and labels[1] in teams[1]:
             matches.append((game, False))
-        if league == "ncaaf" and labels[1] in teams[0] and labels[0] in teams[1]:
-            matches.append((game, True))
     return matches[0] if len(matches) == 1 else None
 
 

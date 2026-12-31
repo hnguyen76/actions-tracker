@@ -6,7 +6,7 @@ from datetime import datetime
 import requests
 
 from actions_tracker.media_picks import _Node, _Tree
-from actions_tracker.public_split_teams import board_team_code
+from actions_tracker.public_split_teams import board_team_code, college_side_matches
 
 BOARD = "https://www.scoresandodds.com/nfl/consensus-picks"
 PROVIDER = "ScoresAndOdds"
@@ -90,12 +90,14 @@ def fetch_splits(games, now, get_text=None, *, league="nfl"):
     if cutoff is None:
         return []
     tracked = {}
+    by_kickoff = {}
     nicknames = {}
     for game in games:
         start = _instant(game["start_time"])
         if game.get("league", "nfl") == league and start is not None and start > cutoff:
             key = (board_team_code(game["away_abbr"], league), board_team_code(game["home_abbr"], league), start)
             tracked[key] = None if key in tracked else game["id"]
+            by_kickoff.setdefault(start, []).append(game)
             if league == "nfl":
                 for side, code in zip(("away", "home"), key[:2]):
                     words = (game.get(side + "_name") or "").casefold().split()
@@ -138,6 +140,16 @@ def fetch_splits(games, now, get_text=None, *, league="nfl"):
             continue
         teams = tuple(codes)
         gid = tracked.get((*teams, _instant(times[0])))
+        if gid is None and league == "ncaaf":
+            # Some college logos carry the site's own code (mfl, uth, mis, iowd, baylor2). Fall back to the
+            # team names in the logo labels, at the same kickoff, when exactly one fixture fits both sides.
+            labels = [img.attrs.get("alt", "") for img in headers[0].walk("img")]
+            fits = [g for g in by_kickoff.get(_instant(times[0]), ())
+                    if len(labels) == 2 and college_side_matches(labels[0], g, "away")
+                    and college_side_matches(labels[1], g, "home")]
+            if len(fits) == 1:
+                gid = fits[0]["id"]
+                teams = (board_team_code(fits[0]["away_abbr"], league), board_team_code(fits[0]["home_abbr"], league))
         if gid is None:
             continue
         market = _MARKETS[markets[0]]

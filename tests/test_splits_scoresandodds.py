@@ -106,3 +106,21 @@ def test_nfl_versioned_nickname_assets_on_either_side_including_total():
         assert _scan(html, [dict(game, **{side + "_name": "New York Jets"})]) == []
         assert _scan(html, [game, dict(game, **{side + "_abbr": "OTHER"})]) == []
         assert _scan(html, [game], now=game["start_time"]) == []
+
+
+def test_college_site_logo_codes_fall_back_to_team_names_at_the_same_kickoff():
+    # 2026-12-30: ScoresAndOdds drew Miami (FL) and Utah with its own logos (mfl, uth); MIA@UTAH was missed.
+    game = dict(GAME, league="ncaaf", away_abbr="MIA", home_abbr="UTAH",
+                away_location="Miami", away_name="Miami Hurricanes", home_location="Utah", home_name="Utah Utes")
+    page = (_card(labels=("MIA (+1.5)", "UTAH (-1.5)"))
+            .replace('<img src="/teamlogos/nfl/100/dal.png">', '<img src="/teamlogos/ncaaf/100/mfl.png" alt="Miami (FL)">')
+            .replace('<img src="/teamlogos/nfl/100/sea.png">', '<img src="/teamlogos/ncaaf/100/uth.png" alt="Utah">'))
+    rows = fetch_splits([game], NOW, lambda _: page, league="ncaaf")
+    assert [(r["game_id"], r["side"], r["line"], r["tickets_pct"]) for r in rows] == [
+        (291021, "away", 1.5, 64), (291021, "home", -1.5, 36)]
+    # Names must fit both sides at that kickoff, and Miami (OH) is not Miami.
+    for other in (dict(game, start_time="2026-12-08T01:45:00Z"), dict(game, away_location="Miami (OH)",
+                                                                       away_name="Miami (OH) RedHawks")):
+        assert fetch_splits([other], NOW, lambda _: page, league="ncaaf") == []
+    # Two fixtures that both fit is no match.
+    assert fetch_splits([game, dict(game, id=2)], NOW, lambda _: page, league="ncaaf") == []
