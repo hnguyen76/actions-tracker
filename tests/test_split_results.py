@@ -160,3 +160,26 @@ def test_fox_fade_forward_only_latest_confirmed_pair_pending_then_final(tmp_path
     last, = fox_fade_watch(rows, conn, after)
     assert (last["pick"], last["result"], last["units"]) == ("HOU", "win", 0.9091)
     assert not fox_fade_watch(pair(75, "2026-12-25T18:45:00Z")[:1], conn, after)
+
+
+def test_boards_that_republish_one_feed_get_one_vote():
+    import re
+    from pathlib import Path
+
+    from actions_tracker.analysis.signals import money_gap
+    from actions_tracker.analysis.split_results import SPLIT_FEEDS, feed_average
+
+    # DraftKings 40/30; Action Network's numbers three times over (60/70) are one sample, not three.
+    numbers, feeds = feed_average({"draftkings": [40, 30], "action_network": [60, 70], "scoresandodds": [60, 70],
+                                   "fox": [61, 70]})
+    assert (numbers, feeds) == ([50, 50], 2)
+    quote = lambda t, m: {"sides": [{"label": "DAL", "tickets_pct": t, "money_pct": m},
+                                    {"label": "SEA", "tickets_pct": 100 - t, "money_pct": 100 - m}]}
+    # DraftKings: SEA 40% of tickets, 70% of money (+30). The other feed, on three boards: +0. Average +15, 2 feeds.
+    found = money_gap("spread", {"draftkings": quote(60, 30), "action_network": quote(50, 50),
+                                 "scoresandodds": quote(50, 50), "yahoo": quote(50, 50)})
+    assert (found["side"], found["gap"], found["sources"]) == ("home", 15, 2)
+    # The chart in the browser groups the same boards.
+    script = (Path(__file__).parents[1] / "src/actions_tracker/templates/static/crowd-splits.js").read_text("utf-8")
+    listed = dict(re.findall(r'(\w+): "(\w+)"', re.search(r"const FEEDS = \{([^}]*)\}", script)[1]))
+    assert listed == SPLIT_FEEDS

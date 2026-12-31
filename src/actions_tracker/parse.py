@@ -168,7 +168,8 @@ def _pct(info: dict, kind: str):
 
 def parse_public_page(html: str, league: str) -> tuple[list[dict], list[dict]]:
     """The "Public Betting" page: every game on the board with line, % of bets and % of money per side.
-    Returns (games, splits). A market whose sides all show 0% has no public data yet -> percentages are None."""
+    Returns (games, splits). A market whose sides all show 0% has no public data yet -> percentages are None.
+    Each split row also carries the game's ``num_bets``: how many bets Action Network's shares are counted from."""
     data = extract_next_data(html)
     try:
         games = data["props"]["pageProps"]["scoreboardResponse"]["games"]
@@ -180,6 +181,8 @@ def parse_public_page(html: str, league: str) -> tuple[list[dict], list[dict]]:
             continue
         rows.append(_game_row(g, league))
         event = ((g.get("markets") or {}).get(PUBLIC_BOOK) or {}).get("event") or {}
+        bets = g.get("num_bets")
+        bets = bets if type(bets) is int and bets > 0 else None
         for key, market in _PUBLIC_MARKETS.items():
             sides = [o for o in event.get(key) or [] if o.get("side") in ("home", "away", "over", "under")]
             has = {kind: sum(_pct(o.get("bet_info"), kind) or 0 for o in sides) > 0 for kind in ("tickets", "money")}
@@ -189,5 +192,6 @@ def parse_public_page(html: str, league: str) -> tuple[list[dict], list[dict]]:
                     "line": None if market == "ml" else o.get("value"), "odds": o.get("odds"),
                     "tickets_pct": _pct(o.get("bet_info"), "tickets") if has["tickets"] else None,
                     "money_pct": _pct(o.get("bet_info"), "money") if has["money"] else None,
+                    "num_bets": bets,
                 })
     return rows, splits

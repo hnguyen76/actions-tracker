@@ -158,7 +158,8 @@ def _collect_rules(conn, fetcher, league: str, now: str) -> list[Exception]:
         games, splits = parse_public_page(fetch_public(fetcher, league), league)
         db.upsert_games(conn, games, now)
         db.upsert_public(conn, splits, now)
-        print(f"[{league}] public: tran={len(games)} dong={len(splits)}")
+        counted = db.record_bet_counts(conn, splits, now)
+        print(f"[{league}] public: tran={len(games)} dong={len(splits)} so_ve_moi={counted}")
     except _NoPublic:
         pass
     except Exception as e:  # noqa: BLE001 - rules still run on the last stored splits

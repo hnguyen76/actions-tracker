@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import statistics
 
 import pandas as pd
 
@@ -100,6 +101,24 @@ def _latest_pregame(rows: list[dict], games: dict[int, dict]) -> dict[tuple, tup
     return latest
 
 
+# Boards that republish another board's numbers are one sample, not several. Measured 2026-12-31 on 14 games at
+# every recorded hour: ScoresAndOdds, FOX and Yahoo carry Action Network's numbers (median gap 0-1 point), WagerTalk
+# carries DraftKings' (0 points); DraftKings and Action Network differ by 11-25 points. Keep in step with FEEDS in
+# templates/static/crowd-splits.js.
+SPLIT_FEEDS = {"wagertalk": "draftkings", "scoresandodds": "action_network", "fox": "action_network",
+               "yahoo": "action_network"}
+
+
+def feed_average(readings: dict[str, list[float]]) -> tuple[list[float], int]:
+    """{source: numbers} -> (numbers averaged with one vote per independent feed, feeds counted). Within a feed
+    the boards' median; no board publishes how much is bet with it, so feeds weigh the same."""
+    feeds: dict[str, list[list[float]]] = {}
+    for source, numbers in readings.items():
+        feeds.setdefault(SPLIT_FEEDS.get(source, source), []).append(numbers)
+    medians = [[statistics.median(column) for column in zip(*members)] for members in feeds.values()]
+    return [sum(column) / len(medians) for column in zip(*medians)], len(medians)
+
+
 def excluded_from_average(source: str, market: str) -> bool:
     """FOX totals often mirror other boards. Preserve the raw labels for review."""
     return source == "fox" and market == "total"
@@ -107,18 +126,22 @@ def excluded_from_average(source: str, market: str) -> bool:
 
 def pregame_splits(rows: list[dict], conn: sqlite3.Connection) -> dict[tuple, dict]:
     """(game_id, market) -> {side: (tickets %, money %), "sources": n}: the last pregame reading of every
-    real-money source (ticket and money shares both given; no Fliff coins or pick'em polls), averaged."""
-    groups: dict[tuple, list[dict]] = {}
+    real-money source (ticket and money shares both given; no Fliff coins or pick'em polls), averaged with one
+    vote per independent feed; "sources" counts the feeds."""
+    groups: dict[tuple, dict[str, list[float]]] = {}
     for (source, game_id, market), (_, sides) in _latest_pregame(rows, _finished_games(conn)).items():
         if (excluded_from_average(source, market) or source == "fliff"
                 or any(r.get("sample_type") == "community" for r in sides.values())):
             continue
         values = {side: (_num(r.get("tickets_pct")), _num(r.get("money_pct"))) for side, r in sides.items()}
         if all(v is not None for pair in values.values() for v in pair):
-            groups.setdefault((game_id, market), []).append(values)
-    return {key: {**{side: tuple(round(sum(g[side][k] for g in group) / len(group), 1) for k in (0, 1))
-                     for side in SIDES[key[1]]}, "sources": len(group)}
-            for key, group in groups.items()}
+            groups.setdefault((game_id, market), {})[source] = [v for side in SIDES[market] for v in values[side]]
+    out = {}
+    for key, readings in groups.items():
+        numbers, feeds = feed_average(readings)
+        out[key] = {**{side: tuple(round(v, 1) for v in numbers[2 * i:2 * i + 2]) for i, side in enumerate(SIDES[key[1]])},
+                    "sources": feeds}
+    return out
 
 
 def split_results(rows: list[dict], conn: sqlite3.Connection) -> list[dict]:

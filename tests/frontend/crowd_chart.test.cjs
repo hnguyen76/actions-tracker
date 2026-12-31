@@ -84,7 +84,7 @@ function example() {
 
 function board(initial = example()) {
   const documentEvents = {}, windowEvents = {};
-  const document = {createElement: tag => new Element(tag), addEventListener: (name, fn) => { documentEvents[name] = fn; }};
+  const document = {createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), addEventListener: (name, fn) => { documentEvents[name] = fn; }};
   const ctx = {window:{addEventListener: (name, fn) => { windowEvents[name] = fn; }}, document};
   vm.runInNewContext(fs.readFileSync(script, 'utf8'), ctx);
   const host = new Element('section');
@@ -283,9 +283,11 @@ test('an all-sources row comes first with the average sportsbook tickets and mon
   assert.deepEqual(b.values('all','money_pct'),['52%','48%']);
   assert.equal(trend(b,'tickets_pct'),undefined,'no trend without a first reading');
   b.button('total').click();
-  assert.deepEqual(b.values('all','tickets_pct'),['60%','40%']);
-  assert.deepEqual(b.values('all','money_pct'),['74%','26%']);
-  assert.match(b.source('all').textContent,/6 nguồn/);
+  // Six boards, four independent feeds: DraftKings + WagerTalk (money 100 and 64 -> 82), Yahoo + ScoresAndOdds
+  // (Action Network's numbers: 70.4 tickets, 80 money), Circa (40, 49) and Sports Betting Dime (67, 72).
+  assert.deepEqual(b.values('all','tickets_pct'),['57%','43%']);
+  assert.deepEqual(b.values('all','money_pct'),['71%','29%']);
+  assert.match(b.source('all').textContent,/4 nguồn độc lập/);
   b.button('ml').click();
   assert.equal(b.source('all'),undefined,'one sportsbook is not a summary');
 });
@@ -321,23 +323,88 @@ test('the all-sources row follows the history slider', () => {
   assert.equal(trend(b,'tickets_pct').textContent,'DAL ▲3');
 });
 
-test('the all-sources row draws one column per hour, up for the left side, down for the right', () => {
+const flowParts = b => {
+  const flow=byClass(b.source('all'),'crowd-flow')[0];
+  const drawn=name=>walk(flow).find(e=>e.attributes.class===name);
+  return {flow, drawn, cols:byClass(flow,'crowd-flow-col')};
+};
+
+test('the all-sources row charts the hourly flow: money as an area around 50%, tickets as a line', () => {
   const input=withHistory();
   input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',6,60-5*i,60),side('SEA',-6,40+5*i,40)])]);
   const b=board(input);
-  const strip=metric=>byClass(b.source('all'),'crowd-spark-row').find(r=>r.dataset.metric===metric);
-  const cols=metric=>byClass(strip(metric),'crowd-spark-col');
-  assert.equal(cols('tickets_pct').length,3);
-  // Tickets for DAL: (30+60)/2=45, (40+55)/2=47.5, (50+50)/2=50 -> below, below, on the line (left side).
-  assert.deepEqual(cols('tickets_pct').map(c=>c.children[0].className),['crowd-spark-b','crowd-spark-b','crowd-spark-a']);
-  // The biggest lean is 10 points or less here, so 5 points fills a quarter of the strip (24 of 48%).
-  assert.equal(cols('tickets_pct')[0].children[0].style.height,'24%');
-  assert.deepEqual(cols('tickets_pct').map(c=>c.className.includes('crowd-spark-now')),[false,false,true]);
-  assert.match(byClass(strip('tickets_pct'),'crowd-spark')[0].getAttribute('aria-label'),/DAL 45% → 50%/);
+  const {flow, drawn, cols}=flowParts(b);
+  assert.equal(cols.length,3);
+  // DAL tickets (30+60)/2=45, 47.5, 50 and money (20+60)/2=40, 45, 50. The biggest lean is under 15 points,
+  // so 15 points fill the chart: 40% sits 10/15 of 46 below the middle (80.67), 50% on it.
+  assert.equal(drawn('crowd-flow-money').attributes.points,'16.67,80.67 50,65.33 83.33,50');
+  assert.equal(drawn('crowd-flow-tickets').attributes.points,'16.67,65.33 50,57.67 83.33,50');
+  assert.match(drawn('crowd-flow-area-b').attributes.d,/^M16\.67,50L16\.67,80\.67L50,65\.33L83\.33,50L83\.33,50Z$/);
+  assert.match(drawn('crowd-flow-area-a').attributes.d,/^M16\.67,50L16\.67,50L50,50L83\.33,50L83\.33,50Z$/,'no money above 50%: a flat area');
+  assert.deepEqual(cols.map(c=>c.className.includes('crowd-flow-now')),[false,false,true]);
+  assert.match(flow.getAttribute('aria-label'),/DAL · Vé 45% → 50% · Tiền 40% → 50%/);
+  assert.match(cols[0].title,/Vé 45% · Tiền 40%/);
   const r=b.range();
   r.value='0'; r.events.input();
-  assert.deepEqual(cols('money_pct').map(c=>c.className.includes('crowd-spark-now')),[true,false,false]);
-  assert.equal(byClass(board(example()).host,'crowd-spark').length,0,'no history, no strip');
+  const held=flowParts(b);
+  assert.deepEqual(held.cols.map(c=>c.className.includes('crowd-flow-now')),[true,false,false]);
+  // the slider's hour carries a dot on each line
+  assert.deepEqual(byClass(held.cols[0],'crowd-flow-dot').map(d=>d.style.top),['65.33%','80.67%']);
+  assert.equal(byClass(board(example()).host,'crowd-flow').length,0,'no history, no chart');
+});
+
+test('the money area ends exactly where money crosses 50% between two hours', () => {
+  const input=withHistory();
+  // DraftKings money 20, 30, 40 with Yahoo 90, 70, 50: the average goes 55 -> 50 -> 45.
+  input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',6,50,90-20*i),side('SEA',-6,50,10+20*i)])]);
+  const first=flowParts(board(input));
+  assert.match(first.drawn('crowd-flow-area-a').attributes.d,/^M16\.67,50L16\.67,34\.67L50,50L83\.33,50/);
+  // 60 -> 40 with nothing recorded at 50: the crossing is drawn half way between the two hours.
+  input[0].timeline.history.draftkings=hours.slice(0,2).map((time,i)=>[time, quote([side('DAL',6,50,60-20*i),side('SEA',-6,50,40+20*i)])]);
+  input[0].timeline.history.yahoo=hours.slice(0,2).map((time,i)=>[time, quote([side('DAL',6,50,60-20*i),side('SEA',-6,50,40+20*i)])]);
+  const crossed=flowParts(board(input));
+  assert.match(crossed.drawn('crowd-flow-area-a').attributes.d,/^M25,50L25,19\.33L50,50L75,50L75,50Z$/);
+  assert.match(crossed.drawn('crowd-flow-area-b').attributes.d,/^M25,50L25,50L50,50L75,80\.67L75,50Z$/);
+});
+
+test('boards that republish one feed count once, and a mirror that stopped updating is left out', () => {
+  const input=example();
+  const q=(tickets,money,meta)=>quote([side('DAL',6,tickets,money),side('SEA',-6,100-tickets,100-money)],meta);
+  // DraftKings 40/30. Action Network's numbers three times over (60/70): one vote, not three.
+  input[0].splits={draftkings:q(40,30),action_network:q(60,70),scoresandodds:q(60,70),fox:q(60,70)};
+  const b=board(input);
+  assert.deepEqual(b.values('all','tickets_pct'),['50%','50%']);
+  assert.deepEqual(b.values('all','money_pct'),['50%','50%']);
+  assert.match(b.source('all').textContent,/2 nguồn độc lập/);
+  // ScoresAndOdds still shows numbers first seen a day ago (90/90); FOX moved an hour ago. Only FOX counts.
+  const day='2026-12-06T22:00:00Z', hour='2026-12-07T22:00:00Z';
+  input[0].splits={draftkings:q(40,30),scoresandodds:q(90,90),fox:q(60,70)};
+  input[0].timeline={history:{
+    draftkings:[[hour,q(40,30,{captured_at:hour})]],
+    scoresandodds:[[day,q(90,90,{captured_at:day})],[hour,q(90,90,{captured_at:day})]],
+    fox:[[day,q(90,90,{captured_at:day})],[hour,q(60,70,{captured_at:hour})]],
+  }};
+  b.render(input);
+  assert.deepEqual(b.values('all','tickets_pct'),['50%','50%']);
+  assert.deepEqual(b.values('all','money_pct'),['50%','50%']);
+  // Both mirrors changed within three hours of each other: their median.
+  input[0].timeline.history.scoresandodds[1]=[hour,q(90,90,{captured_at:'2026-12-07T20:30:00Z'})];
+  b.render(input);
+  assert.deepEqual(b.values('all','tickets_pct'),['58%','42%']);
+});
+
+test('the summary names the side money backs harder than tickets, and how much larger its bets are', () => {
+  const input=example();
+  const q=(tickets,money)=>quote([side('DAL',6,tickets,money),side('SEA',-6,100-tickets,100-money)]);
+  // SEA holds 36% of tickets and 59% of money on both feeds: +23, and its average bet is
+  // (59/36) / (41/64) = 2.56 times a DAL bet.
+  input[0].splits={draftkings:q(64,41),yahoo:q(64,41)};
+  const chip=byClass(board(input).source('all'),'crowd-edge')[0];
+  assert.equal(chip.textContent,'💰 SEA +23 · ×2.6');
+  assert.equal(chip.className,'crowd-edge crowd-side-b');
+  assert.match(chip.title,/23/);
+  input[0].splits={draftkings:q(64,62),yahoo:q(64,61)};
+  assert.equal(byClass(board(input).source('all'),'crowd-edge').length,0,'under 5 points is not an edge');
 });
 
 test('Kalshi and Polymarket show each team\'s price and the dollars traded, outside the sportsbook average', () => {
@@ -395,7 +462,7 @@ test('app switching restores a held slider and its first value change redraws th
   assert.equal(b.range(), range);
 });
 
-test('FOX totals keep their labels but never move the average, baseline or hourly strip', () => {
+test('FOX totals keep their labels but never move the average, baseline or hourly chart', () => {
   const input=example(), total=input[1];
   const q=(a)=>quote([side('Over',51,a,a),side('Under',51,100-a,100-a)]);
   total.splits={fox:q(10),yahoo:q(80),draftkings:q(70)};
@@ -407,7 +474,8 @@ test('FOX totals keep their labels but never move the average, baseline or hourl
   input[0].splits.fox=quote([side('DAL',6,90,90),side('SEA',-6,10,10)]);
   input[2].splits.fox=input[0].splits.fox;
   const b=board(input);
-  assert.match(b.source('all').textContent,/4 nguồn/);
+  // FOX carries Action Network's numbers, like Yahoo: DraftKings, that feed and Circa.
+  assert.match(b.source('all').textContent,/3 nguồn độc lập/);
   assert.doesNotMatch(b.source('fox').textContent,/⚠/);
   b.button('total').click();
   assert.match(b.source('fox').textContent,/⚠/);
@@ -415,7 +483,7 @@ test('FOX totals keep their labels but never move the average, baseline or hourl
   assert.deepEqual(b.values('all','money_pct'),['75%','25%']);
   assert.match(b.source('all').textContent,/2 nguồn/);
   assert.equal(trend(b,'tickets_pct').textContent,'Over ▲15');
-  assert.match(byClass(b.source('all'),'crowd-spark')[0].getAttribute('aria-label'),/60% → 75%/);
+  assert.match(byClass(b.source('all'),'crowd-flow')[0].getAttribute('aria-label'),/Vé 60% → 75%/);
   const slider=b.range();
   slider.value='1';slider.events.input();
   assert.deepEqual(b.values('all','tickets_pct'),['60%','40%']);
@@ -425,21 +493,19 @@ test('FOX totals keep their labels but never move the average, baseline or hourl
   assert.deepEqual(b.values('all','tickets_pct'),['54%','46%']);
 });
 
-test('an hour when the books moved the spread gets a green (up) or red (down) border on both strips', () => {
+test('an hour when the books moved the spread gets a green (up) or red (down) edge and the new line', () => {
   const input=withHistory();
   const lines=[6, 7, 6.5];     // DAL +6 -> +7 (up) -> +6.5 (down), the same on both books
   input[0].timeline.history.draftkings=hours.map((time,i)=>[time, quote([side('DAL',lines[i],30+10*i,20+10*i),side('SEA',-lines[i],70-10*i,80-10*i)])]);
   input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',lines[i],60-5*i,60),side('SEA',-lines[i],40+5*i,40)])]);
-  const b=board(input);
-  for (const metric of ['tickets_pct','money_pct']) {
-    const cols=byClass(byClass(b.source('all'),'crowd-spark-row').find(r=>r.dataset.metric===metric),'crowd-spark-col');
-    assert.deepEqual(cols.map(c=>c.className.includes('crowd-spark-up')),[false,true,false]);
-    assert.deepEqual(cols.map(c=>c.className.includes('crowd-spark-down')),[false,false,true]);
-    assert.equal(cols[1].getAttribute('data-line-move'),'+6→+7');
-    assert.match(cols[2].title,/Spread \+7 → \+6[.,]5/);
-  }
-  const still=board(withHistory());     // the line never moved: no borders
-  assert.equal(byClass(still.host,'crowd-spark-up').length+byClass(still.host,'crowd-spark-down').length,0);
+  const {cols}=flowParts(board(input));
+  assert.deepEqual(cols.map(c=>c.className.includes('crowd-flow-up')),[false,true,false]);
+  assert.deepEqual(cols.map(c=>c.className.includes('crowd-flow-down')),[false,false,true]);
+  assert.equal(cols[1].getAttribute('data-line-move'),'+6→+7');
+  assert.equal(byClass(cols[1],'crowd-flow-flag')[0].textContent,'+7');
+  assert.match(cols[2].title,/Spread \+7 → \+6[.,]5/);
+  const still=board(withHistory());     // the line never moved: no edges
+  assert.equal(byClass(still.host,'crowd-flow-up').length+byClass(still.host,'crowd-flow-down').length,0);
 });
 
 test('the slider caption names the line at the chosen hour and colours a move into it', () => {

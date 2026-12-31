@@ -15,7 +15,7 @@ import math
 import pandas as pd
 
 from actions_tracker.analysis.consensus import bucket_of
-from actions_tracker.analysis.split_results import excluded_from_average
+from actions_tracker.analysis.split_results import excluded_from_average, feed_average
 from actions_tracker.analysis.my_method import (CURRENT_METHOD_FROM, MIN_PICKS, current_min_votes,
                                                 WEEKEND_FOLLOW_FROM)
 from actions_tracker.config import FORM_UNITS, TZ
@@ -772,9 +772,10 @@ def expert_sides(picks: pd.DataFrame, forms: pd.DataFrame) -> pd.DataFrame:
 
 def _money_split(market: str, quotes: dict | None) -> tuple[tuple, list, int] | None:
     """Average the latest real-money splits (sources with both a ticket and a money share; not Fliff coins,
-    pick'em polls or prediction prices): (side pair, [(tickets, money)] per side, labels, source count)."""
+    pick'em polls or prediction prices), one vote per independent feed: (side pair, [(tickets, money)] per side,
+    labels, feed count)."""
     pair = ("over", "under") if market == "total" else ("away", "home")
-    readings = []
+    readings, first = {}, None
     for source, quote in (quotes or {}).items():
         if (not quote or excluded_from_average(source, market) or source == "fliff"
                 or quote.get("sample_type") == "community"):
@@ -785,12 +786,14 @@ def _money_split(market: str, quotes: dict | None) -> tuple[tuple, list, int] | 
         except (KeyError, TypeError, ValueError):
             continue
         if len(values) == 2 and not any(math.isnan(v) for pair_ in values for v in pair_):
-            readings.append((sides, values))
+            readings[source] = [v for pair_ in values for v in pair_]
+            first = first or sides
     if not readings:
         return None
-    average = [tuple(sum(v[i][k] for _, v in readings) / len(readings) for k in (0, 1)) for i in (0, 1)]
-    labels = [readings[0][0][i].get("label") or pair[i].title() for i in (0, 1)]
-    return pair, average, labels, len(readings)
+    numbers, feeds = feed_average(readings)
+    average = [tuple(numbers[2 * i:2 * i + 2]) for i in (0, 1)]
+    labels = [first[i].get("label") or pair[i].title() for i in (0, 1)]
+    return pair, average, labels, feeds
 
 
 def money_gap(market: str, quotes: dict | None) -> dict | None:

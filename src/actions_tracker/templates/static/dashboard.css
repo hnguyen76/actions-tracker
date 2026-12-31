@@ -1223,17 +1223,37 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-forecast-estimate { border-left: 2px dashed var(--accent); }
 
 /* Σ theo giờ: one column per hour, up = side A (left colour), down = side B; the chosen hour is solid. */
-.crowd-spark { position: relative; display: flex; gap: 1px; height: 30px; min-width: 0; }
-.crowd-spark-col { position: relative; flex: 1 1 0; min-width: 1px; height: 100%; opacity: .45; }
-.crowd-spark-col i { position: absolute; left: 0; right: 0; border-radius: 1px; }
-.crowd-spark-a { bottom: 50%; background: var(--crowd-a); }
-.crowd-spark-b { top: 50%; background: var(--crowd-b); }
-.crowd-spark-now { opacity: 1; }
-.crowd-spark-up, .crowd-spark-down { opacity: 1; border-radius: 2px; }
-.crowd-spark-up { box-shadow: inset 0 0 0 2px var(--win); }
-.crowd-spark-down { box-shadow: inset 0 0 0 2px var(--loss); }
-.crowd-spark-mid { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px dashed var(--ink-2); opacity: .7; pointer-events: none; }
-@container (max-width: 390px) { .crowd-spark { grid-area: track; height: 26px; } }
+/* Hourly flow on the summary row: money area either side of 50%, tickets dashed. */
+.crowd-flow { position: relative; height: 72px; min-width: 0; }
+.crowd-flow-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.crowd-flow-area-a { fill: var(--crowd-a); opacity: .38; }
+.crowd-flow-area-b { fill: var(--crowd-b); opacity: .38; }
+.crowd-flow-money, .crowd-flow-tickets { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.crowd-flow-money { stroke: var(--ink); stroke-width: 2; }
+.crowd-flow-tickets { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.crowd-flow-mid { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px dashed var(--ink-2); opacity: .6; pointer-events: none; }
+.crowd-flow-cols { position: absolute; inset: 0; display: flex; }
+.crowd-flow-col { position: relative; flex: 1 1 0; min-width: 0; }
+.crowd-flow-now { background: color-mix(in srgb, var(--ink-2) 16%, transparent); border-radius: 3px; }
+.crowd-flow-up { box-shadow: inset 2px 0 0 var(--win); }
+.crowd-flow-down { box-shadow: inset 2px 0 0 var(--loss); }
+.crowd-flow-flag { position: absolute; top: 0; left: 4px; font-size: .625rem; line-height: 1; white-space: nowrap; pointer-events: none; }
+.crowd-flow-up .crowd-flow-flag { color: var(--win); }
+.crowd-flow-down .crowd-flow-flag { color: var(--loss); }
+.crowd-flow-dot { position: absolute; left: 50%; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.crowd-flow-dot-money { background: var(--ink); }
+.crowd-flow-dot-tickets { box-sizing: border-box; background: var(--surface); border: 1.5px solid var(--ink-2); }
+.crowd-flow-key { display: grid; gap: 4px; align-content: center; }
+.crowd-flow-key span::before { content: ""; display: inline-block; width: 14px; margin-inline-end: 5px; vertical-align: middle; border-top: 2px solid var(--ink); }
+.crowd-flow-key .crowd-flow-key-tickets::before { border-top: 1.5px dashed var(--ink-2); }
+.crowd-flow-end { font-size: .6875rem; font-weight: 600; }
+.crowd-flow-end.crowd-side-a { align-self: start; }
+.crowd-flow-end.crowd-side-b { align-self: end; }
+.crowd-edge { margin-inline-start: auto; font-weight: 700; white-space: nowrap; }
+@container (max-width: 390px) {
+  .crowd-flow { grid-area: track; height: 64px; }
+  .crowd-flow-key { display: flex; justify-content: center; gap: 10px; }
+}
 
 /* Football calendar in the standings tab */
 .fs-calendar { min-width: 0; }

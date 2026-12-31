@@ -1,5 +1,6 @@
 """Frozen betting rules: public splits parsed and stored before kickoff, matching plays logged, graded after."""
 
+import json
 import pathlib
 
 import pandas as pd
@@ -27,6 +28,13 @@ def test_parse_public_page_real():
     assert by[(289944, "total", "over")]["tickets_pct"] == 84
     assert all(s["line"] is None for s in splits if s["market"] == "ml")
     assert {s["market"] for s in splits} == {"spread", "total", "ml"}
+    assert all(s["num_bets"] is None for s in splits)   # this November page published no bet count yet
+    # From December the page gives the number of bets its shares are counted from.
+    game = dict(raw[0], num_bets=24733)
+    page = '<script id="__NEXT_DATA__" type="application/json">' + json.dumps(
+        {"props": {"pageProps": {"scoreboardResponse": {"games": [game, dict(raw[1], num_bets=0)]}}}}) + "</script>"
+    counted = {s["game_id"]: s["num_bets"] for s in parse_public_page(page, "ncaaf")[1]}
+    assert counted == {raw[0]["id"]: 24733, raw[1]["id"]: None}
 
 
 def test_parse_public_page_no_data_is_none_and_structure_change_raises():
@@ -66,6 +74,22 @@ def test_public_splits_frozen_at_kickoff(tmp_path):
     db.upsert_public(c, [_split(1, "total", "over", 50.5, 70, 60)], NOW)
     db.upsert_public(c, [_split(1, "total", "over", 52.5, 80, 60)], "2026-11-14T18:00:00.000Z")  # after kickoff
     assert [tuple(r) for r in c.execute("select line, tickets_pct from public_splits")] == [(50.5, 70.0)]
+
+
+def test_bet_counts_are_recorded_when_they_change_until_kickoff(tmp_path):
+    c = _conn(tmp_path)
+    def rows(bets, tickets, money):
+        return [dict(_split(1, "total", s, 50.5, t, m), num_bets=bets)
+                for s, t, m in (("over", tickets, money), ("under", 100 - tickets, 100 - money))]
+    assert db.record_bet_counts(c, rows(1000, 70, 60), NOW) == 1
+    assert db.record_bet_counts(c, rows(1000, 70, 60), "2026-11-13T12:15:00.000Z") == 0      # nothing new
+    assert db.record_bet_counts(c, rows(1500, 66, 50), "2026-11-13T12:30:00.000Z") == 1
+    assert db.record_bet_counts(c, rows(None, 66, 50), "2026-11-13T12:45:00.000Z") == 0      # no count published
+    assert db.record_bet_counts(c, rows(9000, 50, 50), "2026-11-14T18:00:00.000Z") == 0      # after kickoff
+    stored = [(r[0], json.loads(r[1])) for r in c.execute("select num_bets, splits from public_bet_counts order by captured_at")]
+    assert stored == [(1000, {"total": [70, 60]}), (1500, {"total": [66, 50]})]
+    # 500 new bets: 66% x 1500 - 70% x 1000 = 290 on the over, 58% of them
+    assert round(.66 * 1500 - .70 * 1000) == 290
 
 
 def test_rules_match_expected_plays(tmp_path):
