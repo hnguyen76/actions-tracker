@@ -796,6 +796,19 @@ def _money_split(market: str, quotes: dict | None) -> tuple[tuple, list, int] | 
     return pair, average, labels, feeds
 
 
+def _half_up(value: float) -> int:
+    """Whole percent as the chart in the browser rounds it (40.5 -> 41; Python's round gives 40)."""
+    return math.floor(value + .5)
+
+
+def _shown(average, i: int, k: int) -> int:
+    """Side ``i``'s tickets (k=0) or money (k=1) share as the splits chart shows it: the first side rounds half up
+    and the second is what is left of 100, so a 38.5/61.5 split reads 39/61 in the signal and in the chart."""
+    if i == 1 and abs(average[0][k] + average[1][k] - 100) < .01:
+        return 100 - _half_up(average[0][k])
+    return _half_up(average[i][k])
+
+
 def money_gap(market: str, quotes: dict | None) -> dict | None:
     """The side whose averaged money share beats its ticket share by ``MONEY_GAP`` points or more, else None."""
     split = _money_split(market, quotes)
@@ -806,8 +819,10 @@ def money_gap(market: str, quotes: dict | None) -> dict | None:
     gap = average[i][1] - average[i][0]
     if gap < MONEY_GAP:
         return None
-    return {"side": pair[i], "label": labels[i], "tickets": round(average[i][0]), "money": round(average[i][1]),
-            "gap": round(gap), "sources": count}
+    # The gap shown is the difference of the two shares as shown ("vé 41% · tiền 58% (+17)", never +18).
+    tickets, money = _shown(average, i, 0), _shown(average, i, 1)
+    return {"side": pair[i], "label": labels[i], "tickets": tickets, "money": money, "gap": money - tickets,
+            "sources": count}
 
 
 def crowd_heavy(market: str, quotes: dict | None) -> dict | None:
@@ -819,8 +834,8 @@ def crowd_heavy(market: str, quotes: dict | None) -> dict | None:
     pair, average, labels, count = split
     for i in (0, 1):
         if average[i][0] >= CROWD_HEAVY and average[i][1] >= CROWD_HEAVY:
-            return {"side": pair[i], "label": labels[i], "tickets": round(average[i][0]),
-                    "money": round(average[i][1]), "sources": count}
+            return {"side": pair[i], "label": labels[i], "tickets": _shown(average, i, 0),
+                    "money": _shown(average, i, 1), "sources": count}
     return None
 
 

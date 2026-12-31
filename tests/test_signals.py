@@ -682,6 +682,14 @@ def test_money_gap_averages_real_money_sources_and_needs_ten_points():
                                          "sources": 1}
     assert money_gap("spread", {"draftkings": _quote(("KC", 45, 54), ("CIN", 55, 46))}) is None
     assert money_gap("spread", {}) is None
+    # The gap is the difference of the two shares as shown: 40.5 -> 41 and 58 read +17 (the average gap is 17.5).
+    halves = {"draftkings": _quote(("KC", 40, 58), ("CIN", 60, 42)), "yahoo": _quote(("KC", 41, 58), ("CIN", 59, 42))}
+    found = money_gap("spread", halves)
+    assert (found["tickets"], found["money"], found["gap"]) == (41, 58, 17)
+    # The second side is what the chart leaves of 100: FLA money 38.5 reads 39, so NEB reads 61 (not 62).
+    second = {"draftkings": _quote(("FLA", 58, 38), ("NEB", 42, 62)), "yahoo": _quote(("FLA", 58, 39), ("NEB", 42, 61))}
+    found = money_gap("spread", second)
+    assert (found["label"], found["tickets"], found["money"], found["gap"]) == ("NEB", 42, 61, 19)
 
 
 def test_game_signals_flag_money_over_tickets_for_each_market():

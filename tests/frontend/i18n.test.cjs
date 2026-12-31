@@ -134,7 +134,7 @@ test('text translates source phrases, interpolates variables and safely falls ba
   assert.equal(i18n.text('Quét sau {time}'), 'Refresh in {time}');
   assert.equal(i18n.text('Quét sau 02:15'), 'Refresh in 02:15');
   assert.equal(i18n.text('Ngày · Kết quả'), 'Date · Result');
-  assert.equal(i18n.text('Bet của bạn · Total · Under 47,5'), 'Your bet · Total · Under 47,5');
+  assert.equal(i18n.text('Bet của bạn · Total · Under 47,5'), 'Your bet · Total · Under 47.5');
   assert.equal(i18n.text('Line pregame cố định'), 'Fixed pregame line');
   assert.equal(i18n.text('Vé của bạn · Parlay'), 'Your ticket · Parlay');
   assert.equal(i18n.text('Parlay 4 đội'), '4-leg Parlay');
@@ -155,9 +155,48 @@ test('every dynamic template prefers its most specific translation in all non-Vi
   for (const locale of i18n.LOCALES.filter((code) => code !== 'vi')) {
     i18n.setLocale(locale);
     for (const key of templateKeys) {
+      if (i18n.DIRECT_ONLY.has(key)) {
+        // called with its variables only: free text that merely holds its word is left alone
+        const vars = Object.fromEntries([...key.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => [m[1], `V_${m[1]}`]));
+        assert.equal(i18n.text(key, vars), fill(i18n.dictionaries[locale][key]), `${locale}: ${key}`);
+        continue;
+      }
       assert.equal(i18n.text(fill(key)), fill(i18n.dictionaries[locale][key]), `${locale}: ${key}`);
     }
   }
+});
+
+test('sentences from the page are translated whole, never word by word', () => {
+  const i18n = createI18n({});
+  i18n.setLocale('en');
+  // a text node between two tags keeps its leading space; "hiện tại" must not become "hiện at"
+  const note = ' là mô hình 5.000 lần mô phỏng lịch còn lại, có tính record, point differential và độ khó đối thủ; '
+    + 'vì vậy đội seed thấp hơn hiện tại vẫn có thể có xác suất cao hơn.';
+  assert.match(i18n.text(note), /^ uses 5,000 simulations .* higher probability\.$/);
+  const VIETNAMESE = /[ạảãàáâậầấẩẫăắằặẳẵđẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơờớợởỡụủũùúưừứựửữỵỷỹỳý]/i;
+  const rules = fs.readFileSync(path.join(__dirname, '../../src/actions_tracker/rules.py'), 'utf8');
+  const names = [...rules.matchAll(/"name": "([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(names.length, 6);
+  for (const name of names) assert.doesNotMatch(i18n.text(name), VIETNAMESE, name);
+  for (const [source, expected] of [
+    ['Trận đá trước 19:00 giờ miền Đông, kèo total có đa số expert (≥ 3) về một bên → đặt bên còn lại.',
+      'Kickoff before 19:00 ET and the total has an expert majority (≥ 3) on one side → bet the other side.'],
+    ['Kèo total có % tiền cao hơn % số bet từ 15 điểm ở một bên → đặt bên đó.',
+      'One side of the total has a money % at least 15 points above its bet % → bet that side.'],
+    ['over: 45% số bet · 64% tiền', 'Over: 45% of bets · 64% of money'],
+    ['đa số UCLA 5/5 · Mon–Fri: theo', 'majority UCLA 5/5 · Mon–Fri: follow'],
+    ['đa số MINN 4/7 · Sat–Sun: đánh ngược', 'majority MINN 4/7 · Sat–Sun: fade'],
+    ['đa số PIT 12/17', 'majority PIT 12/17'],
+    ['consensus under 3/3 · đá 14h ET', 'consensus Under 3/3 · kickoff 14:00 ET'],
+    ['ARMY: mở +1.5 → hiện tại -6.5; close phải giữ dấu âm', 'ARMY: opened +1.5 → now -6.5; must still be minus at close'],
+    ['NCAAF · Mon–Fri · không đồng thuận (58 kèo)', 'NCAAF · Mon–Fri · split (58 picks)'],
+    ['Sat–Sun · đánh ngược bên đông', 'Sat–Sun · fade the majority'],
+    ['đánh ngược bên đông', 'fade the majority'],
+    ['Trang 1/3 · 71 dòng', 'Page 1/3 · 71 rows'],
+    ['Trang 1/1 · kèo 1–13/13', 'Page 1/1 · picks 1–13 of 13'],
+    ['#1 vs đội thắng 8/9', '#1 vs winner of 8/9'],
+    ['Trên hòa vốn (đặt)', 'Above break-even (bet)'],
+  ]) assert.equal(i18n.text(source), expected, source);
 });
 
 test('2H strategy, states and interpolation are complete in all six locales', () => {
@@ -595,7 +634,14 @@ test('in Vietnamese, before any other language was shown, a DOM pass reads nothi
 test('strings without letters come back unchanged and thousands of strings translate quickly', () => {
   const i18n = createI18n({});
   i18n.setLocale('en');
-  for (const value of ['−110', '3–2', '+0,45u', '26/11 13:00', '55,6%', '·']) assert.equal(i18n.text(value), value);
+  for (const value of ['−110', '3–2', '26/11 13:00', '·']) assert.equal(i18n.text(value), value);
+  // decimals follow the language: a point in English, the comma kept in Vietnamese and Spanish
+  assert.deepEqual(['+0,45u', '55,6%', 'NEB +1,5', 'FLA -2,5 → -1,5', '50–52,4%', 'Over 2,25'].map((value) => i18n.text(value)),
+    ['+0.45u', '55.6%', 'NEB +1.5', 'FLA -2.5 → -1.5', '50–52.4%', 'Over 2.25']);
+  assert.equal(i18n.text('J. Allen 1,234 yards, 12 TD'), 'J. Allen 1,234 yards, 12 TD');   // thousands stay
+  i18n.setLocale('es'); assert.equal(i18n.text('55,6%'), '55,6%');
+  i18n.setLocale('vi'); assert.equal(i18n.text('NEB +1,5'), 'NEB +1,5');
+  i18n.setLocale('en');
   const sources = Array.from({ length: 3000 }, (_, i) => `Kèo đã qua · Đang thắng · ${i} · Kết quả`);
   const start = Date.now();
   const out = sources.map((value) => i18n.text(value));
