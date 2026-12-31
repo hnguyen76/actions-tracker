@@ -216,11 +216,13 @@ def upsert_public(conn: sqlite3.Connection, rows: list[dict], captured_at: str) 
     conn.commit()
 
 
-def record_bet_counts(conn: sqlite3.Connection, rows: list[dict], captured_at: str) -> int:
+def record_bet_counts(conn: sqlite3.Connection, rows: list[dict], captured_at: str,
+                      kickoffs: dict[int, str] | None = None) -> int:
     """Action Network's bet count per game over time, with the shares counted from it ({"spread": [tickets %,
     money %] of the away/over side, ...}). The shares are percentages of this count, so a new row whenever either
     changes before kickoff lets the bets that arrived between two readings be split by side:
-    new bets on a side = share now x count now - share before x count before."""
+    new bets on a side = share now x count now - share before x count before.
+    ``kickoffs`` ({game id: start time}) says when each game starts; without it the games table does."""
     games: dict[int, dict] = {}
     for row in rows:
         if row.get("num_bets") is None:
@@ -235,10 +237,16 @@ def record_bet_counts(conn: sqlite3.Connection, rows: list[dict], captured_at: s
                             (game_id,)).fetchone()
         if last and (last[0], last[1]) == (game["num_bets"], splits):
             continue
+        if kickoffs is None:
+            start = conn.execute("SELECT start_time FROM games WHERE id = ?", (game_id,)).fetchone()
+            start = start[0] if start else None
+        else:
+            start = kickoffs.get(game_id)
+        if not start or start <= captured_at:
+            continue
         added += conn.execute(
-            """INSERT OR IGNORE INTO public_bet_counts(game_id, captured_at, num_bets, splits)
-               SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM games WHERE id = ? AND start_time > ?)""",
-            (game_id, captured_at, game["num_bets"], splits, game_id, captured_at)).rowcount
+            "INSERT OR IGNORE INTO public_bet_counts(game_id, captured_at, num_bets, splits) VALUES (?, ?, ?, ?)",
+            (game_id, captured_at, game["num_bets"], splits)).rowcount
     conn.commit()
     return added
 
