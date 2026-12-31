@@ -47,6 +47,10 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   averaged real-money splits, no Fliff coins or pick'em polls; the same two flags show on pick cards as bên bạn/bên kia);
   the summary row shows ⚡ and their count, plus 💰/🔥. The schedule collector
   reads game context, weather and rankings for both days (tomorrow at most every 4 h, `NEXT_DAY_REFRESH_H`).
+- Nightly database cleanup (owner 2026-12-31, `db_cleanup.py`): the first collection run after 3:00 ET drops scan notes
+  (`*_refresh` tables) over 2 days old and repeated identical quotes of finished games (first and last of each run stay),
+  then VACUUMs. First run 89.5 → 39.0 MB with all 83 site tables identical. GitHub refuses files over 100 MiB;
+  `site_check.py` reports the size from 90. Git history on the phone is packed by `scripts/compact_phone_git.py`.
 - Web access (owner's OK, 2026-12-10): cloud sessions may read any public site they need, actionnetwork.com,
   trapradar.pages.dev and ESPN included. Picks read in the cloud are for analysis only (work on a copy of the DB;
   the phone stays the collector). Never publish the site from the cloud; block `gc.zgo.at` when opening the

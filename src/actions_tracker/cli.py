@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from functools import partial
@@ -511,6 +512,14 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
         except alerts.TelegramError as e:
             print(f"LOI Telegram spread + sang -: {e}")
         _notify_second_half(conn, now, telegram)
+    from actions_tracker import db_cleanup
+    try:
+        cleaned = db_cleanup.nightly(conn, db_path, now)
+        if cleaned:
+            print(f"[dọn đêm] Database {cleaned['before_mb']:.1f} → {cleaned['after_mb']:.1f} MB: bỏ "
+                  f"{cleaned['scan_notes']} ghi chú quét cũ, {cleaned['repeated_lines']} dòng line lặp.")
+    except (sqlite3.Error, OSError) as e:  # cleanup never fails a collection run
+        print(f"[dọn đêm] Chưa dọn được database ({type(e).__name__}).")
     total = conn.execute("SELECT count(*) FROM picks").fetchone()[0]
     print(f"Tong picks trong DB: {total}. Excel: {report_path}. Dashboard: {site_dir / 'index.html'}")
     conn.close()
