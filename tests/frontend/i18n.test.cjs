@@ -669,3 +669,13 @@ test('weather, injury news, rule names and forecast groups read in English', () 
   assert.equal(i18n.text('NCAAF · Mon–Fri · không đồng thuận · 5-7 picks'), 'NCAAF · Mon–Fri · split · 5-7 picks');
   assert.match(i18n.text('Total: theo side có tiền lớn'), /follow the side with the bigger money/);
 });
+
+test('every label of the live game stats table has its own translation', () => {
+  const match = fs.readFileSync(INDEX_PATH, 'utf8').match(/\bconst LIVE_STAT_ROWS = (\{[\s\S]*?\n  \});/);
+  assert.ok(match, 'index.html holds the LIVE_STAT_ROWS table');
+  const rows = vm.runInNewContext(`(${match[1]})`);
+  const i18n = createI18n({});
+  for (const [, label] of [...rows.football, ...rows.nba].filter(([, text]) => /[^\x00-\x7f]/.test(text)))
+    for (const locale of i18n.LOCALES.filter((code) => code !== 'vi'))
+      assert.ok(Object.hasOwn(i18n.dictionaries[locale], label), `${locale}: ${label}`);
+});
