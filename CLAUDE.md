@@ -82,6 +82,20 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   9.4 / 13.4 / 11.2; totals: line 10.2 / 12.2 / 13.9, ratings 10.9 / 12.6 / 14.2, scoring averages 11.0 / 12.7 / 14.4.
   No formula or blend beat the closing line, and gaps of 2+/4+ points to the close went 47–58% ATS (no edge).
   ESPN's "open" is often a stale look-ahead line (NFL median move 3 points), so results against it prove nothing.
+- Indicator research (owner 2026-12-31: "find the most effective way to bet from the indicators"). 2,913 games of two
+  seasons from ESPN (DraftKings open and close), Action Network season history, the phone's picks, splits, weather and
+  line path; every indicator graded at the closing line. 507 single-indicator tests: 26 at p<0.05 (25 expected by
+  chance), none passes a 10% false-discovery rate. Walk-forward logistic and gradient-boosting models on all indicators
+  and one season fitted, the other tested: 49–53% (log loss worse than a coin). Following or fading the line move, the
+  ESPN / rating gap, tickets, money, 💰 and 🔥 do not repeat across months or seasons (fade tickets ≥ 80% 60–34 in
+  September, 19–17 since; money ahead of tickets on totals 60% to October, 33% in December).
+  Experts (4,007 pregame picks): 51.6% at their own line and price (−0.2%); the winning rate does not persist (r 0.02,
+  best quarter 61% → 53%), the price they get does (+0.5 points on the close, halves r 0.69; the same picks 53.8% at
+  their line, 52.5% at the close). Majority of 3+ experts since mid-November at the close: 290–245 (54.2%), the same on
+  weekdays and weekends; whole season with 5+ votes: weekdays 96–71, weekends 286–292. "Cách của bạn" live: follow leg
+  113–92, weekend fade leg 49–62. Candidates, tracked nowhere yet and not bets: football totals with a big spread
+  (NFL ≥ 7, NCAAF ≥ 21) over 182–120; football total moved in the last 24 h, follow 109–73; wind (small samples).
+  Kalshi / Polymarket and Pinnacle were not tested (phone-only data). Proving 55% against 52.4% takes about 1,400 bets.
 - Analysis and reports: use the `bettingskill` project skill.
 
 ## Design (owner's preference)
