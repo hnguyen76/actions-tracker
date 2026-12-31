@@ -29,6 +29,10 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   labels are swapped). No board publishes its handle, so feeds weigh the same. Action Network's public page gives
   `num_bets` per game: `public_bet_counts` keeps it over time with the shares. NFL/NBA (owner 2026-12-31): the page is read for this count
   only (`cli.BET_COUNT_LEAGUES`); their games, `public_splits` and rule inputs stay as they were.
+- Expert picks: a spread/moneyline pick is on the team its text names ("IU -13.5", `grading._SQL`), not on Action
+  Network's home/away flag: the site swaps the two teams of neutral-site games after picks are posted (9 picks in 3
+  games by 2026-12-31). Expert CLV (owner 2026-12-31): pregame picks within 6 points of the close only
+  (`experts.CLV_MAX_GAP`; live picks and alternate lines are not a read on the closing line).
 - Pinnacle (sharp book): when `.odds_api_key` is on the phone, the `update` run reads Pinnacle spread/total from
   The Odds API once per game about an hour before kickoff (one 2-credit call per league slate, skipped under 20
   credits; table `sharp_lines`). The schedule shows 📌 PINNACLE when it differs from DraftKings by 0.5+ points.

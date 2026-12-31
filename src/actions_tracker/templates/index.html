@@ -4628,7 +4628,7 @@ const DATA = /*__DATA__*/null;
     const v = (r.avg_clv > 0 ? "+" : "") + num(r.avg_clv, 2);
     const span = el("span", { class: r.avg_clv > 0 ? "pos" : r.avg_clv < 0 ? "neg" : "", text: v },
       el("span", { class: "muted", text: ` · tốt hơn ${num(r.beat)}/${num(r.n)}` }));
-    span.title = `Tốt hơn line đóng cửa ${r.beat} lần, bằng ${r.same}, tệ hơn ${r.worse} (spread và total, trận đã bắt đầu)`;
+    span.title = `Tốt hơn line đóng cửa ${r.beat} lần, bằng ${r.same}, tệ hơn ${r.worse} (spread và total, pick trước trận, cách line đóng dưới 6 điểm)`;
     return span;
   }
 

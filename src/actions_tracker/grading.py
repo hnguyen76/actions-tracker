@@ -14,17 +14,29 @@ COLUMNS = [
     "home_away", "fav_dog", "over_under", "side_result", "expert_result", "line_source",
 ]
 
+# A spread or moneyline pick is on the team its text names ("IU -13.5"), not on Action Network's home/away flag:
+# for neutral-site games the site swapped the two teams after picks were posted (UCLA @ IU 2026-12-06 and two bowl
+# games, 9 picks), so the flag of those picks pointed at the other team.
 _SQL = """
-SELECT p.id AS pick_id, p.expert_id, e.name AS expert_name, p.league, p.game_id, p.market, p.pick_side,
+WITH sided AS (
+  SELECT p.*, CASE
+    WHEN p.market IN ('spread', 'ml') AND g.home_abbr <> g.away_abbr
+         AND substr(p.play_text, 1, length(g.home_abbr) + 1) = g.home_abbr || ' ' THEN 'home'
+    WHEN p.market IN ('spread', 'ml') AND g.home_abbr <> g.away_abbr
+         AND substr(p.play_text, 1, length(g.away_abbr) + 1) = g.away_abbr || ' ' THEN 'away'
+    ELSE p.pick_side END AS side
+  FROM picks p LEFT JOIN games g ON g.id = p.game_id
+)
+SELECT p.id AS pick_id, p.expert_id, e.name AS expert_name, p.league, p.game_id, p.market, p.side AS pick_side,
        p.line, p.odds, p.play_text, p.expert_note, p.an_result, p.created_at, COALESCE(g.start_time, p.starts_at) AS start_time,
        g.status, g.home_abbr, g.away_abbr, g.home_score, g.away_score,
        cl.line AS close_line, cl.odds AS close_odds, cl.captured_at AS close_captured_at, op.odds AS opp_close_odds
-FROM picks p
+FROM sided p
 LEFT JOIN games g ON g.id = p.game_id
 LEFT JOIN experts e ON e.id = p.expert_id
-LEFT JOIN closing_lines cl ON cl.game_id = p.game_id AND cl.market = p.market AND cl.side = p.pick_side
+LEFT JOIN closing_lines cl ON cl.game_id = p.game_id AND cl.market = p.market AND cl.side = p.side
 LEFT JOIN closing_lines op ON op.game_id = p.game_id AND op.market = p.market AND op.side =
-     CASE p.pick_side WHEN 'home' THEN 'away' WHEN 'away' THEN 'home' WHEN 'over' THEN 'under' ELSE 'over' END
+     CASE p.side WHEN 'home' THEN 'away' WHEN 'away' THEN 'home' WHEN 'over' THEN 'under' ELSE 'over' END
 ORDER BY p.id
 """
 
