@@ -1091,13 +1091,27 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-summary-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 7px; }
 .crowd-trend { font-weight: 700; white-space: nowrap; }
 .crowd-trend-flat { color: var(--ink-2); }
+.crowd-moves { grid-column: 2; display: grid; gap: 5px; min-width: 0; padding-block-start: 6px; border-block-start: 1px dashed var(--border); font-size: .8125rem; }
+.crowd-moves-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; }
+.crowd-moves-title { font-weight: 650; }
+.crowd-moves-key, .crowd-moves-more, .crowd-move-when { color: var(--ink-2); font-size: .75rem; }
+.crowd-move { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 3px 6px; border-radius: 5px; background: var(--raised); }
+.crowd-move-now { box-shadow: inset 2px 0 0 var(--ink-2); }
+.crowd-move-line { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px; flex: 1 1 100%; }
+.crowd-move-flow { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }
+.crowd-move-when { min-width: 8ch; }
+.crowd-move-item { white-space: nowrap; }
+.crowd-move-icon { margin-inline-end: 3px; }
+.crowd-move-up, .crowd-move-with { color: var(--win); }
+.crowd-move-down, .crowd-move-against { color: var(--loss); }
+.crowd-move-mark { font-style: normal; font-weight: 700; margin-inline-start: 4px; }
 .crowd-pending { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; padding-block: 6px; }
 .crowd-pending .crowd-source-name { color: var(--ink-2); font-weight: 550; }
 .crowd-pending-list > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding-block: 6px; }
 @media (max-width: 600px) { .crowd-side-key { top: env(safe-area-inset-top, 0); } }
 @container (max-width: 570px) {
   .crowd-source-group { grid-template-columns: minmax(0, 1fr); gap: 5px; padding-block: 8px; }
-  .crowd-source-details, .crowd-metric-row { grid-column: 1; grid-row: auto; }
+  .crowd-source-details, .crowd-metric-row, .crowd-moves { grid-column: 1; grid-row: auto; }
   .crowd-side-key { padding-inline-start: calc(var(--crowd-metric-width) + 10px); }
 }
 @container (max-width: 390px) {

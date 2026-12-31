@@ -307,6 +307,20 @@
     return item;
   }
 
+  // The hours the line moved: index in the series -> [line before, line from that hour].
+  function lineSteps(points) {
+    const steps = new Map();
+    let before = null;
+    points.forEach((point, index) => {
+      if (!Number.isFinite(point.line)) return;
+      if (before != null && point.line !== before) steps.set(index, [before, point.line]);
+      before = point.line;
+    });
+    return steps;
+  }
+
+  const lineLabel = (value, market, opts) => (market === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
+
   // The hourly flow in one chart: money as a filled area either side of 50% (side A up, side B down), tickets as
   // a dashed line, a coloured edge on the hours the line moved, and the slider's hour marked.
   function flowChart(series, labels, opts, at, market = "spread") {
@@ -356,13 +370,13 @@
     flow.setAttribute("aria-label", opts.tr("Σ theo giờ") + " · " + opts.tr(labels[0]) + " · " + FIELDS.book
       .filter(metric => first(metric)).map(metric => opts.tr(METRICS[metric]) + " " + pct(first(metric)[metric]) + " → " +
         pct(last(metric)[metric])).join(" · "));
-    const lineText = value => (market === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
+    const lineText = value => lineLabel(value, market, opts);
     const columns = node("div", "crowd-flow-cols");
-    let before = null;
+    const steps = lineSteps(shown);
     shown.forEach((point, index) => {
       // the hour the market's spread or total moved: green edge when the number went up, red when it went down
-      const moved = Number.isFinite(before) && Number.isFinite(point.line) && point.line !== before
-        ? (point.line > before ? " crowd-flow-up" : " crowd-flow-down") : "";
+      const before = steps.get(index)?.[0];
+      const moved = steps.has(index) ? (point.line > before ? " crowd-flow-up" : " crowd-flow-down") : "";
       const column = node("span", "crowd-flow-col" + (point === current ? " crowd-flow-now" : "") + moved);
       column.title = opts.splitTime(point.time) + " · " + opts.tr(labels[0]) + " · " + FIELDS.book
         .filter(metric => point[metric] != null).map(metric => opts.tr(METRICS[metric]) + " " + pct(point[metric])).join(" · ") +
@@ -379,7 +393,6 @@
           column.append(dot);
         }
       }
-      if (Number.isFinite(point.line)) before = point.line;
       columns.append(column);
     });
     flow.append(columns);
@@ -388,6 +401,88 @@
       node("span", "crowd-bar-value crowd-side-b crowd-flow-end", opts.tr(labels[1]) + " ↓"));
     row.append(bar);
     return row;
+  }
+
+  // What each line move says, under the flow chart. A move makes one side dearer: the spread shown is side A's, so
+  // a higher number is a dearer side B; a higher total is a dearer Over (side A). Money and tickets are read
+  // before the move (since the previous move) and after it (until the next): how far the share went and whether
+  // that was to the side the line moved to (✓) or away from it (✗). The hour a move is first seen counts as
+  // before, because that hour's bets are mostly the ones that moved the line.
+  const FLOW_MIN = 3;       // points of share; the two feeds wobble 1-2 points from hour to hour
+  const MOVES_SHOWN = 4;
+  const ICONS = { money_pct: "💰", tickets_pct: "🎟" };
+
+  function lineMoves(series, labels, opts, at, market) {
+    if (market === "ml") return null;
+    const shown = series.filter(point => FIELDS.book.some(metric => point[metric] != null));
+    if (shown.length < 2 || !shown.some(point => Number.isFinite(point.line))) return null;
+    const steps = [...lineSteps(shown)];
+    const box = node("div", "crowd-moves");
+    box.setAttribute("data-moves", String(steps.length));
+    const head = node("div", "crowd-moves-head");
+    box.append(head);
+    if (!steps.length) {
+      head.append(node("span", "crowd-moves-title", opts.tr("Line chưa đổi")));
+      return box;
+    }
+    head.append(node("span", "crowd-moves-title", opts.tr("Line đổi") + " ×" + steps.length),
+      node("small", "crowd-moves-key", opts.tr("✓ cùng chiều line · ✗ ngược chiều")));
+    // ET clock, with the day (in the page's day/month order) when the readings span more than one
+    const days = new Set(shown.map(point => eastern.format(new Date(point.time)).split(", ")[0]));
+    const stamp = new Intl.DateTimeFormat(opts.numberFormat(1, 0).resolvedOptions().locale, {
+      timeZone: "America/New_York", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const clock = time => {
+      const parts = stamp.formatToParts(new Date(time)), value = type => parts.find(part => part.type === type)?.value;
+      const day = parts.filter(part => part.type === "day" || part.type === "month").map(part => part.value).join("/");
+      return (days.size > 1 ? day + " " : "") + value("hour") + ":" + value("minute");
+    };
+    // side A's share went from the first to the last reading of the window, in the whole points the rows show
+    const change = (metric, from, to) => {
+      const values = shown.slice(from, to + 1).map(point => point[metric]).filter(value => value != null);
+      return values.length < 2 ? null : Math.round(values.at(-1)) - Math.round(values[0]);
+    };
+    const flow = (name, from, to, dear) => {
+      const part = node("span", "crowd-move-flow");
+      part.append(node("small", "crowd-move-when", opts.tr(name)));
+      for (const metric of ["money_pct", "tickets_pct"]) {
+        const moved = change(metric, from, to);
+        const item = node("span", "crowd-move-item");
+        const icon = node("span", "crowd-move-icon", ICONS[metric]);
+        icon.title = opts.tr(METRICS[metric]);
+        item.append(icon);
+        item.setAttribute("data-flow", metric + ":" + (moved == null ? "" : moved));
+        if (moved == null) item.append(node("b", "crowd-trend-flat", "–"));
+        else if (moved === 0) item.append(node("b", "crowd-trend-flat", "="));
+        else {
+          const side = moved > 0 ? 0 : 1;
+          item.append(node("b", "crowd-side-" + "ab"[side], opts.tr(labels[side]) + " ▲" + Math.abs(moved)));
+          if (Math.abs(moved) >= FLOW_MIN) {
+            item.append(node("i", "crowd-move-mark crowd-move-" + (side === dear ? "with" : "against"), side === dear ? "✓" : "✗"));
+          }
+        }
+        part.append(item);
+      }
+      return part;
+    };
+    const current = at ? shown.findLastIndex(point => point.time <= at) : -1;
+    if (steps.length > MOVES_SHOWN) head.append(node("small", "crowd-moves-more", "+" + (steps.length - MOVES_SHOWN)));
+    steps.forEach(([index, [before, after]], order) => {
+      if (order < steps.length - MOVES_SHOWN) return;
+      const up = after > before;
+      const dear = (market === "total") === up ? 0 : 1;
+      const start = order ? steps[order - 1][0] : 0, end = order + 1 < steps.length ? steps[order + 1][0] : shown.length - 1;
+      const row = node("div", "crowd-move" + (current >= index && current < (order + 1 < steps.length ? end : Infinity) ? " crowd-move-now" : ""));
+      row.setAttribute("data-move", lineLabel(before, market, opts) + "→" + lineLabel(after, market, opts));
+      const what = node("span", "crowd-move-line");
+      const time = node("time", "crowd-time", clock(shown[index].time));
+      time.dateTime = shown[index].time;
+      what.append(time, node("b", up ? "crowd-move-up" : "crowd-move-down",
+        opts.tr(market === "total" ? "Total" : labels[0]) + " " + lineLabel(before, market, opts) + " → " + lineLabel(after, market, opts)),
+        node("b", "crowd-move-to crowd-side-" + "ab"[dear], opts.tr("về {side}", { side: opts.tr(labels[dear]) })));
+      row.append(what, flow("Trước đó", start, index, dear), flow("Sau đó", index, end, dear));
+      box.append(row);
+    });
+    return box;
   }
 
   // One row on top: tickets and money over every independent feed, the move since the first reading, the money
@@ -441,6 +536,8 @@
     if (series) {
       const flow = flowChart(series, labels, opts, opts.selection.hour, opts.selection.market);
       if (flow) group.append(flow);
+      const moves = flow && lineMoves(series, labels, opts, opts.selection.hour, opts.selection.market);
+      if (moves) group.append(moves);
     }
     return group;
   }

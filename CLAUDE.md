@@ -29,6 +29,8 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   labels are swapped). No board publishes its handle, so feeds weigh the same. Action Network's public page gives
   `num_bets` per game: `public_bet_counts` keeps it over time with the shares. NFL/NBA (owner 2026-12-31): the page is read for this count
   only (`cli.BET_COUNT_LEAGUES`); their games, `public_splits` and rule inputs stay as they were.
+  Under the Σ flow chart (owner 2026-12-31), `lineMoves` lists each line move with the money and ticket change before
+  and after it: ✓ toward the side the move made dearer, ✗ away from it, marked from 3 points (`FLOW_MIN`).
 - Expert picks: a spread/moneyline pick is on the team its text names ("IU -13.5", `grading._SQL`), not on Action
   Network's home/away flag: the site swaps the two teams of neutral-site games after picks are posted (9 picks in 3
   games by 2026-12-31). Expert CLV (owner 2026-12-31): pregame picks within 6 points of the close only

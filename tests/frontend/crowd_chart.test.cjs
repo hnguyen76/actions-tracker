@@ -531,6 +531,52 @@ test('an hour when the books moved the spread gets a green (up) or red (down) ed
   assert.equal(byClass(still.host,'crowd-flow-up').length+byClass(still.host,'crowd-flow-down').length,0);
 });
 
+test('under the flow chart each line move shows money and tickets before and after, marked with or against it', () => {
+  const input=withHistory();
+  const lines=[6, 7, 6.5];     // DAL +6 -> +7 (SEA dearer) -> +6.5 (DAL dearer)
+  input[0].timeline.history.draftkings=hours.map((time,i)=>[time, quote([side('DAL',lines[i],30+10*i,20+10*i),side('SEA',-lines[i],70-10*i,80-10*i)])]);
+  input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',lines[i],60-5*i,60),side('SEA',-lines[i],40+5*i,40)])]);
+  const b=board(input);
+  const box=byClass(b.source('all'),'crowd-moves')[0];
+  assert.equal(box.getAttribute('data-moves'),'2');
+  const rows=byClass(box,'crowd-move');
+  assert.deepEqual(rows.map(r=>r.getAttribute('data-move')),['+6→+7','+7→+6.5']);
+  // Σ per hour (one vote per feed): money 40, 45, 50 and tickets 45, 47.5 (shown 48), 50 on DAL.
+  const read=row=>byClass(row,'crowd-move-flow').map(part=>byClass(part,'crowd-move-item').map(item=>
+    item.getAttribute('data-flow')+(byClass(item,'crowd-move-mark')[0]?.textContent || '')));
+  // +6 -> +7 makes SEA dearer, yet money and tickets went to DAL: against the move, before and after it.
+  assert.match(byClass(rows[0],'crowd-move-to')[0].textContent,/SEA/);
+  assert.deepEqual(read(rows[0]),[['money_pct:5✗','tickets_pct:3✗'],['money_pct:5✗','tickets_pct:2']]);
+  // +7 -> +6.5 makes DAL dearer after money went to DAL: with the move. Two points of tickets are too few to mark,
+  // and nothing was recorded after the last hour.
+  assert.match(byClass(rows[1],'crowd-move-to')[0].textContent,/DAL/);
+  assert.deepEqual(read(rows[1]),[['money_pct:5✓','tickets_pct:2'],['money_pct:','tickets_pct:']]);
+  assert.match(rows[0].textContent,/DAL \+6 → \+7/);
+  // the slider's hour marks the move whose line was the market then
+  const r=b.range(); r.value='1'; r.events.input();
+  assert.deepEqual(byClass(b.source('all'),'crowd-move').map(row=>row.className.includes('crowd-move-now')),[true,false]);
+  const flat=withHistory();     // the spread stayed +6 on both books
+  flat[0].timeline.history.yahoo=hours.map(time=>[time, quote([side('DAL',6,60,60),side('SEA',-6,40,40)])]);
+  const still=byClass(board(flat).source('all'),'crowd-moves')[0];
+  assert.equal(still.getAttribute('data-moves'),'0');
+  assert.match(still.textContent,/Line chưa đổi/);
+  assert.equal(byClass(still,'crowd-move').length,0);
+  // a total: a higher number makes the Over dearer, and here money went to the Under
+  const totals=example();
+  totals[1].timeline={history:{
+    draftkings:hours.map((time,i)=>[time, quote([side('Over',50.5+i,50,60-10*i),side('Under',50.5+i,50,40+10*i)])]),
+    yahoo:hours.map((time,i)=>[time, quote([side('Over',51.5,70,80),side('Under',51.5,30,20)])])}};
+  const t=board(totals);
+  t.button('total').click();
+  const total=byClass(t.source('all'),'crowd-move');
+  assert.deepEqual(total.map(r=>r.getAttribute('data-move')),['50.5→51.5','51.5→52.5']);
+  assert.match(total[0].textContent,/Total 50[.,]5 → 51[.,]5/);
+  assert.match(byClass(total[0],'crowd-move-to')[0].textContent,/Over/);
+  assert.deepEqual(read(total[0])[0],['money_pct:-5✗','tickets_pct:0']);
+  t.button('ml').click();
+  assert.equal(byClass(t.host,'crowd-moves').length,0,'the moneyline has no line');
+});
+
 test('the slider caption names the line at the chosen hour and colours a move into it', () => {
   const input=withHistory();
   const lines=[6, 7, 6.5];
