@@ -449,6 +449,12 @@
     "Line hiện tại": ["Current line", "当前盘口", "Línea actual", "मौजूदा लाइन", "현재 라인"],
     "Closing line": ["Closing line", "收盘盘口", "Línea de cierre", "क्लोज़िंग लाइन", "클로징 라인"],
     "📌 PINNACLE · {market} {team}{pin} · DK {dk} · DK tốt hơn: {best}": ["📌 PINNACLE · {market} {team}{pin} · DK {dk} · better at DK: {best}", "📌 PINNACLE · {market} {team}{pin} · DK {dk} · DK 更优：{best}", "📌 PINNACLE · {market} {team}{pin} · DK {dk} · mejor en DK: {best}", "📌 PINNACLE · {market} {team}{pin} · DK {dk} · DK पर बेहतर: {best}", "📌 PINNACLE · {market} {team}{pin} · DK {dk} · DK가 유리: {best}"],
+    "Line chưa đổi": ["Line has not moved", "盘口未变动", "La línea no se ha movido", "लाइन नहीं बदली", "라인 변동 없음"],
+    "Line đổi": ["Line moves", "盘口变动", "Movimientos de línea", "लाइन बदलाव", "라인 변동"],
+    "✓ cùng chiều line · ✗ ngược chiều": ["✓ with the move · ✗ against it", "✓ 与盘口同向 · ✗ 反向", "✓ a favor del movimiento · ✗ en contra", "✓ लाइन की दिशा में · ✗ उलटी दिशा में", "✓ 라인 방향 · ✗ 반대 방향"],
+    "Trước đó": ["Before", "之前", "Antes", "पहले", "이전"],
+    "Sau đó": ["After", "之后", "Después", "बाद", "이후"],
+    "về {side}": ["toward {side}", "偏向 {side}", "hacia {side}", "{side} की ओर", "{side} 쪽으로"],
     "Σ theo giờ": ["Σ by hour", "Σ 按小时", "Σ por hora", "Σ घंटे के अनुसार", "Σ 시간별"],
     "Vé · tiền": ["Tickets · money", "注单 · 资金", "Tickets · dinero", "टिकट · पैसा", "티켓 · 금액"],
     "Vé · tiền lúc banh lăn": ["Tickets · money at kickoff", "开赛时注单 · 资金", "Tickets · dinero al inicio", "शुरुआत पर टिकट · पैसा", "킥오프 시 티켓 · 금액"],
@@ -1144,7 +1150,7 @@
   const templateLiteralLength = (source) => source.replace(/\{[A-Za-z0-9_]+\}/g, "").length;
   // Called with their variables only (a direct lookup). Scanning free text with them rewrote any sentence that
   // holds the word: "… hiện tại vẫn …" became "… hiện at vẫn …".
-  const DIRECT_ONLY = new Set(["{league} {away} tại {home}"]);
+  const DIRECT_ONLY = new Set(["{league} {away} tại {home}", "về {side}"]);
   const templates = Object.keys(rows).filter((value) => value.includes("{") && !DIRECT_ONLY.has(value))
     .sort((a, b) => templateLiteralLength(b) - templateLiteralLength(a) || b.length - a.length)
     .map((source) => {
