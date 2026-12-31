@@ -3154,13 +3154,32 @@ const DATA = /*__DATA__*/null;
   };
   const comparisonStats = { nfl: footballStats, ncaaf: footballStats, nba: nbaStats };
 
-  function teamProjection(away, home, { scored, allowed }) {
+  // Pregame margin: ESPN's matchup predictor (win %) turned into points, `scale` points per unit of log-odds.
+  // Walk-forward on the 2026 season (1,213 games, DraftKings closing lines): mean error of the margin NFL 9.2,
+  // NCAAF 12.3, NBA 11.2 points, against 9.4, 13.4, 11.2 for the margin of the scoring averages and 8.9, 11.8, 10.9
+  // for the closing line. Opponent-adjusted ratings (recency, capped blowouts, box scores) did worse than ESPN's
+  // number and nothing beat the line. Totals keep the scoring averages: ratings added nothing there.
+  // `error`: mean error in points of [this projection, the closing line].
+  const PREGAME_MODEL = {
+    nfl: { scale: 6.5, error: { spread: [9.2, 8.9], total: [11.0, 10.2] } },
+    ncaaf: { scale: 7.7, error: { spread: [12.3, 11.8], total: [12.7, 12.2] } },
+    nba: { scale: 5.8, error: { spread: [11.2, 10.9], total: [14.4, 13.9] } },
+  };
+
+  function teamProjection(away, home, { scored, allowed }, model, winPct = []) {
     const inputs = [away[scored], home[allowed], home[scored], away[allowed]];
     if (!inputs.every(n => Number.isFinite(n) && n >= 0)) return null;
     // ESPN stores tenths. Keep the two sums in integer tenths until the final division
     // so an exact tie stays PK and the total never uses rounded team projections.
     const [awayFor, homeAgainst, homeFor, awayAgainst] = inputs.map(n => Math.round(n * 10));
     const a = awayFor + homeAgainst, h = homeFor + awayAgainst;
+    const [awayWin, homeWin] = winPct;
+    if (model && [awayWin, homeWin].every(n => Number.isFinite(n) && n >= 0) && awayWin + homeWin > 0) {
+      const share = homeWin / (awayWin + homeWin), p = Math.min(0.995, Math.max(0.005, share));
+      const margin = Math.round(model.scale * Math.log(p / (1 - p)) * 10) / 10 || 0, total = (a + h) / 20;   // home less away
+      return { away: (total - margin) / 2, home: (total + margin) / 2, awaySpread: margin, total,
+        favoritePct: Math.max(share, 1 - share) * 100, error: model.error };
+    }
     return { away: a / 20, home: h / 20, awaySpread: (h - a) / 20, total: (a + h) / 20 };
   }
 
@@ -3196,27 +3215,38 @@ const DATA = /*__DATA__*/null;
       el("div", { class: "football-heading" }, el("h4", { text: "So sánh hai đội · ESPN" }),
         el("small", { text: "Trung bình mỗi trận mùa này" })),
       el("div", { class: "football-tables" }, ...stats.groups.map(statTable)));
-    const projection = teamProjection(away, home, stats);
+    const projection = teamProjection(away, home, stats, PREGAME_MODEL[game.league], teams.map(team => team?.espn_win_pct));
     if (!projection) {
       panel.append(el("p", { class: "note", text: "Chưa đủ số liệu điểm để dự báo." }));
       return panel;
     }
-    const fmt = n => numberFormat(2, 1).format(n);
-    const { awaySpread, total } = projection;
-    const score = names[0] + " " + fmt(projection.away) + " – " + names[1] + " " + fmt(projection.home);
+    const fmt = n => numberFormat(2, 1).format(n), one = n => numberFormat(1, 1).format(n);
+    const { awaySpread, total, error } = projection;
+    const points = error ? one : fmt;     // from ESPN's win %: tenths are all the margin carries
+    const score = names[0] + " " + points(projection.away) + " – " + names[1] + " " + points(projection.home);
     const favorite = names[awaySpread < 0 ? 0 : 1];
     const spread = awaySpread === 0 ? "PK" : favorite + " " + fmt(-Math.abs(awaySpread));
     const low = Math.min(projection.away, projection.home), high = Math.max(projection.away, projection.home);
     const metric = (label, value) => el("div", {}, el("dt", { text: label }), el("dd", { text: value }));
     panel.append(el("dl", { class: "football-projection" },
       metric("Điểm dự kiến", score), metric("Spread dự kiến", spread), metric("Total dự kiến", fmt(total))),
-      el("details", { class: "football-formula" }, el("summary", { text: "Cách tính trước trận" }),
+      el("details", { class: "football-formula" }, el("summary", { text: "Cách tính trước trận" }), ...(error ? [
+        el("p", { text: "Spread: xác suất thắng của ESPN đổi ra điểm. Total: trung bình điểm ghi được và điểm đối thủ cho phép của hai đội." }),
+        el("div", { text: tr("Spread") + (awaySpread === 0 ? "" : " " + favorite) + ": ESPN " + one(projection.favoritePct) + "% → " +
+          (awaySpread === 0 ? "PK" : fmt(-Math.abs(awaySpread))) }),
+        el("div", { text: tr("Total") + " = (" + [away[stats.scored], home[stats.allowed], home[stats.scored], away[stats.allowed]]
+          .map(fmt).join(" + ") + ") ÷ 2 = " + fmt(total) }),
+        ...sides.map((side, i) => el("div", { text: names[i] + " = (" + fmt(total) + ((i ? awaySpread : -awaySpread) < 0 ? " − " : " + ") +
+          fmt(Math.abs(awaySpread)) + ") ÷ 2 = " + points(projection[side]) })),
+        el("div", { text: tr("Sai số trung bình mùa 2026") + ": " + tr("Spread") + " " + one(error.spread[0]) +
+          " (line " + one(error.spread[1]) + ") · " + tr("Total") + " " + one(error.total[0]) + " (line " + one(error.total[1]) + ")" }),
+      ] : [
         el("p", { text: "Điểm dự kiến của mỗi đội là trung bình giữa số điểm đội đó ghi được và số điểm đối thủ cho phép mỗi trận." }),
         ...[away, home].map((team, i) => el("div", { text: names[i] + " = (" + fmt(team[stats.scored]) +
           " + " + fmt((i ? away : home)[stats.allowed]) + ") ÷ 2 = " + fmt(projection[sides[i]]) })),
         el("div", { text: tr("Spread") + (awaySpread === 0 ? " = PK" :
           " " + favorite + " = " + fmt(low) + " − " + fmt(high) + " = " + fmt(-Math.abs(awaySpread))) }),
-        el("div", { text: tr("Total") + " = " + fmt(projection.away) + " + " + fmt(projection.home) + " = " + fmt(total) })));
+        el("div", { text: tr("Total") + " = " + fmt(projection.away) + " + " + fmt(projection.home) + " = " + fmt(total) })])));
     return panel;
   }
 

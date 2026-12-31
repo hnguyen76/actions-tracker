@@ -71,6 +71,13 @@
     "Total dự kiến": ["Projected total", "预计总分", "Total previsto", "अनुमानित कुल अंक", "예상 총점"],
     "Cách tính trước trận": ["Pregame calculation", "赛前计算方法", "Cálculo previo al partido", "मैच से पहले की गणना", "경기 전 계산 방식"],
     "Chưa đủ số liệu điểm để dự báo.": ["Insufficient scoring data for a projection.", "得分数据不足，暂时无法预测。", "Faltan datos de anotación para hacer una proyección.", "अनुमान के लिए अंकों के पर्याप्त आँकड़े नहीं हैं।", "점수 데이터가 부족해 예측할 수 없습니다."],
+    "Spread: xác suất thắng của ESPN đổi ra điểm. Total: trung bình điểm ghi được và điểm đối thủ cho phép của hai đội.": [
+      "Spread: ESPN’s win probability converted to points. Total: the average of both teams’ points scored and points allowed by the opponent.",
+      "让分：由 ESPN 胜率换算成分数。总分：两队场均得分与对手场均失分的平均值。",
+      "Hándicap: la probabilidad de victoria de ESPN convertida en puntos. Total: la media de los puntos anotados por ambos equipos y los que recibe su rival.",
+      "स्प्रेड: ESPN की जीत की संभावना को अंकों में बदला गया। कुल अंक: दोनों टीमों के बनाए अंकों और विरोधी के दिए अंकों का औसत।",
+      "핸디캡: ESPN 승리 확률을 점수로 환산. 총점: 두 팀의 평균 득점과 상대 평균 실점의 평균."],
+    "Sai số trung bình mùa 2026": ["Mean error, 2026 season", "2026 赛季平均误差", "Error medio, temporada 2026", "2026 सीज़न की औसत त्रुटि", "2026 시즌 평균 오차"],
     "Điểm dự kiến của mỗi đội là trung bình giữa số điểm đội đó ghi được và số điểm đối thủ cho phép mỗi trận.": [
       "Each team’s projected score averages its points scored per game and the opponent’s points allowed per game.",
       "每队的预计得分取该队场均得分与对手场均失分的平均值。",

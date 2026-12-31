@@ -185,7 +185,7 @@ test("five-game tabs follow the fixture's away-at-home order and load the select
 });
 
 function comparisonPanel(league, technique, state = 'scheduled') {
-  const {api, list} = dashboard({PLAYER_RANK_CATEGORY: {}, numberFormat: (max, min = max) =>
+  const {api, list} = dashboard({PLAYER_RANK_CATEGORY: {}, splitPct: value => value + '%', numberFormat: (max, min = max) =>
     new Intl.NumberFormat('en-US', {maximumFractionDigits:max, minimumFractionDigits:min})});
   api.renderTodayFixtures([game(1, league, '2026-12-27T01:00:00Z',
     {technique, state, away_abbr:'WAS', home_abbr:'MIN'})], '2026-12-26');
@@ -226,6 +226,29 @@ test('football game info pairs all eight metrics by side and computes the exact 
   assert.match(explanation.textContent, /Spread MIN = 19\.15 − 21\.65 = -2\.5/);
   assert.match(explanation.textContent, /Total = 19\.15 \+ 21\.65 = 40\.8/);
   assert.match(explanation.textContent, /MIN = \(19\.9 \+ 23\.4\) ÷ 2 = 21\.65/);
+});
+
+test('with ESPN win chances the spread comes from them, the total from the scoring averages, and the fold shows both with their error', () => {
+  const pair = (awayWin, homeWin) => [
+    {side:'away', team:'WSH', espn_win_pct:awayWin, per_game:{totalPointsPerGame:22, totalPointsPerGameAllowed:23.4}},
+    {side:'home', team:'MIN', espn_win_pct:homeWin, per_game:{totalPointsPerGame:19.9, totalPointsPerGameAllowed:16.3}},
+  ];
+  // NFL: 6.5 points per unit of log-odds; 61.9 of 99.9 (ESPN keeps a tie chance) = 62.0% -> 6.5 x ln(0.62 / 0.38) = 3.2
+  const [, , projection, explanation] = comparisonPanel('nfl', pair(38, 61.9)).children;
+  assert.match(projection.textContent, /WAS 18\.8 – MIN 22\.0 Spread dự kiến MIN -3\.2 Total dự kiến 40\.8/);
+  assert.match(explanation.textContent, /Spread MIN: ESPN 62\.0% → -3\.2/);
+  assert.match(explanation.textContent, /Total = \(22\.0 \+ 16\.3 \+ 19\.9 \+ 23\.4\) ÷ 2 = 40\.8/);
+  assert.match(explanation.textContent, /WAS = \(40\.8 − 3\.2\) ÷ 2 = 18\.8/);
+  assert.match(explanation.textContent, /MIN = \(40\.8 \+ 3\.2\) ÷ 2 = 22\.0/);
+  assert.match(explanation.textContent, /Sai số trung bình mùa 2026: Spread 9\.2 \(line 8\.9\) · Total 11\.0 \(line 10\.2\)/);
+  // the away side favoured, an even game, a certain one (capped at 99.5%), and each league's own scale
+  assert.match(comparisonPanel('nfl', pair(70, 30)).textContent, /WAS 23\.2 – MIN 17\.7 Spread dự kiến WAS -5\.5 /);
+  assert.match(comparisonPanel('nfl', pair(50, 50)).textContent, /WAS 20\.4 – MIN 20\.4 Spread dự kiến PK .*Spread: ESPN 50\.0% → PK/);
+  assert.match(comparisonPanel('ncaaf', pair(0, 100)).textContent, /Spread dự kiến MIN -40\.8 .*ESPN 100\.0% → -40\.8.*Spread 12\.3 \(line 11\.8\)/);
+  assert.match(comparisonPanel('ncaaf', pair(38, 61.9)).textContent, /Spread dự kiến MIN -3\.8 /);
+  // no ESPN number for one side: the scoring-average formula as before
+  for (const wins of [[null, 61.9], [38, undefined], [NaN, NaN], [0, 0]])
+    assert.match(comparisonPanel('nfl', pair(...wins)).textContent, /WAS 19\.15 – MIN 21\.65 Spread dự kiến MIN -2\.5 .*WAS = \(22\.0 \+ 16\.3\) ÷ 2 = 19\.15/);
 });
 
 test('college projections use only scoring averages, preserve zeroes, handle PK and stay isolated from other leagues', () => {
