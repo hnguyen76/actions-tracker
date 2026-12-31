@@ -73,11 +73,15 @@ in English (spread, total, moneyline, favorite, underdog, fade).
 - 🧪 2H forecast (`analysis/half_projection.py`, owner 2026-12-29, tracked only, never a bet): NFL/NCAAF 2H points =
   pregame closing line less the 1H line, adjusted for 1H plays (the phone stores them with the halftime snapshot).
   Back-test: 1H yards added nothing and no version beat the book's 2H line; leans 1.5+ off the line are graded.
-- Pregame "So sánh hai đội · ESPN" projection ((PF + opponent PA) ÷ 2) is ours, from ESPN season stats. Research
-  2026-12-29 (whole 2026 season from ESPN, 1,098 games with closing lines, walk-forward): no season-stats formula
-  (home field, league-average adjustment, shrinkage, opponent-adjusted ridge ratings, blends with the line) beat the
-  closing line (margin MAE NFL 8.99 vs best 9.36, NCAAF 11.73 vs 13.45; totals 10.25 vs 10.92, 12.48 vs 12.88);
-  edges of 3+/6+ points vs the line went ~48–52% ATS/O-U and did not predict line moves. Owner kept the block as is.
+- Pregame "So sánh hai đội · ESPN" projection (owner 2026-12-31, `PREGAME_MODEL` in `index.html`): the spread is ESPN's
+  matchup-predictor win % turned into points (scale × log-odds: NFL 6.5, NCAAF 7.7, NBA 5.8); the total stays
+  (PF + opponent PA) of both teams ÷ 2; without ESPN's number the old scoring-average margin. Research 2026-12-31
+  (whole 2026 season from ESPN, 1,213 games, DraftKings open and close for every game, walk-forward): margin MAE
+  closing line 8.9 / 11.8 / 10.9 (NFL / NCAAF / NBA), ESPN win % 9.2 / 12.3 / 11.2, opponent-adjusted ridge ratings
+  (recency, capped blowouts, box-score points, settings learned online) 9.4 / 13.0 / 11.1, scoring averages
+  9.4 / 13.4 / 11.2; totals: line 10.2 / 12.2 / 13.9, ratings 10.9 / 12.6 / 14.2, scoring averages 11.0 / 12.7 / 14.4.
+  No formula or blend beat the closing line, and gaps of 2+/4+ points to the close went 47–58% ATS (no edge).
+  ESPN's "open" is often a stale look-ahead line (NFL median move 3 points), so results against it prove nothing.
 - Analysis and reports: use the `bettingskill` project skill.
 
 ## Design (owner's preference)
