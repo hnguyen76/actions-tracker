@@ -25,6 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ET = ZoneInfo("America/New_York")
 SETTLED = ("win", "loss", "push")
 MAX_AGE_MIN = 45            # the phone collects every 15 minutes from 11:00 to 23:00 ET
+MAX_DB_MIB = 90             # GitHub refuses a file of 100 MiB: the phone could no longer push its data
 problems: list[str] = []
 
 
@@ -137,6 +138,10 @@ def main() -> int:
             path = pathlib.Path(tmp) / "actions.db"
             with path.open("wb") as f:
                 subprocess.run(["git", "show", "origin/main:data/actions.db"], cwd=ROOT, check=True, stdout=f)
+            size = path.stat().st_size / 2**20
+            print(f"database {size:.0f} MiB")
+            if size > MAX_DB_MIB:
+                problem("size", f"data/actions.db is {size:.0f} MiB, GitHub refuses 100 (is db_cleanup.nightly running?)")
             conn = sqlite3.connect(path)
             conn.row_factory = sqlite3.Row
             check_data(tables, conn)
