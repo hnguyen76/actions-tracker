@@ -83,6 +83,11 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   (e.g. "CIN -4,5  23,5" in green/red instead of "Bạn đặt CIN -4,5 · ĐANG THẮNG · hơn 23,5 điểm").
 - Say "banh", not "bóng".
 
+## Hourly site check (owner 2026-12-31: every day, 9:00–21:00 ET, find errors and fix them)
+- `git fetch origin main && python scripts/site_check.py` (~1 min, read-only): freshness, an independent re-grade of
+  every settled play and its summaries, and all tabs in a browser. Exit 0 clean, 1 problems listed, 2 could not run.
+- Confirm a finding is a real fault (not the check, not a site caught mid-publish) before changing anything.
+
 ## Checks before finishing
 - `pip install -e .[dev]` then `python -m pytest -q` (all must pass) and `node --test tests/frontend/*.test.cjs`.
 - Keep changes small and say in Vietnamese what changed on the page.
