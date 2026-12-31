@@ -959,7 +959,38 @@
     "Chưa có trận NBA sắp đá nào có picks.": ["No upcoming NBA games have picks.", "暂无有投注的 NBA 即将开始比赛。", "No hay próximos partidos NBA con jugadas.", "किसी आगामी NBA मैच में पिक्स नहीं हैं।", "픽 있는 예정 NBA 경기 없음."],
     "Đồng thuận (n/n)": ["Unanimous (n/n)", "全体一致（n/n）", "Unánime (n/n)", "सर्वसम्मति (n/n)", "만장일치(n/n)"],
     "Không đồng thuận": ["Not unanimous", "非全体一致", "No unánime", "सर्वसम्मति नहीं", "만장일치 아님"],
-    "Sat–Sun · ngược": ["Sat–Sun · fade", "周六至周日 · 反向", "Sáb.–dom. · ir en contra", "Sat–Sun · फ़ेड", "토–일 · 반대"],
+    "NCAAF total ban ngày: đánh ngược consensus": ["NCAAF daytime total: fade the consensus", "NCAAF 白天场 total：反向共识", "Total NCAAF de día: ir contra el consenso", "NCAAF दिन का total: consensus के विपरीत", "NCAAF 낮 경기 total: 컨센서스 반대"],
+    "Total ban ngày: đánh ngược consensus": ["Daytime total: fade the consensus", "白天场 total：反向共识", "Total de día: ir contra el consenso", "दिन का total: consensus के विपरीत", "낮 경기 total: 컨센서스 반대"],
+    "NCAAF spread: đánh ngược consensus đội khách underdog": ["NCAAF spread: fade the consensus on away underdogs", "NCAAF spread：反向客队 underdog 共识", "Spread NCAAF: ir contra el consenso con visitante underdog", "NCAAF spread: away underdog पर consensus के विपरीत", "NCAAF spread: 원정 underdog 컨센서스 반대"],
+    "Spread: đánh ngược consensus đội khách underdog": ["Spread: fade the consensus on away underdogs", "Spread：反向客队 underdog 共识", "Spread: ir contra el consenso con visitante underdog", "Spread: away underdog पर consensus के विपरीत", "Spread: 원정 underdog 컨센서스 반대"],
+    "NCAAF spread: Mon–Fri theo đa số, Sat–Sun đánh ngược": ["NCAAF spread: follow the majority Mon–Fri, fade it Sat–Sun", "NCAAF spread：周一至周五跟随多数，周六至周日反向", "Spread NCAAF: seguir a la mayoría lun.–vie., ir en contra sáb.–dom.", "NCAAF spread: Mon–Fri बहुमत के साथ, Sat–Sun विपरीत", "NCAAF spread: 월–금 다수 추종, 토–일 반대"],
+    "Spread: Mon–Fri theo đa số, Sat–Sun đánh ngược": ["Spread: follow the majority Mon–Fri, fade it Sat–Sun", "Spread：周一至周五跟随多数，周六至周日反向", "Spread: seguir a la mayoría lun.–vie., ir en contra sáb.–dom.", "Spread: Mon–Fri बहुमत के साथ, Sat–Sun विपरीत", "Spread: 월–금 다수 추종, 토–일 반대"],
+    "NFL spread: theo đa số khi ≥ 10 expert một phía": ["NFL spread: follow the majority when ≥ 10 experts are on one side", "NFL spread：一方 ≥ 10 位专家时跟随多数", "Spread NFL: seguir a la mayoría con ≥ 10 expertos en un lado", "NFL spread: एक तरफ़ ≥ 10 expert हों तो बहुमत के साथ", "NFL spread: 한쪽에 전문가 ≥ 10명이면 다수 추종"],
+    "Spread mở +, close −: theo đội đổi thành favorite": ["Spread opens +, closes −: follow the team that became the favorite", "Spread 开盘 +、收盘 −：跟随变成 favorite 的球队", "Spread abre +, cierra −: seguir al equipo que pasó a favorite", "Spread + पर खुला, − पर बंद: favorite बनी टीम के साथ", "Spread 오픈 +, 마감 −: favorite가 된 팀 추종"],
+    "Trận đá trước 19:00 giờ miền Đông, kèo total có đa số expert (≥ 3) về một bên → đặt bên còn lại.": ["Kickoff before 19:00 ET and the total has an expert majority (≥ 3) on one side → bet the other side.", "比赛在美东 19:00 前开球，且 total 有专家多数（≥ 3）站一边 → 投另一边。", "Partido antes de las 19:00 ET y el total tiene mayoría de expertos (≥ 3) en un lado → apostar al otro lado.", "मैच 19:00 ET से पहले और total पर expert बहुमत (≥ 3) एक तरफ़ → दूसरी तरफ़ बेट।", "동부 19:00 이전 경기이고 total에 전문가 다수(≥ 3)가 한쪽 → 반대쪽 베팅."],
+    "Kèo total có % tiền cao hơn % số bet từ {gap} điểm ở một bên → đặt bên đó.": ["One side of the total has a money % at least {gap} points above its bet % → bet that side.", "total 某一边的资金 % 比注数 % 高 {gap} 点以上 → 投该边。", "Un lado del total tiene % de dinero al menos {gap} puntos sobre su % de apuestas → apostar a ese lado.", "total की एक तरफ़ money % उसके bet % से {gap}+ अंक ऊपर → उसी तरफ़ बेट।", "total 한쪽의 금액 %가 베팅 수 %보다 {gap}포인트 이상 높음 → 그쪽 베팅."],
+    "Đa số expert (≥ 3) chọn spread đội khách và đội khách là underdog → đặt đội nhà (favorite).": ["The expert majority (≥ 3) takes the away spread and the away team is the underdog → bet the home team (favorite).", "专家多数（≥ 3）选客队 spread 且客队是 underdog → 投主队（favorite）。", "La mayoría de expertos (≥ 3) toma el spread visitante y el visitante es underdog → apostar al local (favorite).", "Expert बहुमत (≥ 3) away spread पर और away टीम underdog → home टीम (favorite) पर बेट।", "전문가 다수(≥ 3)가 원정 spread를 선택하고 원정이 underdog → 홈팀(favorite) 베팅."],
+    "Kèo spread có ≥ 5 expert và một bên nhiều hơn: trận Mon–Fri (giờ miền Đông) → đặt bên đa số; trận Sat–Sun → đặt bên còn lại.": ["Spread with ≥ 5 experts and a majority: Mon–Fri games (ET) → bet the majority side; Sat–Sun games → bet the other side.", "spread 有 ≥ 5 位专家且一边更多：周一至周五（美东）→ 投多数方；周六至周日 → 投另一边。", "Spread con ≥ 5 expertos y mayoría: partidos lun.–vie. (ET) → apostar a la mayoría; sáb.–dom. → apostar al otro lado.", "Spread पर ≥ 5 expert और बहुमत: Mon–Fri मैच (ET) → बहुमत की तरफ़; Sat–Sun → दूसरी तरफ़।", "spread에 전문가 ≥ 5명이고 다수가 있음: 월–금 경기(ET) → 다수 쪽; 토–일 → 반대쪽."],
+    "Kèo spread NFL có từ 10 expert trở lên cùng chọn một bên (và nhiều hơn bên kia) → đặt bên đó.": ["An NFL spread with 10 or more experts on one side (and more than the other side) → bet that side.", "NFL spread 有 10 位以上专家选同一边（且多于另一边）→ 投该边。", "Spread NFL con 10 o más expertos en un lado (y más que en el otro) → apostar a ese lado.", "NFL spread पर 10+ expert एक तरफ़ (और दूसरी तरफ़ से ज़्यादा) → उसी तरफ़ बेट।", "NFL spread에서 전문가 10명 이상이 한쪽(반대쪽보다 많음) → 그쪽 베팅."],
+    "ESPN spread đầu tiên S21 thấy là điểm cộng, và line cuối trước giờ đá vẫn là điểm âm → theo chính đội đã đổi từ underdog thành favorite tại line close.": ["The first ESPN spread the S21 saw was plus points and the last line before kickoff is still minus → follow the team that went from underdog to favorite, at the closing line.", "S21 最早看到的 ESPN spread 为加分，开球前最后的 line 仍为减分 → 以收盘 line 跟随从 underdog 变为 favorite 的球队。", "El primer spread de ESPN que vio el S21 era positivo y la última línea antes del inicio sigue negativa → seguir al equipo que pasó de underdog a favorite, a la línea de cierre.", "S21 को दिखा पहला ESPN spread प्लस था और किकऑफ़ से पहले की आख़िरी line अब भी माइनस → underdog से favorite बनी टीम के साथ, closing line पर।", "S21이 처음 본 ESPN spread가 플러스였고 킥오프 전 마지막 line이 여전히 마이너스 → underdog에서 favorite가 된 팀을 마감 line으로 추종."],
+    "{side}: {tickets}% số bet · {money}% tiền": ["{side}: {tickets}% of bets · {money}% of money", "{side}：注数 {tickets}% · 资金 {money}%", "{side}: {tickets}% de apuestas · {money}% del dinero", "{side}: {tickets}% bet · {money}% money", "{side}: 베팅 수 {tickets}% · 금액 {money}%"],
+    "đa số {team} {votes} · Mon–Fri: theo": ["majority {team} {votes} · Mon–Fri: follow", "多数 {team} {votes} · 周一至周五：跟随", "mayoría {team} {votes} · lun.–vie.: seguir", "बहुमत {team} {votes} · Mon–Fri: साथ", "다수 {team} {votes} · 월–금: 추종"],
+    "đa số {team} {votes} · Sat–Sun: đánh ngược": ["majority {team} {votes} · Sat–Sun: fade", "多数 {team} {votes} · 周六至周日：反向", "mayoría {team} {votes} · sáb.–dom.: en contra", "बहुमत {team} {votes} · Sat–Sun: विपरीत", "다수 {team} {votes} · 토–일: 반대"],
+    "đa số": ["majority", "多数", "mayoría", "बहुमत", "다수"],
+    "consensus {side} {votes} · đá {hour}h ET": ["consensus {side} {votes} · kickoff {hour}:00 ET", "共识 {side} {votes} · {hour}:00 ET 开球", "consenso {side} {votes} · inicio {hour}:00 ET", "consensus {side} {votes} · किकऑफ़ {hour}:00 ET", "컨센서스 {side} {votes} · {hour}:00 ET 킥오프"],
+    "{team}: mở +{open} → hiện tại {line}; close phải giữ dấu âm": ["{team}: opened +{open} → now {line}; must still be minus at close", "{team}：开盘 +{open} → 现在 {line}；收盘须仍为负", "{team}: abrió +{open} → ahora {line}; debe seguir negativo al cierre", "{team}: +{open} पर खुला → अभी {line}; close पर माइनस रहना चाहिए", "{team}: 오픈 +{open} → 현재 {line}; 마감 때도 마이너스여야 함"],
+    "theo bên đông": ["follow the majority", "跟随多数", "seguir a la mayoría", "बहुमत के साथ", "다수 추종"],
+    "đánh ngược bên đông": ["fade the majority", "反向多数", "ir contra la mayoría", "बहुमत के विपरीत", "다수 반대"],
+    "Mon–Fri · theo bên đông": ["Mon–Fri · follow the majority", "周一至周五 · 跟随多数", "Lun.–vie. · seguir a la mayoría", "Mon–Fri · बहुमत के साथ", "월–금 · 다수 추종"],
+    "Sat–Sun · đánh ngược bên đông": ["Sat–Sun · fade the majority", "周六至周日 · 反向多数", "Sáb.–dom. · ir contra la mayoría", "Sat–Sun · बहुमत के विपरीत", "토–일 · 다수 반대"],
+    "Mon–Fri · theo đám đông": ["Mon–Fri · follow the majority", "周一至周五 · 跟随多数", "Lun.–vie. · seguir a la mayoría", "Mon–Fri · बहुमत के साथ", "월–금 · 다수 추종"],
+    "Sat–Sun · đánh ngược": ["Sat–Sun · fade the majority", "周六至周日 · 反向多数", "Sáb.–dom. · ir contra la mayoría", "Sat–Sun · बहुमत के विपरीत", "토–일 · 다수 반대"],
+    "Trang {page}/{pages} · {count} dòng": ["Page {page}/{pages} · {count} rows", "第 {page}/{pages} 页 · {count} 行", "Página {page}/{pages} · {count} filas", "पेज {page}/{pages} · {count} पंक्तियाँ", "{page}/{pages}쪽 · {count}행"],
+    "Trang {page}/{pages} · kèo {from}–{to}/{count}": ["Page {page}/{pages} · picks {from}–{to} of {count}", "第 {page}/{pages} 页 · 投注 {from}–{to}/{count}", "Página {page}/{pages} · jugadas {from}–{to} de {count}", "पेज {page}/{pages} · पिक {from}–{to}/{count}", "{page}/{pages}쪽 · 픽 {from}–{to}/{count}"],
+    "Trên hòa vốn (đặt)": ["Above break-even (bet)", "高于盈亏平衡（投注）", "Sobre el punto de equilibrio (apostar)", "ब्रेक-ईवन से ऊपर (बेट)", "손익분기 이상 (베팅)"],
+    "ⓘ Quy tắc 2H": ["ⓘ 2H rules", "ⓘ 2H 规则", "ⓘ Reglas 2H", "ⓘ 2H नियम", "ⓘ 2H 규칙"],
+    "#{seed} vs đội thắng {a}/{b}": ["#{seed} vs winner of {a}/{b}", "#{seed} 对 {a}/{b} 胜者", "#{seed} vs ganador de {a}/{b}", "#{seed} vs {a}/{b} का विजेता", "#{seed} vs {a}/{b} 승자"],
+    "Sat–Sun · ngược": ["Sat–Sun · Fade", "周六至周日 · 反向", "Sáb.–dom. · ir en contra", "Sat–Sun · फ़ेड", "토–일 · 반대"],
     "lịch sử": ["history", "历史", "historial", "इतिहास", "기록"],
     "Trên": ["Above", "高于", "Por encima", "ऊपर", "이상"],
     "Chưa đủ dữ liệu để kiểm tra dự báo": ["Not enough data to test the forecast", "数据不足，无法检验预测", "No hay suficientes datos para probar el pronóstico", "पूर्वानुमान जाँचने के लिए पर्याप्त डेटा नहीं", "예측을 검증할 데이터 부족"],
@@ -1110,7 +1141,10 @@
   const sourcePhrases = Object.keys(rows).filter((value) => !value.includes("{")).sort((a, b) => b.length - a.length);
   const sourceByLower = new Map(sourcePhrases.map((value) => [value.toLocaleLowerCase("vi"), value]));
   const templateLiteralLength = (source) => source.replace(/\{[A-Za-z0-9_]+\}/g, "").length;
-  const templates = Object.keys(rows).filter((value) => value.includes("{"))
+  // Called with their variables only (a direct lookup). Scanning free text with them rewrote any sentence that
+  // holds the word: "… hiện tại vẫn …" became "… hiện at vẫn …".
+  const DIRECT_ONLY = new Set(["{league} {away} tại {home}"]);
+  const templates = Object.keys(rows).filter((value) => value.includes("{") && !DIRECT_ONLY.has(value))
     .sort((a, b) => templateLiteralLength(b) - templateLiteralLength(a) || b.length - a.length)
     .map((source) => {
     const groups = [], literals = [], literalMinGaps = [], parts = source.split(/(\{[A-Za-z0-9_]+\})/);
@@ -1224,6 +1258,12 @@
     if (direct) return interpolate(direct, vars);
     const caseKey = sourceByLower.get(source.toLocaleLowerCase("vi"));
     if (caseKey) return interpolate(preserveCase(source, dictionaries[current][caseKey] || caseKey), vars);
+    // A text node between two tags keeps its spaces (" là mô hình … cao hơn."): the sentence itself is the key.
+    const core = source.trim();
+    if (core !== source && core && (dictionaries[current][core] || sourceByLower.has(core.toLocaleLowerCase("vi")))) {
+      const at = source.indexOf(core);
+      return source.slice(0, at) + translateText(core, vars) + source.slice(at + core.length);
+    }
     // Try exact-case templates first so keys which only differ by capitalization retain the intended wording.
     // Within each pass, the most literal/specific pattern wins; otherwise a broad key such as `Tuần {week}`
     // can swallow an entire longer label before its exact template is considered.
@@ -1236,6 +1276,7 @@
           const captured = match[index + 1];
           return keys.map((key, i) => [key, i === keys.length - 1 ? captured.slice(i) : captured.slice(i, i + 1)]);
         }));
+        for (const key of Object.keys(values)) if (HAS_LETTER.test(values[key])) values[key] = translateText(values[key]);
         return interpolate(dictionaries[current][template.source] || template.source, { ...values, ...(vars || {}) });
       }
     }
@@ -1257,13 +1298,18 @@
     }
     return interpolate(translated, vars);
   }
+  // Lines and shares are written the Vietnamese way in the data ("-2,5", "52,4%"). A language that writes 2.5 gets
+  // the point: one or two digits after the comma only, so "1,234 yards" in an English play text is left alone.
+  const DECIMAL_COMMA = /(\d),(\d{1,2})(?!\d)/g;
+  const pointLocale = () => current !== "vi" && current !== "es";
+  const decimals = (value) => pointLocale() && value.includes(",") ? value.replace(DECIMAL_COMMA, "$1.$2") : value;
   function text(value, vars) {
     const source = String(value === null || value === undefined ? "" : value);
     if (current === "vi") return interpolate(source, vars);
-    if (vars) return translateText(source, vars);
+    if (vars) return decimals(translateText(source, vars));
     const cache = translationCache.get(current);
     if (cache.has(source)) return cache.get(source);
-    const translated = translateText(source);
+    const translated = decimals(translateText(source));
     // Bounded, oldest first out: a full page has more than a few thousand distinct strings, and clearing the whole
     // cache when it filled up made every tab switch translate the page from scratch (3-9 s in English, Dec 2026).
     if (cache.size >= TRANSLATION_CACHE_MAX) cache.delete(cache.keys().next().value);
@@ -1475,6 +1521,6 @@
   }
 
   applyLang();
-  return Object.freeze({ STORAGE_KEY, LOCALES, TAGS, NAMES, dictionaries, normalize, text, t: text,
+  return Object.freeze({ STORAGE_KEY, LOCALES, TAGS, NAMES, dictionaries, DIRECT_ONLY, normalize, text, t: text,
     locale: () => current, localeTag: () => TAGS[current], setLocale, translateDOM, bindSelector, observe });
 });

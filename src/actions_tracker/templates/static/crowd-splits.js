@@ -287,10 +287,13 @@
       const books = orderedSources({ ...market, splits }, opts).sources
         .filter(contributes);
       const share = summaryShares(books, history);
-      // the books' median spread (side A) or total at that hour, to mark the hours the line moved
-      const lines = market.market === "ml" ? [] : books.map(source => source.sides[0]?.line)
-        .filter(Number.isFinite).sort((x, y) => x - y);
-      const line = lines.length ? (lines[(lines.length - 1) >> 1] + lines[lines.length >> 1]) / 2 : null;
+      // DraftKings' spread (side A) or total at that hour, the line the rest of the page shows; without it the
+      // boards' median. Marks the hours the line moved.
+      const lineOf = source => source.sides[0]?.line;
+      const lines = market.market === "ml" ? [] : books.map(lineOf).filter(Number.isFinite).sort((x, y) => x - y);
+      const book = market.market === "ml" ? null : lineOf(books.find(source => source.id === "draftkings") || { sides: [] });
+      const line = Number.isFinite(book) ? book
+        : lines.length ? (lines[(lines.length - 1) >> 1] + lines[lines.length >> 1]) / 2 : null;
       points.push({ time, tickets_pct: share.tickets_pct, money_pct: share.money_pct, line });
     }
     return points.filter(point => FIELDS.book.some(metric => point[metric] != null)).length >= 2 ? points : null;
@@ -411,6 +414,8 @@
     head.append(node("span", "crowd-source-name", "Σ " + opts.tr(sources.some(s => s.excluded) ? "Trung bình trừ FOX" : "Tất cả nguồn")),
       node("small", "crowd-line", opts.tr(feeds < now.sources ? "{n} nguồn độc lập" : "{n} nguồn", { n: feeds })));
     const edge = moneyEdge(now.feeds);
+    // The gap is the difference of the two shares as the row shows them (41% and 58% read +17, never +18).
+    if (edge && now.tickets_pct != null && now.money_pct != null) edge.gap = Math.round(now.money_pct) - Math.round(now.tickets_pct);
     if (edge && Math.abs(Math.round(edge.gap)) >= 5) {
       const side = edge.gap > 0 ? 0 : 1;
       const times = edge.ratio ? opts.numberFormat(1, 1).format(Math.round(edge.ratio * 10) / 10) : null;
@@ -667,7 +672,11 @@
     const index = hour ? points.findLastIndex(point => point.time <= hour) : points.length - 1;
     if (index < 0) return null;
     const text = value => (kind === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
-    const now = points[index].line, before = index > 0 ? points[index - 1].line : null;
+    const lines = points.slice(0, index + 1).map(point => point.line);
+    // "Latest" is the reading the rows show now, which can be newer than the last recorded hour.
+    const live = hour ? null : shown.market.splits?.draftkings?.sides?.[0]?.line;
+    if (Number.isFinite(live) && live !== lines.at(-1)) lines.push(live);
+    const now = lines.at(-1), before = lines.length > 1 ? lines.at(-2) : null;
     const head = kind === "total" ? opts.tr("Total") : opts.tr("Spread") + " " + opts.tr(shown.labels[0]);
     const moved = before != null && before !== now;
     return { text: head + " " + text(now) + (moved ? " (" + text(before) + " → " + text(now) + ")" : ""),

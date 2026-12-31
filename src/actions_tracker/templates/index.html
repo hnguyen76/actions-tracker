@@ -1546,7 +1546,7 @@ const DATA = /*__DATA__*/null;
       prev.disabled = st.page === 0; next.disabled = st.page >= pages - 1;
       prev.addEventListener("click", () => { st.page -= 1; redraw(); });
       next.addEventListener("click", () => { st.page += 1; redraw(); });
-      host.append(el("div", { class: "pager" }, prev, el("span", { text: `Trang ${st.page + 1}/${pages} · ${rows.length} kèo` }), next));
+      host.append(el("div", { class: "pager" }, prev, el("span", { text: `Trang ${st.page + 1}/${pages} · ${rows.length} dòng` }), next));
     }
   }
 
@@ -4673,7 +4673,7 @@ const DATA = /*__DATA__*/null;
       { label: "Win%", num: true, value: (r) => pct(r.current_win_pct), cls: (r) => roiCls(r.current_win_pct - BREAKEVEN), sort: (r) => r.current_win_pct },
       { label: "ROI", num: true, value: (r) => signed(r.current_roi), cls: (r) => roiCls(r.current_roi), sort: (r) => r.current_roi },
       { label: "7 ngày trước", num: true, value: (r) => r.prior_n ? `${num(r.prior_wins)}-${num(r.prior_losses)}-${num(r.prior_pushes)} · ${signed(r.prior_roi)}` : "–", sort: (r) => r.prior_roi },
-      { label: "Trend", value: trendMark, cls: (r) => roiCls(r.delta_roi), sort: (r) => r.delta_roi },
+      { label: "Trend", value: trendMark, cls: (r) => r.trend === "flat" ? "" : roiCls(r.delta_roi), sort: (r) => r.delta_roi },
     ]);
 
     const ratios = T("Pick_Ratio_Matrix").filter((r) => r.league === state.league && r.market === state.market);

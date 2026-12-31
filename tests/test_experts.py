@@ -64,3 +64,19 @@ def test_clv_points_by_market_and_side():
     assert (r.n, r.avg_clv, r.beat, r.same, r.worse, r.beat_pct) == (4, 0.5, 2, 1, 1, 0.5)
     assert t.set_index(["expert_id", "league", "market"]).loc[(1, "nfl", "total")].avg_clv == 1.0
     assert expert_clv(make_picks([]), NOW).empty
+
+
+def test_clv_leaves_out_picks_posted_after_kickoff():
+    """A "(Live)" pick sits at an in-game line: "DEN +14000" against a pregame close would read as +13,996 CLV."""
+    from actions_tracker.analysis.experts import expert_clv
+    started = "2026-11-08T18:00:00.000Z"
+    rows = [
+        dict(pick_id=1, expert_id=1, game_id=1, market="spread", pick_side="away", line=3.5, close_line=2.5,
+             start_time=started, created_at="2026-11-08T15:00:00.000Z"),                       # pregame: +1.0
+        dict(pick_id=2, expert_id=1, game_id=1, market="spread", pick_side="away", line=14.5, close_line=2.5,
+             start_time=started, created_at="2026-11-08T19:30:00.000Z"),                       # live: left out
+        dict(pick_id=3, expert_id=1, game_id=2, market="total", pick_side="over", line=20.5, close_line=46.5,
+             start_time=started, created_at="2026-11-08T20:00:00.000Z"),                       # live: left out
+    ]
+    r = expert_clv(make_picks(rows), NOW).set_index(["expert_id", "league", "market"]).loc[(1, "ALL", "ALL")]
+    assert (r.n, r.avg_clv, r.beat) == (1, 1.0, 1)

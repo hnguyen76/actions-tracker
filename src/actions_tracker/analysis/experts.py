@@ -2,6 +2,7 @@
 
 import pandas as pd
 
+from actions_tracker.analysis.consensus import pregame_picks
 from actions_tracker.analysis.stats import SUMMARY_KEYS, summarize, with_all
 from actions_tracker.config import MIN_SAMPLE
 
@@ -68,9 +69,12 @@ def _clv(market: str, side: str, line: float, close: float) -> float:
 
 
 def expert_clv(picks: pd.DataFrame, now: str) -> pd.DataFrame:
-    """Closing line value per expert: spread/total picks of games that have started and have a closing line."""
+    """Closing line value per expert: spread/total picks of games that have started and have a closing line.
+    Pregame picks only: a "(Live)" pick is posted at an in-game line, which says nothing against the pregame
+    close (2026-12-31: 361 live picks sat a mean 45 points from it and lifted the average CLV from +0.4 to +4.0)."""
     if picks.empty:
         return pd.DataFrame(columns=CLV_COLS)
+    picks = pregame_picks(picks)
     started = _ts(picks["start_time"]) <= pd.Timestamp(now)
     line, close = pd.to_numeric(picks["line"], errors="coerce"), pd.to_numeric(picks["close_line"], errors="coerce")
     df = picks[started & picks["market"].isin(["spread", "total"]) & line.notna() & close.notna()].copy()

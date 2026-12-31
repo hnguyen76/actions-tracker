@@ -405,6 +405,29 @@ test('the summary names the side money backs harder than tickets, and how much l
   assert.match(chip.title,/23/);
   input[0].splits={draftkings:q(64,62),yahoo:q(64,61)};
   assert.equal(byClass(board(input).source('all'),'crowd-edge').length,0,'under 5 points is not an edge');
+  // the chip is the difference of the two shares the row shows: DAL tickets 59.5 reads 60%, so SEA holds 40% of
+  // tickets and 58% of money: +18 (the unrounded gap is 17.5)
+  input[0].splits={draftkings:q(59,42),yahoo:q(60,42)};
+  assert.match(byClass(board(input).source('all'),'crowd-edge')[0].textContent,/^💰 SEA \+18 /);
+});
+
+test('the line under the slider is DraftKings\' line, the one the game card shows, not the boards\' median', () => {
+  const input=withHistory();
+  const book=[6, 7, 6.5], mirror=[5, 5, 5.5];     // FOX and Yahoo republish an older number
+  input[0].timeline.history.draftkings=hours.map((time,i)=>[time, quote([side('DAL',book[i],30+10*i,20+10*i),side('SEA',-book[i],70-10*i,80-10*i)])]);
+  for (const id of ['yahoo','fox']) input[0].timeline.history[id]=hours.map((time,i)=>[time, quote([side('DAL',mirror[i],60-5*i,60),side('SEA',-mirror[i],40+5*i,40)])]);
+  input[0].splits.draftkings=input[0].timeline.history.draftkings.at(-1)[1];
+  const b=board(input);
+  assert.match(b.hour(), /Spread DAL \+6[.,]5 \(\+7 → \+6[.,]5\)$/);
+  // "Latest" follows the reading shown now when it is newer than the last recorded hour
+  input[0].splits.draftkings=quote([side('DAL',7.5,50,40),side('SEA',-7.5,50,60)]);
+  const live=board(input);
+  assert.match(live.hour(), /Spread DAL \+7[.,]5 \(\+6[.,]5 → \+7[.,]5\)$/);
+  const r=live.range(); r.value='1'; r.events.input();
+  assert.match(live.hour(), /Spread DAL \+7 \(\+6 → \+7\)$/, 'an earlier hour keeps its own line');
+  delete input[0].timeline.history.draftkings;                  // without DraftKings: the median of the others
+  input[0].splits={yahoo:input[0].splits.yahoo};
+  assert.match(board(input).hour(), /Spread DAL \+5[.,]5/);
 });
 
 test('Kalshi and Polymarket show each team\'s price and the dollars traded, outside the sportsbook average', () => {
@@ -513,6 +536,7 @@ test('the slider caption names the line at the chosen hour and colours a move in
   const lines=[6, 7, 6.5];
   input[0].timeline.history.draftkings=hours.map((time,i)=>[time, quote([side('DAL',lines[i],30+10*i,20+10*i),side('SEA',-lines[i],70-10*i,80-10*i)])]);
   input[0].timeline.history.yahoo=hours.map((time,i)=>[time, quote([side('DAL',lines[i],60-5*i,60),side('SEA',-lines[i],40+5*i,40)])]);
+  input[0].splits.draftkings=input[0].timeline.history.draftkings.at(-1)[1];     // the reading shown now is the last hour's
   const b=board(input);
   const note=()=>byClass(b.host,'crowd-timeline-line')[0];
   assert.match(b.hour(), /Spread DAL \+6[.,]5 \(\+7 → \+6[.,]5\)$/);       // latest: moved down into it
