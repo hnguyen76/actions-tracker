@@ -68,16 +68,23 @@ def _clv(market: str, side: str, line: float, close: float) -> float:
     return line - close  # spread: a bigger number is always better for the side that takes it
 
 
+# A pick this far from the close is an alternate line or a teaser leg ("Over 79.5" against a 53.5 close), not a
+# read on where the main line would close (owner 2026-12-31; 100 of 3,895 pregame picks).
+CLV_MAX_GAP = 6.0
+
+
 def expert_clv(picks: pd.DataFrame, now: str) -> pd.DataFrame:
     """Closing line value per expert: spread/total picks of games that have started and have a closing line.
     Pregame picks only: a "(Live)" pick is posted at an in-game line, which says nothing against the pregame
-    close (2026-12-31: 361 live picks sat a mean 45 points from it and lifted the average CLV from +0.4 to +4.0)."""
+    close (2026-12-31: 361 live picks sat a mean 45 points from it and lifted the average CLV from +0.4 to +4.0).
+    Main lines only: picks ``CLV_MAX_GAP`` points or more from the close are left out."""
     if picks.empty:
         return pd.DataFrame(columns=CLV_COLS)
     picks = pregame_picks(picks)
     started = _ts(picks["start_time"]) <= pd.Timestamp(now)
     line, close = pd.to_numeric(picks["line"], errors="coerce"), pd.to_numeric(picks["close_line"], errors="coerce")
-    df = picks[started & picks["market"].isin(["spread", "total"]) & line.notna() & close.notna()].copy()
+    main = (line - close).abs() < CLV_MAX_GAP
+    df = picks[started & picks["market"].isin(["spread", "total"]) & line.notna() & close.notna() & main].copy()
     if df.empty:
         return pd.DataFrame(columns=CLV_COLS)
     df["clv"] = [_clv(m, sd, float(a), float(b)) for m, sd, a, b in zip(df["market"], df["pick_side"], df["line"], df["close_line"])]

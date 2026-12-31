@@ -81,3 +81,25 @@ def test_an_result_not_used_when_no_score(tmp_path):
 def test_an_result_ignored_for_cancelled_game(tmp_path):
     df = load_graded_picks(_seed(tmp_path, status="cancelled", an_result="win")).set_index("pick_id")
     assert df.loc[11].expert_result is None
+
+
+def test_a_pick_is_on_the_team_its_text_names(tmp_path):
+    """Action Network swapped home and away of neutral-site games after picks were posted (UCLA @ IU, 2026-12-06):
+    "AWY +3" carried the home flag. The text decides; a pick without a team in its text keeps its flag."""
+    c = _seed(tmp_path)                     # HOM 23, AWY 20; close HOM -3 / AWY +3
+    def pick(i, market, flag, line, text):
+        return dict(id=i, expert_id=1, game_id=100, league="nfl", market=market, pick_side=flag, line=line, odds=-110,
+                    units=1, an_result=None, created_at="2026-11-09T10:00:00.000Z", starts_at=None, settled_at=None,
+                    play_text=text)
+    db.upsert_picks(c, [pick(21, "spread", "home", 3.5, "AWY +3.5"),          # flagged home, names the away team
+                        pick(22, "spread", "away", -2.5, "HOM -2.5"),         # flagged away, names the home team
+                        pick(23, "ml", "home", None, "AWY +130 (Live)"),
+                        pick(24, "spread", "away", 3.5, "AWY +3.5"),          # flag and text agree
+                        pick(25, "spread", "home", -2.5, "HOME -2.5"),        # not this game's abbreviation: flag kept
+                        pick(26, "total", "over", 41.5, "HOM AWY Over 41.5")], "t")
+    df = load_graded_picks(c).set_index("pick_id")
+    assert list(df.loc[[21, 22, 23, 24, 25, 26]].pick_side) == ["away", "home", "away", "away", "home", "over"]
+    assert (df.loc[21].expert_result, df.loc[21].close_line, df.loc[21].fav_dog) == ("win", 3.0, "underdog")
+    assert (df.loc[22].expert_result, df.loc[22].close_line, df.loc[22].home_away) == ("win", -3.0, "home")
+    assert (df.loc[23].expert_result, df.loc[23].close_odds) == ("loss", 130)
+    assert df.loc[11].pick_side == "home" and df.loc[12].pick_side == "away"      # empty text: unchanged

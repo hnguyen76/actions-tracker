@@ -80,3 +80,22 @@ def test_clv_leaves_out_picks_posted_after_kickoff():
     ]
     r = expert_clv(make_picks(rows), NOW).set_index(["expert_id", "league", "market"]).loc[(1, "ALL", "ALL")]
     assert (r.n, r.avg_clv, r.beat) == (1, 1.0, 1)
+
+
+def test_clv_leaves_out_alternate_lines_far_from_the_close():
+    """"Over 79.5" against a 53.5 close is an alternate line or a teaser leg, not a miss of 26 points."""
+    from actions_tracker.analysis.experts import CLV_MAX_GAP, expert_clv
+    started, posted = "2026-11-08T18:00:00.000Z", "2026-11-08T15:00:00.000Z"
+    rows = [
+        dict(pick_id=1, expert_id=1, game_id=1, market="total", pick_side="over", line=79.5, close_line=53.5,
+             start_time=started, created_at=posted),                                    # 26 away: left out
+        dict(pick_id=2, expert_id=1, game_id=2, market="spread", pick_side="away", line=-26.5, close_line=-6.0,
+             start_time=started, created_at=posted),                                    # 20.5 away: left out
+        dict(pick_id=3, expert_id=1, game_id=3, market="spread", pick_side="home", line=-8.5, close_line=-3.0,
+             start_time=started, created_at=posted),                                    # 5.5: a real move, kept
+        dict(pick_id=4, expert_id=1, game_id=4, market="total", pick_side="under", line=47.0, close_line=41.0,
+             start_time=started, created_at=posted),                                    # exactly 6: left out
+    ]
+    assert CLV_MAX_GAP == 6
+    r = expert_clv(make_picks(rows), NOW).set_index(["expert_id", "league", "market"]).loc[(1, "ALL", "ALL")]
+    assert (r.n, r.avg_clv, r.worse) == (1, -5.5, 1)
