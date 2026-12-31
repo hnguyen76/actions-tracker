@@ -1,5 +1,6 @@
 """SQLite schema and idempotent upserts (spec §5). Rows are never deleted."""
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -38,6 +39,9 @@ CREATE TABLE IF NOT EXISTS public_splits(
     game_id INTEGER, market TEXT, side TEXT, line REAL, odds INTEGER,
     tickets_pct REAL, money_pct REAL, captured_at TEXT,
     PRIMARY KEY(game_id, market, side));
+CREATE TABLE IF NOT EXISTS public_bet_counts(
+    game_id INTEGER, captured_at TEXT, num_bets INTEGER, splits TEXT,
+    PRIMARY KEY(game_id, captured_at));
 CREATE TABLE IF NOT EXISTS rule_plays(
     rule_id TEXT, game_id INTEGER, market TEXT, bet_side TEXT, line REAL, odds INTEGER, basis TEXT,
     first_logged_at TEXT, logged_at TEXT,
@@ -210,6 +214,33 @@ def upsert_public(conn: sqlite3.Connection, rows: list[dict], captured_at: str) 
         [v + (v[0], captured_at) for v in _values(rows, LINE_COLS, captured_at)],
     )
     conn.commit()
+
+
+def record_bet_counts(conn: sqlite3.Connection, rows: list[dict], captured_at: str) -> int:
+    """Action Network's bet count per game over time, with the shares counted from it ({"spread": [tickets %,
+    money %] of the away/over side, ...}). The shares are percentages of this count, so a new row whenever either
+    changes before kickoff lets the bets that arrived between two readings be split by side:
+    new bets on a side = share now x count now - share before x count before."""
+    games: dict[int, dict] = {}
+    for row in rows:
+        if row.get("num_bets") is None:
+            continue
+        game = games.setdefault(row["game_id"], {"num_bets": row["num_bets"], "splits": {}})
+        if row["side"] in ("away", "over") and row.get("tickets_pct") is not None:
+            game["splits"][row["market"]] = [row["tickets_pct"], row.get("money_pct")]
+    added = 0
+    for game_id, game in games.items():
+        splits = json.dumps(game["splits"], sort_keys=True)
+        last = conn.execute("SELECT num_bets, splits FROM public_bet_counts WHERE game_id=? ORDER BY captured_at DESC LIMIT 1",
+                            (game_id,)).fetchone()
+        if last and (last[0], last[1]) == (game["num_bets"], splits):
+            continue
+        added += conn.execute(
+            """INSERT OR IGNORE INTO public_bet_counts(game_id, captured_at, num_bets, splits)
+               SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM games WHERE id = ? AND start_time > ?)""",
+            (game_id, captured_at, game["num_bets"], splits, game_id, captured_at)).rowcount
+    conn.commit()
+    return added
 
 
 def mark_league(conn: sqlite3.Connection, league: str, ok: bool, at: str, error: str | None = None) -> None:

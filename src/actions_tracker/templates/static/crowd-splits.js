@@ -193,7 +193,84 @@
     return !source.excluded && source.family === "book" && source.metrics.length;
   }
 
-  // Side A's average tickets and money share over every sportsbook at each recorded hour (latest reading so far).
+  // Boards that republish another board's numbers are one sample, not several (measured 2026-12-31 on 14 games,
+  // every recorded hour): ScoresAndOdds, FOX and Yahoo carry Action Network's numbers (median gap 0-1 point) and
+  // WagerTalk carries DraftKings' (0 points), while DraftKings and Action Network differ by 11-25 points.
+  // Keep in step with SPLIT_FEEDS in analysis/split_results.py.
+  const FEEDS = { wagertalk: "draftkings", scoresandodds: "action_network", fox: "action_network", yahoo: "action_network" };
+  const STALE_MS = 3 * 3600e3;
+
+  function median(values) {
+    const sorted = [...values].sort((x, y) => x - y);
+    return (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+  }
+
+  // When a board's numbers were first seen. An hourly reading carries that time; a live reading only has its
+  // scan time, so the newest hourly reading gives it when the numbers are the same. NaN without history.
+  function changedAt(source, history) {
+    const series = history?.[source.id], quote = source.quote;
+    if (!series?.length || !quote) return NaN;
+    const numbers = reading => JSON.stringify((reading.sides || [])
+      .map(side => [side.label, side.tickets_pct ?? null, side.money_pct ?? null]).sort());
+    const point = series.find(entry => entry[1] === quote)
+      || (numbers(series.at(-1)[1]) === numbers(quote) ? series.at(-1) : null);
+    return Date.parse(point ? point[1].captured_at || point[0] : quote.captured_at);
+  }
+
+  // Side A's share per independent feed: within a feed, the median of the boards whose numbers changed within
+  // three hours of the feed's newest change (a mirror that stopped updating is left out).
+  function feedShares(books, metric, history) {
+    const feeds = new Map();
+    for (const source of books) {
+      const value = shareA(source.sides, metric);
+      if (value == null) continue;
+      const feed = FEEDS[source.id] || source.id;
+      if (!feeds.has(feed)) feeds.set(feed, []);
+      feeds.get(feed).push({ value, changed: changedAt(source, history) });
+    }
+    const shares = new Map();
+    for (const [feed, members] of feeds) {
+      const newest = Math.max(...members.map(member => member.changed).filter(Number.isFinite));
+      const fresh = members.filter(member => !Number.isFinite(member.changed) || newest - member.changed <= STALE_MS);
+      shares.set(feed, median(fresh.map(member => member.value)));
+    }
+    return shares;
+  }
+
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+  // Every independent feed counts once. No board publishes how much is bet with it, so feeds weigh the same.
+  function summaryShares(books, history) {
+    const out = { feeds: {}, sources: 0 };
+    for (const metric of FIELDS.book) {
+      const count = books.filter(source => shareA(source.sides, metric) != null).length;
+      const feeds = feedShares(books, metric, history);
+      out.feeds[metric] = feeds;
+      out[metric] = count >= 2 ? mean([...feeds.values()]) : null;
+      out.sources = Math.max(out.sources, count);
+    }
+    return out;
+  }
+
+  // Money share less ticket share, per feed (both numbers from the same sample), and how many times larger the
+  // average bet on the money side is: (money/tickets of that side) / (money/tickets of the other side).
+  function moneyEdge(feeds) {
+    const gaps = [], ratios = [];
+    for (const [feed, tickets] of feeds.tickets_pct) {
+      const money = feeds.money_pct.get(feed);
+      if (money != null) gaps.push([tickets, money]);
+    }
+    if (!gaps.length) return null;
+    const gap = mean(gaps.map(([tickets, money]) => money - tickets));
+    for (const [t, m] of gaps) {
+      const [tickets, money] = gap >= 0 ? [t, m] : [100 - t, 100 - m];
+      if (tickets > 0 && tickets < 100 && money > 0 && money < 100) ratios.push((money / tickets) / ((100 - money) / (100 - tickets)));
+    }
+    const ratio = ratios.length ? Math.exp(mean(ratios.map(Math.log))) : null;
+    return { gap, ratio };
+  }
+
+  // Side A's tickets and money share at each recorded hour (every board's latest reading so far), one vote per feed.
   function summarySeries(market, opts) {
     const history = market.timeline?.history;
     if (!history) return null;
@@ -209,86 +286,141 @@
       }
       const books = orderedSources({ ...market, splits }, opts).sources
         .filter(contributes);
-      const share = {};
-      for (const metric of FIELDS.book) {
-        const values = books.map(source => shareA(source.sides, metric)).filter(value => value != null);
-        share[metric] = values.length >= 2 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-      }
+      const share = summaryShares(books, history);
       // the books' median spread (side A) or total at that hour, to mark the hours the line moved
       const lines = market.market === "ml" ? [] : books.map(source => source.sides[0]?.line)
         .filter(Number.isFinite).sort((x, y) => x - y);
       const line = lines.length ? (lines[(lines.length - 1) >> 1] + lines[lines.length >> 1]) / 2 : null;
-      points.push({ time, ...share, line });
+      points.push({ time, tickets_pct: share.tickets_pct, money_pct: share.money_pct, line });
     }
     return points.filter(point => FIELDS.book.some(metric => point[metric] != null)).length >= 2 ? points : null;
   }
 
-  // One strip per metric: a column per hour, above the 50% line toward side A, below toward side B.
-  function summaryStrip(series, metric, labels, opts, at, market = "spread") {
-    const shown = series.filter(point => point[metric] != null);
+  const SVG = "http://www.w3.org/2000/svg";
+  function shape(tag, cls, attributes) {
+    const item = document.createElementNS(SVG, tag);
+    item.setAttribute("class", cls);
+    for (const [name, value] of Object.entries(attributes)) item.setAttribute(name, value);
+    return item;
+  }
+
+  // The hourly flow in one chart: money as a filled area either side of 50% (side A up, side B down), tickets as
+  // a dashed line, a coloured edge on the hours the line moved, and the slider's hour marked.
+  function flowChart(series, labels, opts, at, market = "spread") {
+    const shown = series.filter(point => FIELDS.book.some(metric => point[metric] != null));
     if (shown.length < 2) return null;
-    const row = node("div", "crowd-metric-row crowd-spark-row");
-    row.setAttribute("data-metric", metric);
+    const row = node("div", "crowd-metric-row crowd-flow-row");
     row.title = opts.tr("Σ theo giờ");
-    row.append(node("span", "crowd-metric-label", opts.tr(METRICS[metric]) + " ⏱"));
+    const key = node("span", "crowd-metric-label crowd-flow-key");
+    key.append(node("span", "crowd-flow-key-money", opts.tr(METRICS.money_pct)),
+      node("span", "crowd-flow-key-tickets", opts.tr(METRICS.tickets_pct)));
+    row.append(key);
     const bar = node("div", "crowd-bar");
-    const strip = node("div", "crowd-spark");
-    // The largest lean of the game fills half the strip (at least 10 points, so noise stays small).
-    const reach = Math.max(10, ...shown.map(point => Math.abs(point[metric] - 50)));
-    const current = at ? shown.filter(point => point.time <= at).at(-1)?.time : shown.at(-1).time;
+    const flow = node("div", "crowd-flow");
+    // The largest lean of the game fills the chart (at least 15 points, so noise stays small).
+    const reach = Math.max(15, ...shown.flatMap(point => FIELDS.book.map(metric =>
+      point[metric] == null ? 0 : Math.abs(point[metric] - 50))));
+    const fixed = value => Math.round(value * 100) / 100;
+    const x = index => fixed((index + 0.5) / shown.length * 100);
+    const y = value => fixed(50 - (value - 50) / reach * 46);
     const pct = value => opts.splitPct(Math.round(value));
-    strip.setAttribute("role", "img");
-    strip.setAttribute("aria-label", opts.tr("Σ theo giờ") + " · " + opts.tr(labels[0]) + " " +
-      pct(shown[0][metric]) + " → " + pct(shown.at(-1)[metric]));
-    const lineText = value => (market === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
-    let before = null;
-    for (const point of shown) {
-      const share = point[metric], side = share >= 50 ? "a" : "b";
-      // the hour the market's spread or total moved: green border when the number went up, red when it went down
-      const moved = Number.isFinite(before) && Number.isFinite(point.line) && point.line !== before
-        ? (point.line > before ? " crowd-spark-up" : " crowd-spark-down") : "";
-      const column = node("span", "crowd-spark-col" + (point.time === current ? " crowd-spark-now" : "") + moved);
-      const fill = node("i", "crowd-spark-" + side);
-      fill.style.height = Math.max(2, Math.round(Math.abs(share - 50) / reach * 48)) + "%";
-      column.append(fill);
-      column.title = opts.splitTime(point.time) + " · " + opts.tr(labels[0]) + " " + pct(share) + " · " +
-        opts.tr(labels[1]) + " " + pct(100 - share) +
-        (moved ? " · " + opts.tr(market === "total" ? "Total" : "Spread") + " " + lineText(before) + " → " + lineText(point.line) : "");
-      if (moved) column.setAttribute("data-line-move", lineText(before) + "→" + lineText(point.line));
-      if (Number.isFinite(point.line)) before = point.line;
-      strip.append(column);
+    const current = (at ? shown.filter(point => point.time <= at).at(-1) : shown.at(-1)) || shown[0];
+    const picture = shape("svg", "crowd-flow-svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
+    const path = metric => shown.map((point, index) => [x(index), point[metric]]).filter(([, value]) => value != null);
+    const money = path("money_pct"), tickets = path("tickets_pct");
+    if (money.length >= 2) {
+      for (const [side, clamp] of [["a", Math.max], ["b", Math.min]]) {
+        const edge = [];
+        money.forEach(([px, value], index) => {
+          const before = money[index - 1];
+          // where money crosses 50% between two hours, the area ends exactly on the line
+          if (before && (before[1] - 50) * (value - 50) < 0) {
+            edge.push([fixed(before[0] + (px - before[0]) * (50 - before[1]) / (value - before[1])), 50]);
+          }
+          edge.push([px, clamp(value, 50)]);
+        });
+        picture.append(shape("path", "crowd-flow-area-" + side, { d: "M" + money[0][0] + "," + y(50) +
+          edge.map(([px, value]) => "L" + px + "," + y(value)).join("") + "L" + money.at(-1)[0] + "," + y(50) + "Z" }));
+      }
+      picture.append(shape("polyline", "crowd-flow-money", { points: money.map(([px, value]) => px + "," + y(value)).join(" ") }));
     }
-    strip.append(node("i", "crowd-spark-mid"));
-    bar.append(node("span", "crowd-bar-value crowd-side-a"), strip, node("span", "crowd-bar-value crowd-side-b"));
+    if (tickets.length >= 2) {
+      picture.append(shape("polyline", "crowd-flow-tickets", { points: tickets.map(([px, value]) => px + "," + y(value)).join(" ") }));
+    }
+    flow.append(picture, node("i", "crowd-flow-mid"));
+    const first = metric => shown.find(point => point[metric] != null), last = metric => [...shown].reverse().find(point => point[metric] != null);
+    flow.setAttribute("role", "img");
+    flow.setAttribute("aria-label", opts.tr("Σ theo giờ") + " · " + opts.tr(labels[0]) + " · " + FIELDS.book
+      .filter(metric => first(metric)).map(metric => opts.tr(METRICS[metric]) + " " + pct(first(metric)[metric]) + " → " +
+        pct(last(metric)[metric])).join(" · "));
+    const lineText = value => (market === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
+    const columns = node("div", "crowd-flow-cols");
+    let before = null;
+    shown.forEach((point, index) => {
+      // the hour the market's spread or total moved: green edge when the number went up, red when it went down
+      const moved = Number.isFinite(before) && Number.isFinite(point.line) && point.line !== before
+        ? (point.line > before ? " crowd-flow-up" : " crowd-flow-down") : "";
+      const column = node("span", "crowd-flow-col" + (point === current ? " crowd-flow-now" : "") + moved);
+      column.title = opts.splitTime(point.time) + " · " + opts.tr(labels[0]) + " · " + FIELDS.book
+        .filter(metric => point[metric] != null).map(metric => opts.tr(METRICS[metric]) + " " + pct(point[metric])).join(" · ") +
+        (moved ? " · " + opts.tr(market === "total" ? "Total" : "Spread") + " " + lineText(before) + " → " + lineText(point.line) : "");
+      if (moved) {
+        column.setAttribute("data-line-move", lineText(before) + "→" + lineText(point.line));
+        column.append(node("b", "crowd-flow-flag", lineText(point.line)));
+      }
+      if (point === current) {
+        for (const metric of FIELDS.book) {
+          if (point[metric] == null) continue;
+          const dot = node("i", "crowd-flow-dot crowd-flow-dot-" + (metric === "money_pct" ? "money" : "tickets"));
+          dot.style.top = y(point[metric]) + "%";
+          column.append(dot);
+        }
+      }
+      if (Number.isFinite(point.line)) before = point.line;
+      columns.append(column);
+    });
+    flow.append(columns);
+    // which way is which: side A above the 50% line, side B below
+    bar.append(node("span", "crowd-bar-value crowd-side-a crowd-flow-end", opts.tr(labels[0]) + " ↑"), flow,
+      node("span", "crowd-bar-value crowd-side-b crowd-flow-end", opts.tr(labels[1]) + " ↓"));
     row.append(bar);
     return row;
   }
 
-  // One row on top: the average of every sportsbook's tickets and money, with the move since the first reading.
-  function summaryGroup(sources, baseline, labels, opts, bars, series) {
+  // One row on top: tickets and money over every independent feed, the move since the first reading, the money
+  // edge (money less tickets) and the hourly flow.
+  function summaryGroup(sources, baseline, labels, opts, bars, series, history) {
     const books = sources.filter(contributes);
+    const now = summaryShares(books, history);
     const rows = [];
     for (const metric of FIELDS.book) {
-      const now = [], moves = [];
-      for (const source of books) {
-        const value = shareA(source.sides, metric);
-        if (value == null) continue;
-        now.push(value);
-        const first = baseline.sides.get(source.id);
-        const before = first ? shareA(first, metric) : null;
-        if (before != null) moves.push(value - before);
+      if (now[metric] == null) continue;
+      const moves = [];
+      for (const [feed, value] of now.feeds[metric]) {
+        const first = books.filter(source => (FEEDS[source.id] || source.id) === feed && baseline.sides.has(source.id))
+          .map(source => shareA(baseline.sides.get(source.id), metric)).filter(before => before != null);
+        if (first.length) moves.push(value - median(first));
       }
-      if (now.length < 2) continue;
-      const share = Math.round(now.reduce((sum, value) => sum + value, 0) / now.length);
-      const move = moves.length ? moves.reduce((sum, value) => sum + value, 0) / moves.length : null;
-      rows.push({ metric, share, move, count: now.length });
+      rows.push({ metric, share: Math.round(now[metric]), move: moves.length ? mean(moves) : null, count: now.feeds[metric].size });
     }
     if (!rows.length) return null;
     const group = node("section", "crowd-source-group crowd-summary");
     group.setAttribute("data-source", "all");
     const head = node("div", "crowd-source-details crowd-summary-head");
+    const feeds = Math.max(...rows.map(row => row.count));
     head.append(node("span", "crowd-source-name", "Σ " + opts.tr(sources.some(s => s.excluded) ? "Trung bình trừ FOX" : "Tất cả nguồn")),
-      node("small", "crowd-line", opts.tr("{n} nguồn", { n: Math.max(...rows.map(row => row.count)) })));
+      node("small", "crowd-line", opts.tr(feeds < now.sources ? "{n} nguồn độc lập" : "{n} nguồn", { n: feeds })));
+    const edge = moneyEdge(now.feeds);
+    if (edge && Math.abs(Math.round(edge.gap)) >= 5) {
+      const side = edge.gap > 0 ? 0 : 1;
+      const times = edge.ratio ? opts.numberFormat(1, 1).format(Math.round(edge.ratio * 10) / 10) : null;
+      const chip = node("b", "crowd-edge crowd-side-" + "ab"[side], "💰 " + opts.tr(labels[side]) + " +" + Math.abs(Math.round(edge.gap)) +
+        (times ? " · ×" + times : ""));
+      chip.setAttribute("data-edge", String(Math.round(edge.gap)));
+      chip.title = opts.tr("Tiền nhiều hơn vé {gap} điểm", { gap: Math.abs(Math.round(edge.gap)) }) +
+        (times ? " · " + opts.tr("vé trung bình lớn gấp {times} lần bên kia", { times }) : "");
+      head.append(chip);
+    }
     group.append(head);
     for (const { metric, share, move } of rows) {
       const sides = [{ [metric]: share }, { [metric]: 100 - share }];
@@ -302,10 +434,8 @@
       group.append(metricRow(metric, sides, opts, bars, "all", step == null ? null : trend));
     }
     if (series) {
-      for (const metric of FIELDS.book) {
-        const strip = summaryStrip(series, metric, labels, opts, opts.selection.hour, opts.selection.market);
-        if (strip) group.append(strip);
-      }
+      const flow = flowChart(series, labels, opts, opts.selection.hour, opts.selection.market);
+      if (flow) group.append(flow);
     }
     return group;
   }
@@ -511,7 +641,7 @@
       figure.append(caption);
     }
     const rows = node("div", "crowd-chart-rows"), bars = new Map();
-    const summary = labels.length === 2 ? summaryGroup(sources, baseline, labels, opts, bars, series) : null;
+    const summary = labels.length === 2 ? summaryGroup(sources, baseline, labels, opts, bars, series, market.timeline?.history) : null;
     if (summary) rows.append(summary);
     // Sources with numbers first; the ones without (not published yet, or another market only) fold into one
     // closing line, so the chart shows what can be read (owner, 2026-12-30).
