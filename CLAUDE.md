@@ -90,6 +90,12 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   season average, over two seasons (walk-forward, starter = first passer with 5+ attempts, known after the game). Games
   where either side's QB is not its usual starter: total MAE NFL 10.90 → 10.90 (171 games), NCAAF 13.29 → 13.25 ± 0.06
   (484); added to ESPN's margin NFL 10.76 → 10.80 (79), NCAAF 12.18 → 12.22 (275).
+- What the line is made of (owner 2027-01-01; 2,913 games of two seasons, DraftKings close from ESPN). Team ratings fitted
+  to the season's earlier closing lines land 2.6 / 4.6 / 2.7 points (NFL / NCAAF / NBA) from the next closing spread and
+  2.5 / 3.2 / 3.8 from the next total, nearer than ratings from results (3.2 / 7.8 / 3.7): the book carries its own
+  ratings and adds news. A team that beat the spread by 10 has its next line moved 0.6 / 1.0 / 0.1. Home edge in the
+  lines: NFL 1.6, NBA 1.9. The close is fair (favorite covers 49.4 / 50.4 / 49.1%; results spread 12–15 points around
+  it), moves 1.5–2.6 points from ESPN's open and ends nearer the result. Moneyline margin 4.2% (1,411 games).
 - Indicator research (owner 2026-12-31: "find the most effective way to bet from the indicators"). 2,913 games of two
   seasons from ESPN (DraftKings open and close), Action Network season history, the phone's picks, splits, weather and
   line path; every indicator graded at the closing line. 507 single-indicator tests: 26 at p<0.05 (25 expected by
