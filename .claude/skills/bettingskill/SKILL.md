@@ -19,7 +19,7 @@ Repo (trên laptop: thư mục Desktop\Actions; GitHub `hnguyen76/actions-tracke
 
 Thu thập chỉ chạy trong mạng nhà người dùng: shortcut "Actions - Cap nhat" trên Desktop laptop (→ `scripts/update.ps1` → `python -m actions_tracker run`, bấm tay) và điện thoại Samsung S21 — **nguồn chính từ 15/11/2026** (Termux, `scripts/auto_update.sh update|alert|live`: picks mỗi 15 phút, Telegram và điểm live mỗi 5 phút, 11:00–23:00; laptop chỉ dự phòng). Website ở nhánh `gh-pages` (`scripts/publish_site.py`); nhật ký trên điện thoại: `~/actions-auto.log`. Key ở `.odds_api_key` (gitignored, không bao giờ in ra hay commit).
 
-**Truy cập web (owner cho phép 10/12/2026):** phiên cloud được đọc mọi trang công khai, kể cả Action Network, để phân tích; điện thoại vẫn là nơi thu dữ liệu chính. Trang nào chặn truy cập tự động (403, captcha) thì dừng và báo, không dùng proxy, cloud khác, Apify hay API nội bộ/ứng dụng di động để lách. Lịch sử picks cũ hơn vài ngày không lấy lại được — nói thẳng như vậy khi được hỏi.
+**Truy cập web (owner cho phép 10/12/2026):** phiên cloud được đọc mọi trang công khai, kể cả Action Network, để phân tích; điện thoại vẫn là nơi thu dữ liệu chính. Từ 01/01/2027 (owner: trang giải trí, nghiên cứu cá nhân): mọi trang công khai được đọc và quét thoải mái, từ máy nào của owner cũng được (điện thoại, máy ở nhà, server thuê, cloud). Trang nào chủ động chặn (403, captcha) thì báo và đổi nguồn hoặc đổi máy; không phá cơ chế chặn (giải captcha, proxy xoay vòng, dịch vụ lách chặn như Apify, API nội bộ/ứng dụng di động). Lịch sử picks cũ hơn vài ngày không lấy lại được — nói thẳng như vậy khi được hỏi.
 
 ## Mô hình tâm lý trap bắt buộc phải xét (giả thuyết của owner)
 
