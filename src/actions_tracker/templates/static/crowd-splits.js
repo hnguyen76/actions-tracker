@@ -321,6 +321,24 @@
 
   const lineLabel = (value, market, opts) => (market === "spread" && value > 0 ? "+" : "") + opts.numberFormat(1, 0).format(value);
 
+  // Where the label of each line move goes: beside its edge, on the first of three rows that is free there, and
+  // left of the edge when the chart ends before the label would. The newest move chooses first; a move that finds
+  // no free row keeps its coloured edge only (the list under the chart names every move).
+  const FLAG_WIDTH = 14, FLAG_ROWS = 3;     // % of the chart's width one label takes on a phone
+
+  function flagPlaces(indexes, count) {
+    const rows = Array.from({ length: FLAG_ROWS }, () => []), places = new Map();
+    for (const index of [...indexes].reverse()) {
+      const edge = index / count * 100, left = edge + FLAG_WIDTH > 100;
+      const span = left ? [edge - FLAG_WIDTH, edge] : [edge, edge + FLAG_WIDTH];
+      const row = rows.findIndex(taken => taken.every(([from, to]) => span[1] <= from || span[0] >= to));
+      if (row < 0) continue;
+      rows[row].push(span);
+      places.set(index, { row, left });
+    }
+    return places;
+  }
+
   // The hourly flow in one chart: money as a filled area either side of 50% (side A up, side B down), tickets as
   // a dashed line, a coloured edge on the hours the line moved, and the slider's hour marked.
   function flowChart(series, labels, opts, at, market = "spread") {
@@ -372,7 +390,7 @@
         pct(last(metric)[metric])).join(" · "));
     const lineText = value => lineLabel(value, market, opts);
     const columns = node("div", "crowd-flow-cols");
-    const steps = lineSteps(shown);
+    const steps = lineSteps(shown), flags = flagPlaces(steps.keys(), shown.length);
     shown.forEach((point, index) => {
       // the hour the market's spread or total moved: green edge when the number went up, red when it went down
       const before = steps.get(index)?.[0];
@@ -383,7 +401,11 @@
         (moved ? " · " + opts.tr(market === "total" ? "Total" : "Spread") + " " + lineText(before) + " → " + lineText(point.line) : "");
       if (moved) {
         column.setAttribute("data-line-move", lineText(before) + "→" + lineText(point.line));
-        column.append(node("b", "crowd-flow-flag", lineText(point.line)));
+        const place = flags.get(index);
+        if (place) {
+          column.append(node("b", "crowd-flow-flag" + (place.row ? " crowd-flow-flag-row" + place.row : "") +
+            (place.left ? " crowd-flow-flag-left" : ""), lineText(point.line)));
+        }
       }
       if (point === current) {
         for (const metric of FIELDS.book) {

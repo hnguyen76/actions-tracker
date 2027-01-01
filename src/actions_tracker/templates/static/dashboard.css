@@ -1261,7 +1261,12 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .crowd-flow-now { background: color-mix(in srgb, var(--ink-2) 16%, transparent); border-radius: 3px; }
 .crowd-flow-up { box-shadow: inset 2px 0 0 var(--win); }
 .crowd-flow-down { box-shadow: inset 2px 0 0 var(--loss); }
-.crowd-flow-flag { position: absolute; top: 0; left: 4px; font-size: .625rem; line-height: 1; white-space: nowrap; pointer-events: none; }
+/* a label on a lower row can sit across a later move's edge: it is drawn above that edge, on the card's colour */
+.crowd-flow-flag { position: absolute; top: 0; left: 4px; z-index: 1; padding: 1px 2px; border-radius: 2px; background: var(--surface);
+  font-size: .625rem; line-height: 1; white-space: nowrap; pointer-events: none; }
+.crowd-flow-flag-row1 { top: 13px; }
+.crowd-flow-flag-row2 { top: 26px; }
+.crowd-flow-flag-left { left: auto; right: calc(100% + 2px); }
 .crowd-flow-up .crowd-flow-flag { color: var(--win); }
 .crowd-flow-down .crowd-flow-flag { color: var(--loss); }
 .crowd-flow-dot { position: absolute; left: 50%; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }

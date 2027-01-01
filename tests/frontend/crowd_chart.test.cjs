@@ -596,3 +596,34 @@ test('the slider caption names the line at the chosen hour and colours a move in
   assert.doesNotMatch(note().className, /crowd-line-(up|down)/);
   assert.match(r.getAttribute('aria-valuetext'), /Spread DAL \+6$/);
 });
+
+test('labels of line moves close together take separate rows, and turn left at the end of the chart', () => {
+  const times=Array.from({length:12},(_,i)=>`2026-11-22T${String(8+i).padStart(2,'0')}:00:00Z`);
+  const lines=[6,6,6,6,6,6,6,6,6,7,6.5,6.5];        // two moves an hour apart, near the right end
+  const input=withHistory();
+  input[0].timeline.history.draftkings=times.map((time,i)=>[time, quote([side('DAL',lines[i],40,45),side('SEA',-lines[i],60,55)])]);
+  input[0].timeline.history.yahoo=times.map((time,i)=>[time, quote([side('DAL',lines[i],50,50),side('SEA',-lines[i],50,50)])]);
+  const {cols}=flowParts(board(input));
+  const flags=cols.map(c=>byClass(c,'crowd-flow-flag')[0]).filter(Boolean);
+  assert.deepEqual(flags.map(f=>f.textContent.replace(',','.')),['+7','+6.5']);
+  const row=f=>(f.className.match(/crowd-flow-flag-row(\d)/)||[,'0'])[1];
+  assert.notEqual(row(flags[0]),row(flags[1]));
+  assert.equal(row(flags[1]),'0');                                    // the newest keeps the top row
+  assert.ok(!flags[0].className.includes('crowd-flow-flag-left'));
+  const late=withHistory();                                            // a move in the last hour: label left of its edge
+  late[0].timeline.history.draftkings=times.map((time,i)=>[time, quote([side('DAL',i<11?6:7,40,45),side('SEA',i<11?-6:-7,60,55)])]);
+  late[0].timeline.history.yahoo=times.map((time,i)=>[time, quote([side('DAL',i<11?6:7,50,50),side('SEA',i<11?-6:-7,50,50)])]);
+  const end=flowParts(board(late)).cols.at(-1);
+  assert.ok(byClass(end,'crowd-flow-flag')[0].className.includes('crowd-flow-flag-left'));
+  const busy=withHistory();                                            // five moves in a row on a long day: three labels, five edges
+  const long=Array.from({length:36},(_,i)=>new Date(Date.UTC(2026,10,22,8,20*i)).toISOString());
+  for (const [feed,tickets] of [['draftkings',40],['yahoo',50]]) {
+    busy[0].timeline.history[feed]=long.map((time,i)=>[time, quote([side('DAL',6+Math.min(i,5)/2,tickets,45),side('SEA',-6-Math.min(i,5)/2,100-tickets,55)])]);
+  }
+  const many=flowParts(board(busy)).cols;
+  assert.equal(many.filter(c=>c.getAttribute('data-line-move')).length,5);
+  const shown=many.flatMap(c=>byClass(c,'crowd-flow-flag'));
+  assert.equal(shown.length,3);
+  assert.equal(new Set(shown.map(row)).size,3);
+  assert.equal(shown.at(-1).textContent.replace(',','.'),'+8.5');      // the newest line is always named
+});
