@@ -58,6 +58,8 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   (`*_refresh` tables) over 2 days old and repeated identical quotes of finished games (first and last of each run stay),
   then VACUUMs. First run 89.5 → 39.0 MB with all 83 site tables identical. GitHub refuses files over 100 MiB;
   `site_check.py` reports the size from 90. Git history on the phone is packed by `scripts/compact_phone_git.py`.
+  That cleanup shrinks the database, not the ~135 copies a day Git keeps: each small pack held one whole copy (200–400 MB
+  a day, never joined) until `merge_packs` (owner 2027-01-01) joins them at night. Check: `--status` on the phone.
 - Web access (owner's OK, 2026-12-10): cloud sessions may read any public site they need, actionnetwork.com,
   trapradar.pages.dev and ESPN included. Picks read in the cloud are for analysis only (work on a copy of the DB;
   the phone stays the collector). Never publish the site from the cloud; block `gc.zgo.at` when opening the

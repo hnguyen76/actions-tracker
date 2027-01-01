@@ -3,6 +3,10 @@
 Long manual recovery runs with cron stopped. --once takes the collector lock for one batch.
 Termux sync uses its existing lock for time-limited overnight work. Never check out files,
 change refs, expire reflogs or run a full repack.
+
+Each batch pack keeps one whole copy of the database (17 MB compressed on 2026-12-31) while the versions differ by
+about 0.03 MB, so 135 commits a day left 200-400 MB a day behind. merge_packs() joins those packs into one that keeps
+a single whole copy: six real packs went from 102 to 18 MB with all 36 versions inside.
 """
 import argparse
 import json
@@ -30,6 +34,12 @@ FINISHED = {"complete", "post", "final", "canceled", "cancelled", "postponed"}
 MAX_METADATA = 512
 MIN_METADATA = 128
 METADATA_BUDGET = 20 * 1024
+MERGE_RAW = 3 * 1024 * MIB       # unpacked bytes per merge: about 40 s on a PC core, so it fits a night slot
+MERGE_MAX = 12
+MERGE_MIN = 4                    # fewer small packs than this are not worth rewriting
+MERGE_DEPTH = 50
+MERGE_SECONDS = 90               # a night slot with less time than this left starts no merge
+STALE_TEMP = 24 * 3600
 
 
 # The collector lock serializes both compaction and reporting. Keep only two
@@ -75,7 +85,7 @@ def record_cleanup(delta=None, *, now=None, failed=False):
         print("Không lưu được số liệu dọn bộ nhớ. Lịch quét vẫn tiếp tục.")
 
 
-def storage_message(now, period, free, *, preview=False):
+def storage_message(now, period, free, *, preview=False, git_size=None):
     def gb(size):
         return f"{max(0, size) / 1_000_000_000:.2f} GB".replace(".", ",")
 
@@ -94,6 +104,8 @@ def storage_message(now, period, free, *, preview=False):
             lines.append("⚠️ Có lượt dọn bị lỗi. Số liệu chỉ gồm các đợt đã xác minh.")
     else:
         lines.append("🧹 Chưa có số liệu dọn bộ nhớ cho kỳ này.")
+    if git_size is not None:      # what is left after the cleanup: this is the number that must stop growing
+        lines.append(f"📦 Lịch sử Git đang chiếm {gb(git_size)}")
     lines.append(f"💾 Còn trống <b>{gb(free)}</b> lúc {now:%H:%M}")
     return "\n".join(lines)
 
@@ -148,7 +160,7 @@ def morning_report(*, now=None, post=None):
         if not token or not chat:
             print("Báo cáo bộ nhớ S21 thiếu cấu hình Telegram.")
             return
-        message = storage_message(now, period, shutil.disk_usage(".git").free)
+        message = storage_message(now, period, shutil.disk_usage(".git").free, git_size=folder_size(Path(".git/objects")))
         alerts.send_telegram(token, chat, message, attempts=1, timeout=8,
                              **({"post": post} if post is not None else {}))
         reports[day] = dict(period, sent=True)
@@ -192,24 +204,95 @@ def loose_snapshots(objects, *, metadata=None):
     return snapshots
 
 
-def pack_batch(objects, batch):
+def pack_batch(objects, batch, depth=8):
     # Git writes the index last. Check every object before asking Git to drop packed duplicates.
     prefix = objects / "pack" / "pack"
-    checksum = git("pack-objects", "--threads=1", "--window=2", "--depth=8", "--delta-base-offset",
+    checksum = git("pack-objects", "--threads=1", "--window=2", f"--depth={depth}", "--delta-base-offset",
                    str(prefix), stdin="".join(oid + "\n" for oid in batch))
     index = f"{prefix}-{checksum}.idx"
     verified = git("-c", "pack.threads=1", "verify-pack", "-v", index)
     members = {fields[0] for fields in map(str.split, verified.splitlines())
-               if len(fields) >= 5 and fields[1] in ("blob", "tree", "commit")}
+               if len(fields) >= 5 and fields[1] in ("blob", "tree", "commit", "tag")}
     if members != set(batch):
         raise RuntimeError("Không xác minh được đủ đối tượng Git. Giữ nguyên các bản rời.")
     git("prune-packed")
+    return Path(index)
+
+
+def small_packs(objects):
+    """The smallest packs that fit one merge, as (index path, object ids), or [] when there are too few."""
+    packs = []
+    for index in sorted((objects / "pack").glob("pack-*.idx")):
+        if any(index.with_suffix(kind).exists() for kind in (".keep", ".promisor")) or \
+                not index.with_suffix(".pack").exists():
+            continue
+        with index.open("rb") as stream:
+            listed = subprocess.run(["git", "show-index"], stdin=stream, stdout=subprocess.PIPE, text=True,
+                                    timeout=60, check=True).stdout
+        ids = [line.split()[1] for line in listed.splitlines()]
+        sizes = git("cat-file", "--batch-check=%(objectsize)", stdin="".join(oid + "\n" for oid in ids))
+        packs.append((sum(map(int, sizes.split())), index, ids))
+    chosen, raw = [], 0
+    for size, index, ids in sorted(packs, key=lambda pack: pack[0]):
+        raw += size
+        if raw > MERGE_RAW or len(chosen) == MERGE_MAX:
+            break
+        chosen.append((index, ids))
+    return chosen if len(chosen) >= MERGE_MIN else []
+
+
+def merge_packs(objects):
+    """Join the small packs into one verified pack, then drop the originals. Returns how many were joined."""
+    chosen = small_packs(objects)
+    if not chosen:
+        return 0
+    before = shutil.disk_usage(objects).free
+    total = sum(index.with_suffix(".pack").stat().st_size for index, _ in chosen)
+    if before < RESERVE + total:
+        print("Chưa đủ chỗ để gộp gói Git.", flush=True)
+        return 0
+    merged = pack_batch(objects, sorted({oid for _, ids in chosen for oid in ids}), depth=MERGE_DEPTH)
+    # Every object is verified in the new pack. A multi-pack index would still name the old ones.
+    (objects / "pack" / "multi-pack-index").unlink(missing_ok=True)
+    for index, _ in chosen:
+        if index.name != merged.name:
+            for kind in (".idx", ".rev", ".bitmap", ".pack"):     # index first, as Git does
+                index.with_suffix(kind).unlink(missing_ok=True)
+    after = shutil.disk_usage(objects).free
+    record_cleanup(after - before)
+    print(f"Đã gộp {len(chosen)} gói Git: {total // MIB} → "
+          f"{merged.with_suffix('.pack').stat().st_size // MIB} MiB. Còn trống {after // MIB} MiB.", flush=True)
+    return len(chosen)
+
+
+def drop_stale_temp(objects):
+    """Half-written files of Git processes that Android killed. The lock is ours and a day has passed."""
+    freed = 0
+    for path in [*objects.glob("pack/tmp_*"), *objects.glob("??/tmp_obj_*")]:
+        stat = path.stat()
+        if path.is_file() and time.time() - stat.st_mtime > STALE_TEMP:
+            path.unlink()
+            freed += stat.st_size
+    if freed:
+        record_cleanup(freed)
+        print(f"Đã xóa file tạm Git dở dang: {freed // MIB} MiB.", flush=True)
 
 
 def object_counts():
     counts = subprocess.run(["git", "count-objects", "-v"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             check=True, timeout=60, text=True, env=dict(os.environ, LC_ALL="C")).stdout
     return dict(line.split(": ", 1) for line in counts.splitlines() if ": " in line)
+
+
+def folder_size(folder):
+    total = 0
+    for root, _, names in os.walk(folder):       # links are not followed
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return total
 
 
 def status(objects):
@@ -219,6 +302,14 @@ def status(objects):
     print(f"Git có {stats['count']} đối tượng rời ({int(stats['size']) // 1024} MiB), "
           f"{stats['packs']} gói đã nén ({int(stats['size-pack']) // 1024} MiB).")
     print(f"Có {len(loose_snapshots(objects))} bản database rời.")
+    print(f"Có {len(small_packs(objects))} gói nhỏ có thể gộp ở lượt tới.")
+    temp = sum(path.stat().st_size for path in [*objects.glob("pack/tmp_*"), *objects.glob("??/tmp_obj_*")])
+    print(f"File tạm Git dở dang: {temp // MIB} MiB.")
+    home = Path.home()
+    places = {"Git": Path(".git"), "data/private": Path("data/private"), "data": Path("data"), "site": Path("site"),
+              "npm (~/.npm)": home / ".npm", "~/.cache": home / ".cache"}
+    for name, size in sorted(((n, folder_size(p)) for n, p in places.items()), key=lambda item: -item[1]):
+        print(f"  {size // MIB:6d} MiB  {name}")
     if free < 512 * MIB:
         print("Dưới 512 MiB. Các lượt ghi đang bị giới hạn. Kiểm tra nhật ký sync.")
     elif free < LOW_FREE or int(stats["size"]) * 1024 >= LOOSE_LIMIT:
@@ -302,6 +393,8 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
         deadline = time.monotonic() + night_seconds(time.localtime())
         if time.monotonic() >= deadline or not night_ready():
             return
+    if bounded:
+        drop_stale_temp(objects)
     metadata = []
     snapshots = loose_snapshots(objects, metadata=metadata if bounded else None)
     print(f"Có {len(snapshots)} bản database rời trong Git.", flush=True)
@@ -353,6 +446,14 @@ def compact(objects, pack_all=False, *, scheduled=False, once=False):
         if after <= free:
             print("Dung lượng trống không tăng. Dừng nén.")
             break
+    # Joining packs needs the time of a few scans: a night slot, a nearly full phone between games, or --once.
+    merge_seconds = MERGE_SECONDS
+    while bounded and (time.monotonic() + merge_seconds < deadline if overnight
+                       else once or shutil.disk_usage(objects).free < LOW_FREE) and night_ready():
+        started = time.monotonic()
+        if not merge_packs(objects) or not overnight:
+            break
+        merge_seconds = max(MERGE_SECONDS, time.monotonic() - started)
     free = shutil.disk_usage(objects).free
     if overnight:
         print(f"Dọn đêm đã nén {packed} bản, còn {len(snapshots)} bản rời. Trả khóa cho lịch quét.")
