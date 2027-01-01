@@ -86,6 +86,10 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   9.4 / 13.4 / 11.2; totals: line 10.2 / 12.2 / 13.9, ratings 10.9 / 12.6 / 14.2, scoring averages 11.0 / 12.7 / 14.4.
   No formula or blend beat the closing line, and gaps of 2+/4+ points to the close went 47–58% ATS (no edge).
   ESPN's "open" is often a stale look-ahead line (NFL median move 3 points), so results against it prove nothing.
+  Quarterback (owner 2026-12-31, tested, not used): points scored in the games tonight's QB started, shrunk to the team's
+  season average, over two seasons (walk-forward, starter = first passer with 5+ attempts, known after the game). Games
+  where either side's QB is not its usual starter: total MAE NFL 10.90 → 10.90 (171 games), NCAAF 13.29 → 13.25 ± 0.06
+  (484); added to ESPN's margin NFL 10.76 → 10.80 (79), NCAAF 12.18 → 12.22 (275).
 - Indicator research (owner 2026-12-31: "find the most effective way to bet from the indicators"). 2,913 games of two
   seasons from ESPN (DraftKings open and close), Action Network season history, the phone's picks, splits, weather and
   line path; every indicator graded at the closing line. 507 single-indicator tests: 26 at p<0.05 (25 expected by
