@@ -325,3 +325,38 @@ test('NBA missing averages never imply zero and other missing stats do not block
     assert.doesNotMatch(panel.textContent, /Spread dự kiến|Total dự kiến|NaN/);
   }
 });
+
+test('the book, 🧪 the own line and the projection sit side by side, one market per row', () => {
+  const {api, list} = dashboard({lineFmt: n => (n > 0 ? '+' : '') + n,
+    T: name => name === 'Own_Line_Summary' ? [{league:'ncaaf', games:12, spread_error:11.5, close_spread_error:11, spread_wins:2, spread_losses:3}] : []});
+  const lines = (market, rows) => ({market, splits:{}, experts:[], issued:null, lines:rows});
+  const card = (overrides) => game(7, 'ncaaf', '2026-12-08T22:00:00Z', {away_abbr:'IOWA', home_abbr:'ND',
+    markets:[lines('spread', [{side:'home', line:-10.5}, {side:'away', line:10.5}]),
+      lines('total', [{side:'over', line:44.5}, {side:'under', line:44.5}]),
+      lines('ml', [{side:'away', odds:310}, {side:'home', odds:-395}])],
+    technique:[{side:'away', team:'IOWA', espn_win_pct:26.3, per_game:{totalPointsPerGame:24, totalPointsPerGameAllowed:18}},
+      {side:'home', team:'ND', espn_win_pct:73.7, per_game:{totalPointsPerGame:36, totalPointsPerGameAllowed:15.5}}],
+    own_line:{spread_home:-8.65, total:42.2, p_home:0.76, ml_home:-315, ml_away:315, basis:'espn'}, ...overrides});
+  const box = (row) => { row.open = true; row.listeners.toggle(); return row.children[1].children.find(item => item.attrs.class === 'fixture-lines'); };
+  api.renderTodayFixtures([card({})], '2026-12-08');
+  const shown = box(list.children[0]);
+  const [head, body] = shown.children[0].children;
+  assert.deepEqual(head.children[0].children.map(cell => cell.attrs.text), [undefined, 'Nhà cái', '🧪 Line mình', 'Dự kiến']);
+  const rows = body.children.map(row => row.children.map(cell => cell.textContent));
+  // 7.7 x ln(0.737 / 0.263) = 7.9; total (24 + 15.5 + 36 + 18) / 2 = 46.75
+  assert.deepEqual(rows[0], ['Spread', 'ND -10.5', 'ND -8.7', 'ND -7.9']);
+  assert.deepEqual(rows[1], ['Total', '44.5', '42.2', '46.75']);
+  assert.deepEqual(rows[2], ['ML', 'ND -395 IOWA +310', 'ND -315 IOWA +315', 'ND -280 IOWA +280']);
+  const note = shown.children.find(item => item.attrs.class === 'own-line-note');
+  assert.match(note.textContent, /chỉ theo dõi.*Lệch line không phải tín hiệu đặt kèo.*2\.6.*12\.5.*12\.1.*55-57.*12.*11\.5.*11.*2-3/);
+  // the away side favoured, a pick'em, and no own line yet: the column and its note are left out
+  list.children = [];
+  api.renderTodayFixtures([card({own_line:{spread_home:3.04, total:null, p_home:0.4, ml_home:150, ml_away:-150}})], '2026-12-08');
+  const away = box(list.children[0]).children[0].children[1].children.map(row => row.children[2].textContent);
+  assert.deepEqual(away, ['IOWA -3', '–', 'IOWA -150 ND +150']);
+  list.children = [];
+  api.renderTodayFixtures([card({own_line:null, technique:[]})], '2026-12-08');
+  const plain = box(list.children[0]);
+  assert.deepEqual(plain.children[0].children[0].children[0].children.map(cell => cell.attrs.text), [undefined, 'Nhà cái']);
+  assert.equal(plain.children.some(item => item.attrs.class === 'own-line-note'), false);
+});

@@ -89,6 +89,7 @@ def _fixture(event, league, now):
         abbr = team.get("abbreviation")
         row[side + "_name"] = team.get("displayName") or team.get("shortDisplayName") or abbr or "TBD"
         row[side + "_location"] = team.get("location")
+        row[side + "_id"] = str(team["id"]) if team.get("id") else None      # own_line's ratings are keyed by it
         row[side + "_abbr"] = player_rankings.NBA_CODES.get(abbr, abbr) if league == "nba" else abbr
         row[side + "_score"] = (live._score_int(competitor.get("score"))
                                 if status in ("live", "final", "suspended") else None)

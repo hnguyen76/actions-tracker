@@ -400,6 +400,14 @@ def run(db_path: Path, report_path: Path, site_dir: Path, leagues: list[str], fe
             print(f"[{league}] LOI: {message}")
         else:
             db.mark_league(conn, league, True, now)
+    if schedule_collect is not None:   # 🧪 own line: finished games with their closing line, then the games to come
+        from actions_tracker import own_line
+        try:
+            c = own_line.update(conn, now, seed=db_path.parent / own_line.SEED, get=live_get)
+            print(f"[line minh] {c['lines']} tran sap da, {c['finals']} tran xong moi"
+                  + (f", nap {c['seeded']} tran cua mua" if c["seeded"] else ""))
+        except Exception as e:  # noqa: BLE001 - never fails the run
+            print(f"[line minh] loi {type(e).__name__}")
     if samples:  # Action Network soccer pages, kept (not parsed yet) so a soccer parser can be built on them
         from actions_tracker import page_samples
         try:

@@ -96,6 +96,14 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   ratings and adds news. A team that beat the spread by 10 has its next line moved 0.6 / 1.0 / 0.1. Home edge in the
   lines: NFL 1.6, NBA 1.9. The close is fair (favorite covers 49.4 / 50.4 / 49.1%; results spread 12–15 points around
   it), moves 1.5–2.6 points from ESPN's open and ends nearer the result. Moneyline margin 4.2% (1,411 games).
+- 🧪 Line mình (owner 2027-01-01, `own_line.py`, tracked only, never a bet): the tracker's own spread, total and fair
+  moneyline for every scheduled game, from ratings fitted to the season's earlier closing lines, ratings from results
+  and ESPN's win % (weights fitted to the close). `season_lines` holds every finished game of the season with its
+  DraftKings close (seeded from `data/season_lines_seed.csv`, then ESPN every 3 h in the update run); `own_lines` is
+  frozen at kickoff and graded. The game card's line table shows Nhà cái · 🧪 Line mình · Dự kiến per market.
+  Back-test on the second half of two seasons (NFL / NCAAF / NBA): 1.7 / 2.6 / 2.3 points from the closing spread,
+  margin error 9.2 / 12.5 / 11.4 against the close's 8.9 / 12.1 / 11.1; 3+ points apart its side went 7-14, 55-57,
+  104-92. A gap to the book is not a signal.
 - Indicator research (owner 2026-12-31: "find the most effective way to bet from the indicators"). 2,913 games of two
   seasons from ESPN (DraftKings open and close), Action Network season history, the phone's picks, splits, weather and
   line path; every indicator graded at the closing line. 507 single-indicator tests: 26 at p<0.05 (25 expected by
