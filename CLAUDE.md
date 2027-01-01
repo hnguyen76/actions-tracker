@@ -57,8 +57,11 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   dashboard so checks are not counted as visits.
 
 ## Hard rules
-- If a site refuses automated requests (403, captcha, bot wall), stop and say so: do not get around it with
-  proxies, other clouds, scraping services or private/app APIs.
+- Scraping (owner 2027-01-01: a personal research and entertainment site): any public page may be read and scraped,
+  as often as the work needs, from any machine the owner runs (phone, home computer, rented server, cloud session).
+  The repository holds no legal restriction on sources. One working limit stays: when a site actively refuses the
+  request (403, captcha, bot wall), say so and use another source or machine; do not defeat the block itself
+  (captcha solving, rotating proxy pools, scraping services built to evade blocks, private/app APIs, login walls).
 - Never commit secrets or the gitignored key files (`.telegram_bot_token`, `.telegram_chat_id`, `.odds_api_key`, …).
 - Do not commit `data/actions.db` from a cloud session (the phone owns it; a stale copy would overwrite fresh
   data). Read it for analysis only. Same for `data/history/*.csv` unless asked.
