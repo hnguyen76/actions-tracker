@@ -422,6 +422,7 @@ def test_auto_sends_with_no_work_and_only_after_owner_check(checkout, monkeypatc
     phone.main(scheduled=True)
     assert len(sent) == 1
     assert "0,00 GB" in sent[0] and "Còn trống" in sent[0]
+    assert "Lịch sử Git đang chiếm" in sent[0]
     assert lock.is_dir()
 
 
@@ -457,3 +458,82 @@ def test_requested_storage_preview_only_on_originating_phone(checkout, monkeypat
     phone.requested_preview(now=now, post=post)
     assert len(sent) == 1 and "0,44 GB" in sent[0] and "12:27" in sent[0] and "Gửi thử" in sent[0]
     assert before == phone.read_reports()
+
+
+def _packs(checkout, count=6):
+    """One pack per database version, as many small day batches leave behind."""
+    for oid, _ in phone.loose_snapshots(checkout)[:count]:
+        phone.pack_batch(checkout, [oid])
+    return sorted(path.name for path in checkout.glob("pack/*.pack"))
+
+
+def test_merge_joins_small_packs_into_one_copy_and_keeps_every_version(checkout):
+    before = phone.git("log", "--format=%H")
+    packs = _packs(checkout)
+    versions = [phone.git("rev-parse", f"{rev}:data/actions.db") for rev in before.split()]
+    (checkout / "pack" / "multi-pack-index").write_bytes(b"stale")
+    size = sum(path.stat().st_size for path in checkout.glob("pack/*.pack"))
+    assert len(packs) == 6 and phone.merge_packs(checkout) == 6
+    merged = list(checkout.glob("pack/*.pack"))
+    assert len(merged) == 1 and merged[0].stat().st_size < size / 5
+    assert len(list(checkout.glob("pack/*.idx"))) == 1 and not (checkout / "pack" / "multi-pack-index").exists()
+    assert phone.git("log", "--format=%H") == before
+    for oid in versions:
+        assert phone.git("cat-file", "-t", oid) == "blob"
+    phone.git("fsck", "--full")
+    assert phone.merge_packs(checkout) == 0                      # one pack left: nothing to rewrite
+
+
+@pytest.mark.parametrize("reason", ["verify", "full", "few", "kept", "raw"])
+def test_merge_keeps_the_original_packs_when_it_cannot_finish(checkout, monkeypatch, reason):
+    packs = _packs(checkout, 3 if reason == "few" else 6)
+    real = phone.git
+    if reason == "verify":
+        monkeypatch.setattr(phone, "git", lambda *args, **kw: "" if "verify-pack" in args else real(*args, **kw))
+        with pytest.raises(RuntimeError, match="xác minh"):
+            phone.merge_packs(checkout)
+    else:
+        if reason == "full":
+            monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=phone.RESERVE))
+        if reason == "kept":
+            for name in packs[:3]:
+                (checkout / "pack" / name).with_suffix(".keep").touch()
+        if reason == "raw":
+            monkeypatch.setattr(phone, "MERGE_RAW", 700 * 1024)  # two versions at most
+        assert phone.merge_packs(checkout) == 0
+    assert set(packs) <= {path.name for path in checkout.glob("pack/*.pack")}
+    real("fsck", "--full")
+
+
+def test_night_slot_merges_after_the_loose_versions_and_a_healthy_day_does_not(checkout, monkeypatch):
+    _packs(checkout, 4)
+    monkeypatch.setattr(phone, "games_idle", lambda: True)
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=9000 * phone.MIB))
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=12, tm_min=7, tm_sec=0))
+    phone.compact(checkout, scheduled=True)
+    assert len(list(checkout.glob("pack/*.pack"))) == 4
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=3, tm_min=7, tm_sec=0))
+    phone.compact(checkout, scheduled=True)
+    assert not phone.loose_snapshots(checkout) and len(list(checkout.glob("pack/*.pack"))) == 1
+    phone.git("fsck", "--full")
+
+
+def test_low_space_day_merges_once_but_never_during_a_game(checkout, monkeypatch):
+    _packs(checkout, 5)
+    monkeypatch.setattr(phone.shutil, "disk_usage", lambda _: SimpleNamespace(free=3000 * phone.MIB))
+    monkeypatch.setattr(phone.time, "localtime", lambda: SimpleNamespace(tm_hour=15, tm_min=7, tm_sec=0))
+    monkeypatch.setattr(phone, "games_idle", lambda: False)
+    phone.compact(checkout, scheduled=True)
+    assert len(list(checkout.glob("pack/*.pack"))) == 5
+    monkeypatch.setattr(phone, "games_idle", lambda: True)
+    phone.compact(checkout, scheduled=True)
+    assert len(list(checkout.glob("pack/*.pack"))) == 1
+
+
+def test_only_day_old_git_temp_files_are_dropped(checkout):
+    old, fresh = checkout / "pack" / "tmp_pack_old", checkout / "pack" / "tmp_pack_new"
+    for path in (old, fresh):
+        path.write_bytes(b"x" * 2048)
+    os.utime(old, (1, 1))
+    phone.drop_stale_temp(checkout)
+    assert not old.exists() and fresh.exists()
