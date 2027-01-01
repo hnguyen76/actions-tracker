@@ -35,6 +35,23 @@ Trong giờ nghỉ, thẻ live hiện thêm **line hiệp 2** (2nd Half Spread h
 Nguồn thời lượng: [NFL Rule 4-1-3](https://operations.nfl.com/game-operations-logistics/preparation-safety/game-and-stadium-prep),
 [NCAA Rule 3-2-1-b](https://ncaaorg.s3.amazonaws.com/championships/sports/football/rules/PRMFB_RulesBook.pdf).
 
+## Server thuê là máy chính, S21 dự phòng
+
+Từ 01/01/2027 có thể chạy hai máy thu thập: một server Linux thuê (Ubuntu 24.04) làm máy chính và S21 làm dự phòng.
+
+1. Trên server: `sudo apt-get install -y git && git clone https://github.com/hnguyen76/actions-tracker.git ~/actions-tracker`
+   rồi `bash ~/actions-tracker/scripts/server_setup.sh`. Script cài Python/Node, đổi giờ máy sang US/Eastern, tạo khóa
+   SSH và in ra những mục còn thiếu.
+2. Làm theo từng dòng `THIEU`: thêm deploy key (có quyền ghi) vào repo, điền `CLOUDFLARE_API_TOKEN` và
+   `CLOUDFLARE_ACCOUNT_ID` vào `.server_env`, chép `.telegram_bot_token`, `.telegram_chat_id` (và tùy chọn `.odds_api_key`,
+   `data/private/`) từ S21 sang. Các file này không bao giờ được commit.
+3. `bash scripts/server_setup.sh check` cho tới khi không còn mục thiếu, rồi `bash scripts/server_setup.sh start`.
+4. Trên S21 (Termux), một lần: `echo standby > ~/actions-tracker/.machine_role`.
+
+Server báo "còn sống" mỗi 4 phút qua nhánh phụ `heartbeat`. Khi server im lặng quá 20 phút, S21 tự thu thập và đăng site,
+báo một dòng Telegram; khi server chạy lại S21 tự về dự phòng. Tắt server: `bash scripts/server_setup.sh stop`.
+Đăng nhập nhà cái (bookscan) và ảnh Fliff vẫn ở trên S21.
+
 ## Cập nhật dữ liệu
 
 Bấm shortcut **Actions - Cap nhat** trên Desktop **ít nhất mỗi ngày** (trang picks chỉ hiện picks vài ngày gần nhất).

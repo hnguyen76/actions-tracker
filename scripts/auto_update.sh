@@ -10,8 +10,14 @@
 #   auto_update.sh sync     every 5 min, 24/7: pull code, rebuild locally and publish only when HEAD changed
 # Collection jobs: pull -> run -> commit data/actions.db (only when it changed) -> push -> publish site/ directly
 # to Cloudflare Pages. GitHub stores code/data; it no longer serves the dashboard.
-# Commits are tagged "(phone <mode>)" so the PC tasks step aside while the phone is active.
-# The cron lines are installed by scripts/termux_setup.sh.
+# Commits are tagged "(phone <mode>)" or "(server <mode>)" so the PC tasks step aside while either is active.
+# The cron lines are installed by scripts/termux_setup.sh (phone) and scripts/server_setup.sh (rented server).
+#
+# Two collectors (owner 2027-01-01): the file .machine_role (gitignored) holds "primary" or "standby".
+#   primary  the rented server. Every few minutes it replaces one empty commit on the side branch `heartbeat`.
+#   standby  the S21. While that heartbeat is younger than STANDBY_AFTER_S it only mirrors main (no collection,
+#            no publishing); when the heartbeat is older or has never been sent it collects and publishes itself.
+#   no file  this machine works alone, as before.
 set -u
 MODE="${1:-update}"
 case "$MODE" in
@@ -32,6 +38,32 @@ export PYTHONIOENCODING=utf-8
 PY="${PYTHON:-python}"
 LOG="$HOME/actions-auto.log"
 stamp="$(date '+%Y-%m-%d %H:%M')"
+
+ROLE=""
+if [ -f "$REPO/.machine_role" ]; then ROLE="$(tr -d '[:space:]' < "$REPO/.machine_role")"; fi
+MACHINE=phone
+case "${PREFIX:-}" in *com.termux*) ;; *) if [ -n "$ROLE" ]; then MACHINE=server; fi ;; esac
+# Keys for a machine without a browser login (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID). Gitignored.
+if [ -f "$REPO/.server_env" ]; then set -a; . "$REPO/.server_env"; set +a; fi
+HEARTBEAT_REF=refs/heads/heartbeat
+HEARTBEAT_EVERY_S=240
+STANDBY_AFTER_S=1200
+bounded() { if command -v timeout >/dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi; }
+
+# Sent before the lock, so a long run that holds the lock still reports this machine alive.
+send_heartbeat() {
+  local mark now last tree commit
+  mark="$(git rev-parse --git-path actions-heartbeat-sent 2>/dev/null)" || return 0
+  now="$(date +%s)"
+  last="$(cat "$mark" 2>/dev/null || true)"
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  [ $((now - last)) -ge "$HEARTBEAT_EVERY_S" ] || return 0
+  tree="$(git hash-object -t tree -w /dev/null 2>/dev/null)" || return 0
+  commit="$(git -c user.name=actions-tracker -c user.email=actions-tracker@localhost \
+    commit-tree "$tree" -m "heartbeat $MACHINE $stamp" 2>/dev/null)" || return 0
+  if bounded 30 git push -q -f origin "$commit:$HEARTBEAT_REF" 2>/dev/null; then echo "$now" > "$mark"; fi
+}
+if [ "$ROLE" = primary ]; then send_heartbeat; fi
 
 # keep the log small
 if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 2000000 ]; then
@@ -161,6 +193,53 @@ ensure_kickoff_splits_cron() {
   add_cron_line "*/2 * * * * bash $REPO/scripts/auto_update.sh kickoff-splits >> $HOME/actions-auto.log 2>&1"
 }
 
+# 0 the primary reported within STANDBY_AFTER_S, 1 it is silent or has never reported, 2 GitHub could not be asked.
+SILENT_MIN="?"
+primary_state() {
+  local listed beat now
+  listed="$(bounded 30 git ls-remote origin "$HEARTBEAT_REF" 2>/dev/null)" || return 2
+  [ -n "$listed" ] || return 1
+  bounded 60 git fetch -q origin "+$HEARTBEAT_REF:refs/remotes/origin/heartbeat" 2>/dev/null || return 2
+  beat="$(git log -1 --format=%ct refs/remotes/origin/heartbeat 2>/dev/null)"
+  [[ "$beat" =~ ^[0-9]+$ ]] || return 2
+  now="$(date +%s)"
+  SILENT_MIN=$(( (now - beat) / 60 ))
+  if [ $((now - beat)) -lt "$STANDBY_AFTER_S" ]; then return 0; fi
+  return 1
+}
+
+machine_notice() {
+  echo "$1"
+  "$PY" -m actions_tracker.machine_notice "$1" 2>/dev/null || true
+}
+
+# Only the database differs from main (unpushed data commits or an uncommitted write), nothing else.
+only_data_differs() {
+  [ -z "$(git diff --name-only origin/main...HEAD 2>/dev/null | grep -v '^data/actions\.db$')" ] &&
+    [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null | grep -v ' data/actions\.db$')" ]
+}
+
+# The other machine's pushed data wins; this machine's own copy is kept aside as one file, never deleted.
+take_main() {
+  mkdir -p data/private && cp -f data/actions.db data/private/actions.before-takeover.db 2>/dev/null
+  git reset -q --hard origin/main || return 1
+  echo "Lay du lieu cua may kia tu main. Ban cu cua may nay: data/private/actions.before-takeover.db"
+}
+
+# A passive standby mirrors main so that a takeover starts from the primary's newest data and code.
+follow_main() {
+  if ! bounded 600 git "${git_opts[@]}" fetch -q origin main 2>/dev/null; then
+    echo "Khong ket noi duoc GitHub."
+    return 1
+  fi
+  if [ "$(git rev-parse HEAD 2>/dev/null)" = "$(git rev-parse origin/main 2>/dev/null)" ] &&
+      git diff --quiet 2>/dev/null; then
+    return 0
+  fi
+  if git "${git_opts[@]}" merge --ff-only -q origin/main 2>/dev/null; then return 0; fi
+  if only_data_differs; then take_main; else echo "Git khac main ngoai du lieu. Giu nguyen."; return 1; fi
+}
+
 sync_main() {
   # A full disk or a dirty database is not permission to discard the phone's work.
   if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
@@ -170,7 +249,11 @@ sync_main() {
   if ! git "${git_opts[@]}" pull -q --rebase 2>/dev/null; then
     git rebase --abort 2>/dev/null || true
     if git "${git_opts[@]}" fetch -q 2>/dev/null; then
-      git "${git_opts[@]}" merge --ff-only -q origin/main || {
+      git "${git_opts[@]}" merge --ff-only -q origin/main 2>/dev/null || {
+        # With two collectors the other one may have pushed data while this one could not.
+        if [ -n "$ROLE" ] && only_data_differs && take_main; then
+          return
+        fi
         echo "Git không thể đồng bộ an toàn. Giữ nguyên dữ liệu trên máy."
         exit 1
       }
@@ -250,7 +333,7 @@ collect_and_commit() {
   if [ "$MODE" = bookscan ]; then return; fi
   git add data/actions.db
   if ! git diff --cached --quiet; then
-    git "${git_opts[@]}" commit -q -m "data: update $stamp (phone $MODE)" && COMMITTED=1
+    git "${git_opts[@]}" commit -q -m "data: update $stamp ($MACHINE $MODE)" && COMMITTED=1
   fi
 }
 
@@ -261,6 +344,34 @@ ensure_alert_cron
 ensure_live_cron
 ensure_bookscan_cron
 ensure_kickoff_splits_cron
+
+PASSIVE=0
+if [ "$ROLE" = standby ]; then
+  ACTIVE_MARK="$(git rev-parse --git-path actions-standby-active 2>/dev/null)"
+  primary_state
+  case $? in
+    0) PASSIVE=1
+       if [ -n "$ACTIVE_MARK" ] && [ -f "$ACTIVE_MARK" ]; then
+         rm -f "$ACTIVE_MARK"
+         machine_notice "✅ Server chạy lại. S21 về dự phòng."
+       fi ;;
+    1) if [ -n "$ACTIVE_MARK" ] && [ ! -f "$ACTIVE_MARK" ]; then
+         touch "$ACTIVE_MARK"
+         machine_notice "⚠️ Server im lặng $SILENT_MIN phút. S21 tiếp quản."
+       fi ;;
+    *) # Unknown: keep doing what this machine was doing.
+       if [ -z "$ACTIVE_MARK" ] || [ ! -f "$ACTIVE_MARK" ]; then PASSIVE=1; fi ;;
+  esac
+fi
+if [ "$PASSIVE" = 1 ]; then
+  case "$MODE" in
+    sync) follow_main
+          case "${PREFIX:-}" in *com.termux*) phone_maintenance ;; esac
+          echo "=== du phong: server dang chay ==="; exit 0 ;;
+    bookscan) "$PY" -m actions_tracker bookscan; exit 0 ;;   # private and read-only: stays on the home network
+    *) exit 0 ;;
+  esac
+fi
 
 if [ "$MODE" = kickoff-splits ]; then
   before="$(cat site/data-version.json 2>/dev/null || true)"
