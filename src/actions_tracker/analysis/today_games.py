@@ -226,6 +226,9 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
         for row in frame.to_dict("records"):
             playoff[int(row["game_id"])].append(row)
     scores = {r["game_id"]: r for r in _game_rows(tables.get("Scores"), ids)}
+    own = tables.get("Own_Lines")
+    own = {str(r["event_id"]): {k: r[k] for k in ("spread_home", "total", "p_home", "ml_home", "ml_away", "basis")}
+           for r in own.to_dict("records")} if own is not None and len(own) else {}
     clock = _time(now)
     rank_clock = _time(rankings_as_of or now)
     # A collection cycle can begin before its book requests finish. Each source
@@ -290,6 +293,7 @@ def today_games(conn: sqlite3.Connection, now: str, *, fixtures, tables, sources
         signals = game_signals(game, context, prices, playoff.get(gid) or [p for i in game_ids for p in playoff.get(i, [])],
                                markets_quotes, market_splits, sharp)
         row["top10_watch"], row["top10_public_side"] = _top10_watch(game, market_splits["spread"], latest_ranks)
+        row["own_line"] = own.get(str(game.get("espn_event_id")))      # 🧪 tracked only: actions_tracker.own_line
         row.update(state=state, context=context, signals=signals, weather=weather, technique=technical, markets=markets,
                    player_rankings=latest_ranks, player_rankings_checked_at=checked_at)
         output.append(_json_safe(row))

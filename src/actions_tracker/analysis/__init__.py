@@ -224,6 +224,8 @@ def build_tables(conn: sqlite3.Connection, now: str, history_dir: Path | None = 
                                 tables["History_Plays"], tables["Pregame_Playoff"], tables["Expert_Form"],
                                 tables["Consensus"], tables["Trend_Radar"], pick_totals, player_ranks,
                                 **split_sources, public_boards=extra_boards, prediction=prediction_sources)
+    from actions_tracker import own_line
+    tables.update(own_line.tables(conn))
     tables["Today_Games"] = today_games(conn, now, fixtures=schedule_games(conn, now), tables=tables,
                                        sources={**split_sources, **extra_boards, **prediction_sources},
                                        source_as_of={"draftkings": draftkings_as_of, "yahoo": yahoo_as_of,

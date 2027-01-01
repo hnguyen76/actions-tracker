@@ -3215,7 +3215,7 @@ const DATA = /*__DATA__*/null;
       el("div", { class: "football-heading" }, el("h4", { text: "So sánh hai đội · ESPN" }),
         el("small", { text: "Trung bình mỗi trận mùa này" })),
       el("div", { class: "football-tables" }, ...stats.groups.map(statTable)));
-    const projection = teamProjection(away, home, stats, PREGAME_MODEL[game.league], teams.map(team => team?.espn_win_pct));
+    const projection = pregameProjection(game, stats);
     if (!projection) {
       panel.append(el("p", { class: "note", text: "Chưa đủ số liệu điểm để dự báo." }));
       return panel;
@@ -3289,30 +3289,93 @@ const DATA = /*__DATA__*/null;
     return detailBlock("Tín hiệu", rows.length ? el("ul", { class: "signals" }, ...rows) : tr("Chưa có tín hiệu"));
   }
 
-  // The book's line now, one chip per market: "UTAH -1,5", "62,5", "ML UTAH +100 / MIA -120".
+  // The lines side by side, one row per source (owner 2027-01-01): the book now, 🧪 the tracker's own line
+  // (actions_tracker/own_line.py, tracked only) and the pregame projection of "So sánh hai đội" below.
+  // Back-test of the own line on the second half of two seasons: points from the closing line, mean error against
+  // the final margin [own, closing line], and its side's record where the two were 3+ points apart.
+  const OWN_LINE_BACKTEST = {
+    nfl: { gap: 1.7, error: [9.2, 8.9], lean: "7-14" },
+    ncaaf: { gap: 2.6, error: [12.5, 12.1], lean: "55-57" },
+    nba: { gap: 2.3, error: [11.4, 11.1], lean: "104-92" },
+  };
+  function fairOdds(p) {   // American odds of a win chance without the book's margin, rounded to 5
+    if (!(p > 0 && p < 1)) return null;
+    const odds = p >= 0.5 ? -100 * p / (1 - p) : 100 * (1 - p) / p;
+    return Math.abs(odds) < 100 ? (p >= 0.5 ? -100 : 100) : Math.round(Math.max(-9995, Math.min(9995, odds)) / 5) * 5;
+  }
+  function pregameProjection(game, stats) {
+    if (!stats) return null;
+    const teams = ["away", "home"].map(side => (game.technique || []).find(team => team.side === side));
+    const [away, home] = teams.map(team => team?.per_game || {});
+    return teamProjection(away, home, stats, PREGAME_MODEL[game.league], teams.map(team => team?.espn_win_pct));
+  }
   function fixtureLines(game) {
-    const chips = [];
+    const one = (n) => numberFormat(1, 1).format(Math.round(n * 10) / 10), two = (n) => numberFormat(2, 1).format(n);
+    const price = (odds) => (odds > 0 ? "+" : "") + odds;
+    const spreadOf = (homeLine, fmt) => !Number.isFinite(homeLine) ? null
+      : Math.abs(homeLine) < 0.005 ? "PK" : game[(homeLine < 0 ? "home" : "away") + "_abbr"] + " -" + fmt(Math.abs(homeLine));
+    // Favorite's price first, the other side under it.
+    const prices = (home, away) => home == null || away == null ? null
+      : [["home", home], ["away", away]].sort((x, y) => x[1] - y[1]).map(([side, odds]) => game[side + "_abbr"] + " " + price(odds));
+    const book = {};
     for (const market of game.markets || []) {
       const lines = market.lines || [];
       const side = (name) => lines.find((item) => item.side === name);
       if (market.market === "spread") {
         const favorite = lines.filter((item) => item.line != null).sort((a, b) => a.line - b.line)[0];
-        if (favorite) chips.push(game[favorite.side + "_abbr"] + " " + lineFmt(favorite.line));
+        if (favorite) book.spread = game[favorite.side + "_abbr"] + " " + lineFmt(favorite.line);
       } else if (market.market === "total") {
         const over = side("over") || lines[0];
-        if (over?.line != null) chips.push("O/U " + num(over.line, Number.isInteger(over.line) ? 0 : 1));
+        if (over?.line != null) book.total = num(over.line, Number.isInteger(over.line) ? 0 : 1);
       } else if (market.market === "ml") {
-        const prices = ["away", "home"].map((name) => side(name)).filter((item) => item?.odds != null);
-        if (prices.length) chips.push("ML " + prices.map((item) => game[item.side + "_abbr"] + " " + (item.odds > 0 ? "+" : "") + item.odds).join(" / "));
+        book.ml = prices(side("home")?.odds, side("away")?.odds);
       }
+    }
+    const columns = [];
+    if (book.spread || book.total || book.ml) columns.push(["Nhà cái", "line-book", book]);
+    const own = game.own_line;
+    if (own && Number.isFinite(own.spread_home)) {
+      columns.push(["🧪 Line mình", "line-own", { spread: spreadOf(own.spread_home, one),
+        total: Number.isFinite(own.total) ? one(own.total) : null, ml: prices(own.ml_home, own.ml_away) }]);
+    }
+    const projection = pregameProjection(game, comparisonStats[game.league]);
+    if (projection) {   // the same numbers as "Spread dự kiến" / "Total dự kiến" in the season block below
+      const pHome = projection.favoritePct == null ? null
+        : (projection.awaySpread >= 0 ? projection.favoritePct : 100 - projection.favoritePct) / 100;
+      columns.push(["Dự kiến", "line-projection", { spread: spreadOf(-projection.awaySpread, two), total: two(projection.total),
+        ml: pHome == null ? null : prices(fairOdds(pHome), fairOdds(1 - pHome)) }]);
     }
     const picks = (game.markets || []).flatMap((market) => {
       const issued = market.issued;
       return issued && ["mine", "bet"].includes(issued.action) && issued.stake_u > 0
         ? [el("span", { class: "fixture-line fixture-pick", text: "✅ " + issued.pick + " · " + num(issued.stake_u, 1) + "u" })] : [];
     });
-    if (!chips.length && !picks.length) return null;
-    return el("div", { class: "fixture-lines" }, ...chips.map((text) => el("span", { class: "fixture-line", text })), ...picks);
+    if (!columns.length && !picks.length) return null;
+    const cell = (value, cls) => Array.isArray(value)
+      ? el("td", { class: cls }, el("span", { text: value[0] }), el("small", { text: value[1] }))
+      : el("td", { class: cls, text: value || "–" });
+    const table = columns.length ? el("table", { class: "line-compare" },
+      el("thead", {}, el("tr", {}, el("th", {}), ...columns.map(([label, cls]) => el("th", { scope: "col", class: cls, text: label })))),
+      el("tbody", {}, ...[["spread", "Spread"], ["total", "Total"], ["ml", "ML"]].map(([key, label]) =>
+        el("tr", {}, el("th", { scope: "row", text: label }), ...columns.map(([, cls, cells]) => cell(cells[key], cls)))))) : null;
+    return el("div", { class: "fixture-lines" }, table, ...picks, columns.some(([, cls]) => cls === "line-own") ? ownLineNote(game) : null);
+  }
+  // 🧪 What the own line is and how it has done: the back-test, then the games graded since it went live.
+  function ownLineNote(game) {
+    const test = OWN_LINE_BACKTEST[game.league], one = (n) => numberFormat(1, 1).format(n);
+    const live = T("Own_Line_Summary").find((row) => row.league === game.league && Number(row.games) > 0);
+    const note = el("details", { class: "own-line-note" }, el("summary", { text: "🧪 Line mình · chỉ theo dõi" }),
+      el("p", { text: "Từ line cũ của nhà cái, kết quả các trận và số của ESPN. Lệch line không phải tín hiệu đặt kèo." }));
+    if (test) {
+      note.append(el("div", { text: tr("Back-test") + ": " + tr("cách line đóng {gap} · sai số {own} (line {close}) · lệch 3+ {lean}",
+        { gap: one(test.gap), own: one(test.error[0]), close: one(test.error[1]), lean: test.lean }) }));
+    }
+    if (live && live.spread_error != null) {
+      note.append(el("div", { text: tr("Từ 01/01") + ": " + tr("{n} trận · sai số {own} (line {close}) · lệch 3+ {lean}",
+        { n: num(live.games), own: one(live.spread_error), close: live.close_spread_error == null ? "–" : one(live.close_spread_error),
+          lean: live.spread_wins + "-" + live.spread_losses }) }));
+    }
+    return note;
   }
   // A pick's own reasons, without what the game's neutral signals above already show (line moves, Kalshi,
   // Polymarket, money vs tickets, rest), the splits chart (public money) or the context block (playoff race).

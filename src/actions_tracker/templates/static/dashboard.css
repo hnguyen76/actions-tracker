@@ -1152,6 +1152,16 @@ details.fold-inline[open] > summary { margin-bottom: 8px; }
 .fixture-lines { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .fixture-line { font-weight: 700; font-variant-numeric: tabular-nums; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; }
 .fixture-pick { font-weight: 700; color: var(--win); }
+.line-compare { flex: 1 1 100%; max-width: 30rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.line-compare th, .line-compare td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; }
+.line-compare th { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; background: none; }
+.line-compare tbody th { padding-top: 6px; }
+.line-compare td { font-weight: 700; white-space: nowrap; }
+.line-compare td small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+.line-compare td.line-own, .line-compare td.line-projection { font-weight: 600; color: var(--ink-2); }
+.line-compare tbody tr + tr > * { border-top: 1px solid var(--border); }
+.own-line-note { flex: 1 1 100%; color: var(--muted); font-size: 12px; }
+.own-line-note summary { cursor: pointer; }
 .fixture-experts { display: flex; flex-wrap: wrap; gap: 4px 8px; font-variant-numeric: tabular-nums; }
 .fixture-experts-market { min-width: 6.5em; color: var(--muted); }
 .fixture-season > summary { cursor: pointer; font-weight: 600; }
