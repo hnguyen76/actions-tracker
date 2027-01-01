@@ -18,3 +18,5 @@ data/private/
 site/
 reports/
 .auto_update.lock
+.machine_role
+.server_env

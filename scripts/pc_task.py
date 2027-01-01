@@ -7,7 +7,7 @@ After either one, a changed data/actions.db is committed and pushed, and the das
 there is new data (same steps as the Desktop button). Both share one lock, so they never run at the same time.
 Output goes to reports/pc_task.log.
 
-The phone (scripts/auto_update.sh, commits tagged "(phone ...)") is the main collector. While it has pushed
+The phone or the rented server (scripts/auto_update.sh, commits tagged "(phone ...)" / "(server ...)") is the main collector. While it has pushed
 data in the last PHONE_ACTIVE_S seconds the PC skips its turn, so the two never fight over data/actions.db;
 when the phone goes quiet the PC fast-forwards to the phone's data and takes over.
 
@@ -35,7 +35,7 @@ PHONE_ACTIVE_S = 30 * 60
 def phone_active(last_db_commit: str, now: float) -> bool:
     """`git log -1 --format=%ct|%s` of the newest origin/main commit touching data/actions.db."""
     stamp, _, subject = last_db_commit.partition("|")
-    return "(phone" in subject and stamp.isdigit() and now - int(stamp) < PHONE_ACTIVE_S
+    return ("(phone" in subject or "(server" in subject) and stamp.isdigit() and now - int(stamp) < PHONE_ACTIVE_S
 
 
 def sh(log, *cmd: str) -> int:

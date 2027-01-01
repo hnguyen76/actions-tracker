@@ -9,6 +9,13 @@ in English (spread, total, moneyline, favorite, underdog, fade).
   `site/` directly to Cloudflare Pages (`scripts/publish_site.py`). GitHub stores source/data only. A separate
   `sync` cron runs every 5 minutes 24/7; it only pulls, rebuilds and publishes when HEAD changed. The laptop
   tasks are a backup.
+- Two collectors (owner 2027-01-01, in place once the owner has installed the server): a rented Linux server is the
+  primary (`scripts/server_setup.sh`, commits "(server …)"), the S21 the standby. `.machine_role` (gitignored) holds
+  `primary` or `standby`; without it a machine works alone as before. The primary replaces one empty commit on the
+  side branch `heartbeat` every 4 minutes; the standby only mirrors `main` while that is younger than 20 minutes
+  (`STANDBY_AFTER_S`) and collects and publishes itself when it is older or missing (one Telegram line each way).
+  Whichever machine pushed data wins; the other keeps its unpushed copy in `data/private/actions.before-takeover.db`.
+  Sportsbook logins (`bookscan`) and Fliff screenshots stay on the phone. Never delete the `heartbeat` branch.
 - So a code change merged into `main` goes live by itself within ~5–15 minutes. Do not publish from here.
 - Dashboard: https://trapradar.pages.dev/ — template `src/actions_tracker/templates/index.html`,
   static JS/CSS in `src/actions_tracker/templates/static/`, built by `src/actions_tracker/build_site.py`.

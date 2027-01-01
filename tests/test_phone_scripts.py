@@ -278,3 +278,139 @@ def test_failed_sync_keeps_local_database_and_unpushed_commit(tmp_path):
     assert result.returncode != 0
     assert db.read_text() == "new scan"
     assert git("rev-parse", "HEAD") == original
+
+
+# ---- two collectors: the rented server is the primary, the S21 the standby (owner 2027-01-01) ----
+
+def _git(cwd, *args, env=None):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True, env=env).stdout.strip()
+
+
+def _machines(tmp_path, role):
+    """A bare origin with one data commit, this machine's clone with the script, and a python that only logs."""
+    origin, seed, repo = tmp_path / "origin.git", tmp_path / "seed", tmp_path / "repo"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    _git(tmp_path, "clone", "-q", str(origin), str(seed))
+    (seed / "data").mkdir()
+    (seed / "scripts").mkdir()
+    (seed / "data" / "actions.db").write_text("v1", "utf-8")
+    (seed / ".gitignore").write_text(".machine_role\n.auto_update.lock\ndata/private/\n", "utf-8")
+    shutil.copy2(ROOT / "scripts" / "auto_update.sh", seed / "scripts" / "auto_update.sh")
+    _git(seed, "add", "-A")
+    _git(seed, "commit", "-q", "-m", "first")
+    _git(seed, "push", "-q", "origin", "HEAD:main")
+    _git(tmp_path, "clone", "-q", str(origin), str(repo))
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@t")
+    (repo / ".machine_role").write_text(role + "\n", "utf-8")
+    calls = tmp_path / "python-calls"
+    python = tmp_path / "python"
+    python.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{calls}'\n", "utf-8")
+    python.chmod(0o755)
+    env = os.environ.copy()
+    env.update({"PYTHON": str(python), "HOME": str(tmp_path / "home")})
+    env.pop("PREFIX", None)
+    (tmp_path / "home").mkdir()
+
+    def run(mode):
+        return subprocess.run(["bash", str(repo / "scripts" / "auto_update.sh"), mode], cwd=repo, env=env,
+                              capture_output=True, text=True)
+
+    def called():
+        return calls.read_text("utf-8").splitlines() if calls.exists() else []
+
+    return origin, seed, repo, run, called
+
+
+def _heartbeat(seed, minutes_ago):
+    import time
+    when = f"{int(time.time()) - minutes_ago * 60} +0000"
+    tree = _git(seed, "hash-object", "-t", "tree", "-w", "/dev/null")
+    commit = _git(seed, "commit-tree", tree, "-m", "heartbeat", env=os.environ | {"GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when})
+    _git(seed, "push", "-q", "-f", "origin", f"{commit}:refs/heads/heartbeat")
+
+
+def _server_pushes_data(seed, text="v2"):
+    (seed / "data" / "actions.db").write_text(text, "utf-8")
+    _git(seed, "commit", "-q", "-am", "data: update (server update)")
+    _git(seed, "push", "-q", "origin", "HEAD:main")
+    return _git(seed, "rev-parse", "HEAD")
+
+
+def test_standby_stays_passive_and_mirrors_main_while_the_server_reports(tmp_path):
+    origin, seed, repo, run, called = _machines(tmp_path, "standby")
+    _heartbeat(seed, minutes_ago=3)
+    head = _server_pushes_data(seed)
+    for mode in ("update", "live", "alert", "news", "kickoff-splits", "traffic"):
+        assert run(mode).returncode == 0
+    assert called() == []                                   # nothing collected, nothing published
+    assert run("sync").returncode == 0
+    assert _git(repo, "rev-parse", "HEAD") == head and (repo / "data" / "actions.db").read_text("utf-8") == "v2"
+    assert called() == []                                   # mirrored, not rebuilt or published
+    assert run("bookscan").returncode == 0
+    assert called() == ["-m actions_tracker bookscan"]      # the private home scan keeps running, without a publish
+
+
+def test_standby_takes_over_when_the_server_is_silent_and_hands_back(tmp_path):
+    origin, seed, repo, run, called = _machines(tmp_path, "standby")
+    _heartbeat(seed, minutes_ago=45)
+    result = run("update")
+    assert result.returncode == 0 and "tiếp quản" in result.stdout
+    assert called()[:2] == ["-m actions_tracker.machine_notice ⚠️ Server im lặng 45 phút. S21 tiếp quản.",
+                            "-m actions_tracker run --budget"]
+    assert "scripts/publish_site.py" in called()
+    run("live")
+    assert sum("machine_notice" in call for call in called()) == 1          # told once, not every run
+    _heartbeat(seed, minutes_ago=1)
+    before = len(called())
+    assert run("update").returncode == 0
+    assert called()[before:] == ["-m actions_tracker.machine_notice ✅ Server chạy lại. S21 về dự phòng."]
+
+
+def test_standby_without_any_heartbeat_keeps_collecting(tmp_path):
+    origin, seed, repo, run, called = _machines(tmp_path, "standby")        # the server is not installed yet
+    assert run("update").returncode == 0
+    assert "-m actions_tracker run --budget" in called()
+
+
+def test_passive_standby_keeps_its_unpushed_data_aside_and_takes_main(tmp_path):
+    origin, seed, repo, run, called = _machines(tmp_path, "standby")
+    (repo / "data" / "actions.db").write_text("phone-only", "utf-8")
+    _git(repo, "commit", "-q", "-am", "data: update (phone update)")        # a takeover whose push failed
+    _heartbeat(seed, minutes_ago=2)
+    head = _server_pushes_data(seed)
+    assert run("sync").returncode == 0
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert (repo / "data" / "private" / "actions.before-takeover.db").read_text("utf-8") == "phone-only"
+
+
+def test_primary_reports_a_heartbeat_and_tags_its_commits_server(tmp_path):
+    origin, seed, repo, run, called = _machines(tmp_path, "primary")
+    python = tmp_path / "python"
+    python.write_text(python.read_text("utf-8") + "case \"$*\" in *'run --budget'*) echo v9 > data/actions.db ;; esac\n", "utf-8")
+    assert run("update").returncode == 0
+    assert _git(origin, "log", "-1", "--format=%s", "refs/heads/heartbeat").startswith("heartbeat server ")
+    assert _git(origin, "log", "-1", "--format=%s", "main").endswith("(server update)")
+    first = _git(origin, "rev-parse", "refs/heads/heartbeat")
+    run("live")
+    assert _git(origin, "rev-parse", "refs/heads/heartbeat") == first       # at most one heartbeat every 4 minutes
+    # the standby pushed data while this machine could not: its pushed data wins, the local copy is kept aside
+    (repo / "data" / "actions.db").write_text("server-unpushed", "utf-8")
+    _git(repo, "commit", "-q", "-am", "data: update (server live)")
+    _git(seed, "pull", "-q", "origin", "main")
+    head = _server_pushes_data(seed, "from-standby")
+    assert run("sync").returncode == 0
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert (repo / "data" / "private" / "actions.before-takeover.db").read_text("utf-8").strip() == "server-unpushed"
+
+
+def test_server_setup_installs_the_phone_schedule_without_the_home_only_jobs():
+    setup = (ROOT / "scripts" / "server_setup.sh").read_text("utf-8")
+    phone = (ROOT / "scripts" / "termux_setup.sh").read_text("utf-8")
+    for line in phone.splitlines():
+        if line.strip().startswith('echo "') and "$J " in line and "bookscan" not in line and "traffic" not in line:
+            assert line.strip().rstrip(" )| crontab -").rstrip() in setup, line       # same clock as the phone
+    assert "bookscan" not in setup.split("cron_lines() {", 1)[1].split("}", 1)[0]
+    assert "echo primary > .machine_role" in setup and "timedatectl set-timezone America/New_York" in setup
+    assert ".machine_role" in (ROOT / ".gitignore").read_text("utf-8") and ".server_env" in (ROOT / ".gitignore").read_text("utf-8")
